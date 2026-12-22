@@ -71,10 +71,12 @@ public class Whatsapp {
     private static String codigo(RestClientResponseException e) {
         try { String c = JSON.readTree(e.getResponseBodyAsString()).at("/error/code").asString(""); return c.matches("\\d{1,9}") ? " (código " + c + ")" : ""; } catch (RuntimeException x) { return ""; }
     }
-    /** Las dos palomitas azules. Es un detalle: si falla se anota y nada más. */
-    public void leido(String waId) {
+    /** Las dos palomitas azules y, si va a contestar la IA, «escribiendo…» (Meta lo quita al responder o a los 25 s). Es un detalle: si falla se anota y nada más. */
+    public void leido(String waId, boolean escribiendo) {
+        Map<String, Object> m = new LinkedHashMap<>(Map.of("messaging_product", "whatsapp", "status", "read", "message_id", waId));
+        if (escribiendo) m.put("typing_indicator", Map.of("type", "text"));
         try {
-            http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(Map.of("messaging_product", "whatsapp", "status", "read", "message_id", waId)).retrieve().toBodilessEntity();
+            http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(m).retrieve().toBodilessEntity();
         } catch (RestClientResponseException e) { LOG.warn("No se marcó como leído: Meta respondió {}{}", e.getStatusCode().value(), codigo(e));
         } catch (RuntimeException e) { LOG.warn("No se marcó como leído: {}", e.getClass().getSimpleName()); }
     }

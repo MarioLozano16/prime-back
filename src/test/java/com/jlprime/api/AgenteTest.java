@@ -65,7 +65,7 @@ class AgenteTest extends Base {
     }
     @Test void aunqueLaIaNoPidaRepartoSeReparte() { ia(dice("Buenas tardes, ¿en qué le ayudo?")); assertThat(de(cliente("Hola"))).isEqualTo("G1"); }
     @Test void mensajesSeguidosSeContestanJuntos() {
-        llega("7771110001", "Hola", null); reloj.t = reloj.t.plusSeconds(2); agente.vuelta(); llega("7771110001", "busco casa", null); reloj.t = reloj.t.plusSeconds(2); agente.vuelta();
+        llega("7771110001", "Hola", null); reloj.t = reloj.t.plusSeconds(1); agente.vuelta(); llega("7771110001", "busco casa", null); reloj.t = reloj.t.plusSeconds(1); agente.vuelta();
         assertThat(vistos).isEmpty(); piensa(); assertThat(vistos).hasSize(1); assertThat(alCliente()).isEqualTo(1);
     }
     @Test void siEscribeMientrasLaIaPiensaSeDescartaYSeRehace() {

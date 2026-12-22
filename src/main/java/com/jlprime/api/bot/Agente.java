@@ -30,6 +30,7 @@ public class Agente {
         - Propiedades, precios, características, enlaces y disponibilidad salen únicamente de tus herramientas en esta conversación. Si no lo tienes, dilo y ofrece que su asesor lo confirme. No des asesoría legal, fiscal ni de crédito.
         - Nunca des una visita por confirmada: la confirma el asesor. No prometas descuentos, horarios ni quién lo atenderá.
         - Registra con actualizar_lead cada dato nuevo o corregido antes de contestar. Pide ejecutar_reparto en cuanto sepas qué necesita; si solo saludó, primero pregúntale en qué le ayudas.
+        - El cliente está esperando: pide juntas, en un solo paso, todas las herramientas que no dependan una de otra.
         - Usa solo las herramientas que hagan falta y no repitas una que ya dio resultado. Si una responde con error, corrige o sigue sin ella; no le cuentes el error al cliente.
         - Cuando ya sepas qué busca, califica su interés y deja el resumen para el asesor.
         - Si pide una persona, se queja o pide a gerencia, usa transferir_a_humano.
@@ -102,7 +103,7 @@ public class Agente {
     private String guia(String clave, boolean prueba) { return (prueba ? prompts.findFirstByClaveOrderByVersionDesc(clave) : prompts.findByClaveAndPublicadoTrue(clave)).map(p -> p.contenido).orElse(""); }
 
     private String conversar(Turno t, Caso c) {
-        long limite = System.nanoTime() + PLAZO_SEG * 1_000_000_000L; boolean corregido = false;
+        long inicio = System.nanoTime(), limite = inicio + PLAZO_SEG * 1_000_000_000L; boolean corregido = false;
         String modelo = c.modelo.avanzado() ? ia.avanzado() : ia.modelo(), motivo = c.modelo.motivo(); List<Object> entrada = new ArrayList<>(c.entrada); List<String> obtenido = new ArrayList<>();
         for (int paso = 1; paso <= PASOS; paso++) {
             if (System.nanoTime() > limite) throw new OpenAi.Error("La IA tardó demasiado", false);
@@ -130,7 +131,7 @@ public class Agente {
                 continue;
             }
             String respuesta = texto.toString().strip(), mal = reparo(respuesta, c.conocido.toString(), confirmada(c.lead));
-            if (mal == null) return respuesta;
+            if (mal == null) { LOG.info("Turno {}: {} s de IA, {} vueltas, herramientas {}", t.id, (System.nanoTime() - inicio) / 100_000_000 / 10.0, paso, obtenido.stream().map(z -> z.substring(0, z.indexOf(':'))).toList()); return respuesta; }
             if (corregido) throw new OpenAi.Error("Se descartó la respuesta: " + mal, false);
             corregido = true;
             String aviso = "Esa respuesta no se envió: " + mal + ". Escríbela de nuevo solo con datos que sí tengas.";

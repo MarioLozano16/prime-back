@@ -34,7 +34,7 @@ public class Recepcion {
                     if (e.clase.equals("ESTADO")) estado(n); else mensaje(n, t);
                     Entrada x = entradas.findById(e.id).orElseThrow(); x.estado = "HECHA";
                 });
-                if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo));      // aparte, para no retrasar la respuesta
+                if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo, asesor(n) == null && ia.listo()));      // aparte, para no retrasar la respuesta
             } catch (RuntimeException ex) {
                 LoggerFactory.getLogger(Recepcion.class).error("Entrada {} falló: {}", e.id, ex.toString().split("\n")[0].replaceAll("\\d{7,}", "…"));
                 tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); if (++x.intentos >= 5) x.estado = "FALLIDA"; });

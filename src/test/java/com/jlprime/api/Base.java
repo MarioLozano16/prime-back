@@ -42,7 +42,7 @@ public abstract class Base {
         jdbc.update("update ajuste set valor='si' where clave='bot_activo'");
         enviados.clear();
         org.mockito.Mockito.doAnswer(i -> { enviados.add(i.getArgument(0)); return "wamid." + UUID.randomUUID(); }).when(wa).enviar(org.mockito.ArgumentMatchers.any());
-        org.mockito.Mockito.doNothing().when(wa).leido(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.doNothing().when(wa).leido(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
         a("2026-12-16T10:00");                                   // miércoles
     }
     void a(String local) { reloj.t = LocalDateTime.parse(local).atZone(Horario.ZONA).toInstant(); }

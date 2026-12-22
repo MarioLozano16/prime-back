@@ -100,7 +100,7 @@ public class Coordinador {
         Turno t = turnos.findByLeadIdAndEstado(l.id, "PENDIENTE").orElseGet(Turno::new);
         if (t.id != null && t.intentos > 0) return;              // ya está pensando: al terminar verá el mensaje nuevo
         if (t.id == null) { t.leadId = l.id; t.creadoEn = ahora; }
-        t.noAntes = ahora.plusSeconds(3);                        // espera por si el cliente sigue escribiendo
+        t.noAntes = ahora.plusMillis(1500);                      // espera por si el cliente sigue escribiendo
         turnos.save(t);
     }
     public boolean puedeHablar(Lead l, Cliente c) { return permitido(l, c) && !"DIRECCION".equals(l.nivel); }

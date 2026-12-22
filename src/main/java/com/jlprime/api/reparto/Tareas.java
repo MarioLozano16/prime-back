@@ -18,8 +18,10 @@ public class Tareas {
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class) public void alArrancar() { Thread.startVirtualThread(wa::revisar); }
     @Scheduled(fixedDelay = 20_000, initialDelay = 5_000) public void reparto() { motor.vuelta(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 15_000) public void citas() { citas.vuelta(); }
-    @Scheduled(fixedDelay = 2_000, initialDelay = 5_000) public void mensajes() { recepcion.vuelta(); for (int i = 0; i < 20 && buzon.uno(); i++) { } }
-    @Scheduled(fixedDelay = 1_500, initialDelay = 6_000) public void agente() { agente.vuelta(); }
+    // Entrada, IA y salida por separado y seguido: el cliente está esperando.
+    @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void entrada() { recepcion.vuelta(); }
+    @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void salida() { for (int i = 0; i < 20 && buzon.uno(); i++) { } }
+    @Scheduled(fixedDelay = 500, initialDelay = 6_000) public void agente() { agente.vuelta(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000) public void seguimientos() { agente.seguimientos(); }
     @Scheduled(fixedDelay = 300_000, initialDelay = 45_000) public void reportes() { reportes.vuelta(); }
     @Scheduled(fixedDelay = 900_000, initialDelay = 90_000) public void inventario() { c21.vuelta(); }
