@@ -14,6 +14,16 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
     /** El número de la propiedad dentro de un enlace de la oficina o de Century 21. */
     private static final Pattern ENLACE = Pattern.compile("(?i)https?://[^\\s]*(?:century21|c21)[^\\s]*?/(?:propiedad/|p/)?(\\d{4,12})(?:[_/?-]|\\b)");
 
+    /** Cantidades de 1,000 en adelante. todas=false: solo las escritas como dinero ($, comas, pesos, mil, millones). */
+    static java.util.Set<BigDecimal> montos(String original, boolean todas) {
+        String t = plano(original); java.util.Set<BigDecimal> r = new java.util.HashSet<>();
+        for (Matcher m = DINERO.matcher(t); m.find(); ) {
+            BigDecimal n = new BigDecimal(m.group(2).replaceAll("[, ]", "")); String u = m.group(3);
+            if (u != null) n = n.multiply(BigDecimal.valueOf(u.equals("mil") || u.equals("k") ? 1000 : 1_000_000));
+            if ((todas || u != null || m.group(1) != null || m.group().contains("pesos") || m.group(2).contains(",")) && n.compareTo(BigDecimal.valueOf(1000)) >= 0) r.add(n.stripTrailingZeros());
+        }
+        return r;
+    }
     static String plano(String s) { return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(); }
 
     public static Lectura de(String original) {

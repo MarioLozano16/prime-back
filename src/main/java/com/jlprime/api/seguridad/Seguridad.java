@@ -60,7 +60,7 @@ public class Seguridad {
                 .requestMatchers("/actuator/health/**", "/api/webhooks/**", "/api/v1/webhooks/**", "/api/v1/auth/**", "/ws", "/error").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().denyAll())
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-            .addFilterBefore(new Filtro(jwt, usuarios, sesiones, reloj), UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(new Filtro(jwt, usuarios, sesiones, reloj, cfg.demo()), UsernamePasswordAuthenticationFilter.class)
             .build();
     }
 
@@ -69,15 +69,20 @@ public class Seguridad {
         return null;
     }
     static class Filtro extends OncePerRequestFilter {
-        private final JwtDecoder jwt; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Reloj reloj;
-        Filtro(JwtDecoder jwt, Repos.Usuarios usuarios, Repos.Sesiones sesiones, Reloj reloj) { this.jwt = jwt; this.usuarios = usuarios; this.sesiones = sesiones; this.reloj = reloj; }
+        private final JwtDecoder jwt; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Reloj reloj; private final boolean demo;
+        /** Lo único que la demostración puede escribir; cada ruta comprueba además que el cliente sea ficticio. */
+        private static final java.util.regex.Pattern DEMO = java.util.regex.Pattern.compile("/api/v1/(auth/.*|leads/\\d+(/.*)?|pruebas(/.*)?|citas(/.*)?|alertas/\\d+/resolver|en-vivo/pase)");
+        Filtro(JwtDecoder jwt, Repos.Usuarios usuarios, Repos.Sesiones sesiones, Reloj reloj, boolean demo) { this.demo = demo; this.jwt = jwt; this.usuarios = usuarios; this.sesiones = sesiones; this.reloj = reloj; }
         @Override protected void doFilterInternal(HttpServletRequest q, HttpServletResponse p, FilterChain f) throws ServletException, IOException {
             String c = cookie(q, SESION);
             if (c != null) try {
                 Jwt t = jwt.decode(c);
                 Usuario u = usuarios.findById(Long.valueOf(t.getSubject())).orElse(null);
                 Sesion s = sesiones.findById(UUID.fromString(t.getId())).orElse(null);
-                if (u != null && u.activo && s != null && !s.revocada && s.usuarioId.equals(u.id) && s.venceEn.isAfter(reloj.ahora())) {
+                if (u != null && u.activo && (demo || !u.prueba) && s != null && !s.revocada && s.usuarioId.equals(u.id) && s.venceEn.isAfter(reloj.ahora())) {
+                    if (u.prueba && !q.getMethod().equals("GET") && !DEMO.matcher(q.getRequestURI()).matches()) {
+                        p.setStatus(403); p.setContentType("application/json;charset=UTF-8"); p.getWriter().write("{\"error\":\"En la demostración esto es solo de lectura\"}"); return;
+                    }
                     // Con clave temporal solo se puede cambiar la clave.
                     var permisos = u.debeCambiar ? List.<SimpleGrantedAuthority>of() : List.of(new SimpleGrantedAuthority("ROLE_" + u.rol));
                     if (u.debeCambiar && !q.getRequestURI().startsWith("/api/v1/auth/")) { p.sendError(403); return; }

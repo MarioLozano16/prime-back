@@ -53,6 +53,15 @@ public class Whatsapp {
     }
     @SuppressWarnings("unchecked") private static Map<String, String> botones(Map<String, Object> x) { return (Map<String, String>) x.getOrDefault("botones", Map.of()); }
 
+    /** Baja una nota de voz. El token solo viaja a servidores de Meta. */
+    public byte[] audio(String id) {
+        if (!id.matches("\\d{1,40}")) throw new IllegalArgumentException("Identificador de audio no válido");
+        JsonNode m = http.get().uri("/{v}/{id}", cfg.version(), id).header("Authorization", "Bearer " + cfg.token()).retrieve().body(JsonNode.class);
+        java.net.URI u = java.net.URI.create(m.path("url").asString(""));
+        if (!"https".equals(u.getScheme()) || u.getHost() == null || !u.getHost().matches("(.+\\.)?(facebook\\.com|fbsbx\\.com|whatsapp\\.net)")) throw new IllegalStateException("La dirección del audio no es de Meta");
+        if (Long.parseLong(m.path("file_size").asString("0")) > 6_000_000) throw new IllegalStateException("La nota de voz es demasiado larga");
+        return http.get().uri(u).header("Authorization", "Bearer " + cfg.token()).retrieve().body(byte[].class);
+    }
     public String enviar(Salida s) {
         try {
             JsonNode r = http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(cuerpo(s)).retrieve().body(JsonNode.class);

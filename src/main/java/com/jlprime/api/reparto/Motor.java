@@ -32,7 +32,7 @@ public class Motor {
         Map<Long, List<Lead>> listas = new LinkedHashMap<>();
         for (Lead l : leads.enReparto()) {
             switch (l.reparto) {
-                case "PENDIENTE" -> asignar(l, listas);
+                case "PENDIENTE" -> { if (!d.turnoReciente(l.id)) asignar(l, listas); }
                 case "AVISADO", "ACEPTADO" -> revisar(l);
                 default -> manual(l);
             }
@@ -56,7 +56,7 @@ public class Motor {
         boolean ofrece = l.tipo.equals("VENDEDOR") || l.tipo.equals("ARRENDADOR");
         if (p != null && p.captadorId != null && !ofrece && !pasaron.contains(p.captadorId)) {
             Asesor cap = asesores.findById(p.captadorId).orElseThrow();
-            if (recibe(cap)) {
+            if (recibe(l, cap)) {
                 if (eventos.comoCaptador(cap.id, d.reloj.hoy()) < d.numero("captador_tope_dia")) {
                     dar(l, cap, "CAPTADOR", d.numero("captador_minutos"));
                     avisar(l, cap, p.estado.equals("ACTIVA") ? "" : " Ojo: la propiedad ya no está disponible.");
@@ -70,12 +70,12 @@ public class Motor {
         List<Long> turno = guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream()
                 .filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().toList();
         Instant hoy = d.reloj.hoy();
-        Asesor g = turno.stream().filter(id -> !pasaron.contains(id)).map(id -> asesores.findById(id).orElseThrow()).filter(this::recibe)
+        Asesor g = turno.stream().filter(id -> !pasaron.contains(id)).map(id -> asesores.findById(id).orElseThrow()).filter(a -> recibe(l, a))
                 .min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id)).orElse(null);
         String nivel = "GUARDIA";
         if (g == null) {
             nivel = "MENOS_CLIENTES";
-            g = asesores.findAll().stream().filter(a -> !pasaron.contains(a.id) && recibe(a))
+            g = asesores.findAll().stream().filter(a -> !pasaron.contains(a.id) && recibe(l, a))
                     .min(Comparator.comparingLong((Asesor a) -> leads.abiertosDe(a.id)).thenComparing(a -> a.id)).orElse(null);
         }
         if (g == null) {
@@ -112,7 +112,11 @@ public class Motor {
                 .filter(x -> x.asesorId != null && x.atendidoEn != null && x.llegoEn.isAfter(d.reloj.ahora().minus(Duration.ofDays(DOCE_MESES))))
                 .flatMap(x -> asesores.findById(x.asesorId)).filter(a -> a.recibe && !a.estado.equals("APAGADO")).orElse(null);
     }
-    private boolean recibe(Asesor a) { return a.recibe && a.estado.equals("ACTIVO"); }
+    /** Los clientes de prueba solo van con asesores de prueba, y los reales solo con reales. */
+    private boolean recibe(Lead l, Asesor a) { return a.recibe && a.estado.equals("ACTIVO") && a.prueba == prueba(l); }
+    private boolean prueba(Lead l) { return clientes.findById(l.clienteId).orElseThrow().prueba; }
+    /** Alguien pidió revisar este caso ya: aplica los mismos plazos de siempre. */
+    public void revisarAhora(Lead l) { if (Horario.abierto(d.reloj.mx()) && List.of("AVISADO", "ACEPTADO").contains(l.reparto)) revisar(l); }
 
     private void dar(Lead l, Asesor a, String nivel, int plazo) {
         l.asesorId = a.id; l.nivel = nivel; l.reparto = "AVISADO"; l.plazoMin = plazo; l.recordatorios = 0;
@@ -257,6 +261,7 @@ public class Motor {
         Lead l = abierto(leadId);
         Asesor a = asesores.findById(asesorId).orElseThrow(() -> new IllegalArgumentException("Ese asesor no existe"));
         if (!a.recibe || a.estado.equals("APAGADO")) throw new IllegalArgumentException(a.nombre + " no recibe clientes");
+        if (a.prueba != prueba(l)) throw new IllegalArgumentException("Los casos de prueba solo van con asesores de prueba");
         dar(l, a, "MANUAL", d.numero("guardia_minutos"));
         d.evento(l, "ORDEN", "Asignado a mano a " + a.nombre, autor);
         avisar(l, a, "");

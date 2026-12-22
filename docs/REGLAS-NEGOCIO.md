@@ -23,7 +23,7 @@
 | Dirección escribe y no detiene el reloj | Probada | `Api.escribir` |
 | Dos revisiones a la vez no asignan doble | Probada | `Datos.cerrojo` |
 | Comentarios de Facebook e Instagram solo avisan a Marketing | Pendiente | requiere conectar esos canales |
-| Reportes a dirección 9:00 y 20:30 | Pendiente | |
+| Reportes a dirección 9:00 y 20:30 | Probada (en el CRM, no por WhatsApp) | `Reportes` |
 
 ## Bot
 
@@ -36,11 +36,11 @@
 | Pide asesor o visita: se avisa a una persona, no se confirma nada | Probada |
 | BAJA y queja lo callan; se pausa por conversación o en general; calla si escribe una persona | Probada |
 | Colega: comisión 50 % | Implementada |
-| Notas de voz: se registran, no se transcriben | Parcial |
+| Notas de voz: se transcriben | Implementada, sin probar con audio real |
 | Página de opciones con Me gusta / No me gusta | Pendiente |
 | Red Century 21 y EasyBroker en las opciones | Pendiente |
-| Lectura con OpenAI de lo que las reglas no entienden | Implementada, apagada (falta clave) |
-| Límite de gasto de OpenAI | Pendiente |
+| Agente de IA que conversa y usa herramientas; las reglas fijas son respaldo | Probada con IA simulada; falta OpenAI real |
+| Límite de gasto de OpenAI | Probada |
 
 ## Visitas y seguimiento
 

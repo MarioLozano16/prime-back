@@ -13,7 +13,7 @@ spring:
     properties.hibernate.jdbc.time_zone: UTC
   flyway.clean-disabled: true
   lifecycle.timeout-per-shutdown-phase: 20s
-  task.scheduling.pool.size: 2
+  task.scheduling.pool.size: 5
 server:
   port: ${PORT:8080}
   address: 0.0.0.0
@@ -36,6 +36,7 @@ jlprime:
   cookie-secure: ${JLPRIME_COOKIE_SECURE:true}
   bootstrap-token: ${JLPRIME_BOOTSTRAP_TOKEN:}
   aviso-privacidad: ${JLPRIME_AVISO_PRIVACIDAD:https://century21jlprime.com/jl-prime/legal/aviso-privacidad}
+  demo: ${JLPRIME_DEMO:false}
   whatsapp:
     enabled: ${WHATSAPP_ENABLED:false}
     token: ${WHATSAPP_ACCESS_TOKEN:}
@@ -49,4 +50,6 @@ jlprime:
   openai:
     enabled: ${OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}
-    modelo: ${OPENAI_MODEL_CLASSIFICATION:}
+    modelo: ${OPENAI_MODEL:gpt-6-luna}
+    esfuerzo: ${OPENAI_REASONING_EFFORT:low}
+    modelo-voz: ${OPENAI_MODEL_VOZ:gpt-transcribe}

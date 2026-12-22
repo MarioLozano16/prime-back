@@ -26,6 +26,10 @@ public class Datos {
     public String ajuste(String clave) { return ajustes.findById(clave).orElseThrow().valor; }
     public int numero(String clave) { return Integer.parseInt(ajuste(clave).trim()); }
     public int[] numeros(String clave) { return java.util.Arrays.stream(ajuste(clave).split(",")).map(String::trim).filter(s -> !s.isEmpty()).mapToInt(Integer::parseInt).toArray(); }
+    /** Mientras la IA está conversando, ella pide el reparto; si tarda más de 90 segundos, corre solo. */
+    public boolean turnoReciente(Long lead) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from turno where lead_id = ? and estado = 'PENDIENTE' and creado_en > ?)", Boolean.class, lead, java.sql.Timestamp.from(reloj.ahora().minusSeconds(90))));
+    }
     public boolean botActivo() { return ajuste("bot_activo").equals("si"); }
 
     public void evento(Lead l, String tipo, String detalle, String autor) {

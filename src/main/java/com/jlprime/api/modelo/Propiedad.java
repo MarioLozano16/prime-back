@@ -10,5 +10,6 @@ import java.util.UUID;
     public String clave, titulo, operacion, tipo, zona, moneda = "MXN", estado = "ACTIVA", caracteristicas = "", fichaUrl;
     public BigDecimal precio;
     public Long captadorId;
+    public boolean prueba;
     public Instant actualizadaEn = Instant.now();
 }

@@ -28,6 +28,7 @@ services:
       - { key: JLPRIME_FRONTEND_URL, sync: false }
       - { key: JLPRIME_ALLOWED_ORIGINS, sync: false }
       - { key: JLPRIME_COOKIE_SECURE, value: "true" }
+      - { key: JLPRIME_DEMO, value: "true" } # entrada sin contraseña, solo a datos ficticios
       - { key: WHATSAPP_ENABLED, value: "true" } # sin los secretos sigue desconectado
       - { key: WHATSAPP_ACCESS_TOKEN, sync: false }
       - { key: WHATSAPP_PHONE_NUMBER_ID, sync: false }
@@ -36,4 +37,7 @@ services:
       - { key: WHATSAPP_SOLO_NUMEROS, sync: false }
       - { key: META_APP_SECRET, sync: false }
       - { key: META_GRAPH_API_VERSION, sync: false }
-      - { key: OPENAI_ENABLED, value: "false" }
+      - { key: OPENAI_ENABLED, value: "true" } # sin la llave contestan las reglas fijas
+      - { key: OPENAI_API_KEY, sync: false }
+      - { key: OPENAI_MODEL, value: gpt-6-luna }
+      - { key: OPENAI_REASONING_EFFORT, value: low }

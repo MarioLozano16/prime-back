@@ -26,21 +26,22 @@ public class Acceso {
     private static final Duration CORTA = Duration.ofMinutes(10), LARGA = Duration.ofDays(14);
     private static final SecureRandom AZAR = new SecureRandom();
     private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final PasswordEncoder claves; private final JwtEncoder jwt;
-    private final Config cfg; private final Datos d; private final String falsa;
-    public Acceso(Repos.Usuarios usuarios, Repos.Sesiones sesiones, PasswordEncoder claves, JwtEncoder jwt, Config cfg, Datos d) {
+    private final Config cfg; private final Datos d; private final String falsa; private final Ficticios ficticios;
+    public Acceso(Repos.Usuarios usuarios, Repos.Sesiones sesiones, PasswordEncoder claves, JwtEncoder jwt, Config cfg, Datos d, Ficticios ficticios) {
+        this.ficticios = ficticios;
         this.usuarios = usuarios; this.sesiones = sesiones; this.claves = claves; this.jwt = jwt; this.cfg = cfg; this.d = d; this.falsa = claves.encode("x");
     }
     public record Entrar(@NotBlank @Size(max = 200) String correo, @NotBlank @Size(max = 72) String clave) { }
     public record Primero(@NotBlank String codigo, @NotBlank @Email String correo, @NotBlank @Size(max = 120) String nombre, @Size(min = 12, max = 72) String clave) { }
     public record Cambio(@NotBlank String actual, @Size(min = 12, max = 72) String nueva) { }
-    public record Yo(Long id, String nombre, String correo, String rol, Long asesorId, boolean debeCambiar) {
-        static Yo de(Usuario u) { return new Yo(u.id, u.nombre, u.correo, u.rol, u.asesorId, u.debeCambiar); }
+    public record Yo(Long id, String nombre, String correo, String rol, Long asesorId, boolean debeCambiar, boolean demo) {
+        static Yo de(Usuario u) { return new Yo(u.id, u.nombre, u.correo, u.rol, u.asesorId, u.debeCambiar, u.prueba); }
     }
 
     /** Entrega la cookie XSRF y dice si falta crear al primer administrador. */
     @GetMapping("/inicio") public Map<String, Object> inicio(CsrfToken t) {
         t.getToken();
-        return Map.of("primerAdmin", usuarios.count() == 0 && !cfg.bootstrapToken().isBlank());
+        return Map.of("primerAdmin", usuarios.countByPruebaFalse() == 0 && !cfg.bootstrapToken().isBlank(), "demo", cfg.demo());
     }
     @GetMapping("/yo") public ResponseEntity<Yo> yo(@AuthenticationPrincipal Usuario u) { return u == null ? ResponseEntity.status(401).build() : ResponseEntity.ok(Yo.de(u)); }
 
@@ -53,7 +54,16 @@ public class Acceso {
             if (u != null && !bloqueado && ++u.fallos >= 6) { u.fallos = 0; u.bloqueadoHasta = ahora.plusSeconds(900); d.auditar(u, "ACCESO_BLOQUEADO", "usuario", "6 intentos fallidos"); }
             return ResponseEntity.status(401).body(Map.of("error", "Correo o contraseña incorrectos. Tras 6 intentos se bloquea 15 minutos."));
         }
+        if (u.prueba) return ResponseEntity.status(401).build();
         u.fallos = 0; u.bloqueadoHasta = null;
+        nueva(u, p);
+        return ResponseEntity.ok(Yo.de(u));
+    }
+    public record Demo(@NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA") String rol) { }
+    /** Entrada sin contraseña y cambio de rol. Solo abre la oficina ficticia (ver Seguridad.Filtro). */
+    @PostMapping("/demo") public ResponseEntity<Object> demo(@Valid @RequestBody Demo x, HttpServletResponse p) {
+        if (!cfg.demo()) return ResponseEntity.status(403).body(Map.of("error", "La demostración está apagada"));
+        Usuario u = ficticios.usuario(x.rol);
         nueva(u, p);
         return ResponseEntity.ok(Yo.de(u));
     }
@@ -61,7 +71,7 @@ public class Acceso {
     @PostMapping("/primer-admin") public ResponseEntity<Object> primero(@Valid @RequestBody Primero x, HttpServletResponse p) {
         d.cerrojo();
         boolean codigo = !cfg.bootstrapToken().isBlank() && MessageDigest.isEqual(x.codigo.getBytes(StandardCharsets.UTF_8), cfg.bootstrapToken().getBytes(StandardCharsets.UTF_8));
-        if (!codigo || usuarios.count() > 0) return ResponseEntity.status(403).body(Map.of("error", "El código no es válido o ya se usó"));
+        if (!codigo || usuarios.countByPruebaFalse() > 0) return ResponseEntity.status(403).body(Map.of("error", "El código no es válido o ya se usó"));
         Usuario u = new Usuario();
         u.correo = x.correo.strip().toLowerCase(); u.nombre = x.nombre.strip(); u.rol = "ADMIN"; u.clave = claves.encode(x.clave);
         usuarios.saveAndFlush(u);
@@ -74,6 +84,7 @@ public class Acceso {
         Sesion s = viejo == null ? null : sesiones.findByHuella(huella(viejo)).orElse(null);
         if (s == null) { borrar(p); return ResponseEntity.status(401).build(); }
         Usuario u = usuarios.findById(s.usuarioId).orElseThrow();
+        if (s.revocada && u.prueba) { borrar(p); return ResponseEntity.status(401).build(); }   // la demostración la comparten varias personas
         if (s.revocada) {                                        // alguien usó un refresco ya cambiado: se cierran todas
             sesiones.revocarDe(u.id); borrar(p); d.auditar(u, "SESION_REUSADA", "usuario", "Se cerraron todas las sesiones");
             return ResponseEntity.status(401).build();
@@ -91,6 +102,7 @@ public class Acceso {
     }
     @PostMapping("/clave") public ResponseEntity<Object> clave(@AuthenticationPrincipal Usuario yo, @Valid @RequestBody Cambio x, HttpServletResponse p) {
         if (yo == null) return ResponseEntity.status(401).build();
+        if (yo.prueba) return ResponseEntity.status(403).body(Map.of("error", "La demostración no tiene contraseña"));
         Usuario u = usuarios.findById(yo.id).orElseThrow();
         if (!claves.matches(x.actual, u.clave)) return ResponseEntity.badRequest().body(Map.of("error", "La contraseña actual no es correcta"));
         if (x.actual.equals(x.nueva)) return ResponseEntity.badRequest().body(Map.of("error", "La contraseña nueva debe ser distinta"));

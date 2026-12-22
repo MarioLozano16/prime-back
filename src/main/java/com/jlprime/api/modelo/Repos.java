@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.*;
 
 public interface Repos {
     interface Asesores extends JpaRepository<Asesor, Long> { Optional<Asesor> findByTelefono(String t); }
-    interface Usuarios extends JpaRepository<Usuario, Long> { Optional<Usuario> findByCorreo(String c); }
+    interface Usuarios extends JpaRepository<Usuario, Long> { Optional<Usuario> findByCorreo(String c); long countByPruebaFalse(); }
     interface Sesiones extends JpaRepository<Sesion, UUID> {
         Optional<Sesion> findByHuella(String h);
         @Modifying @Query("update Sesion s set s.revocada = true where s.usuarioId = ?1") void revocarDe(Long usuario);
@@ -20,8 +20,8 @@ public interface Repos {
     }
     interface Propiedades extends JpaRepository<Propiedad, Long> {
         Optional<Propiedad> findByClaveIgnoreCase(String c);
-        @Query("select p from Propiedad p where p.estado = 'ACTIVA' and p.operacion = ?1 and p.precio between ?2 and ?3 order by p.actualizadaEn desc")
-        List<Propiedad> opciones(String operacion, BigDecimal min, BigDecimal max, Pageable n);
+        @Query("select p from Propiedad p where p.estado = 'ACTIVA' and p.prueba = ?4 and p.operacion = ?1 and p.precio between ?2 and ?3 order by p.actualizadaEn desc")
+        List<Propiedad> opciones(String operacion, BigDecimal min, BigDecimal max, boolean prueba, Pageable n);
     }
     interface Clientes extends JpaRepository<Cliente, Long> {
         Optional<Cliente> findByTelefono(String t);
@@ -33,7 +33,7 @@ public interface Repos {
         @Query("select l from Lead l where l.reparto in ('PENDIENTE','AVISADO','ACEPTADO','MANUAL') and l.etapa not in ('GANADO','PERDIDO') order by l.llegoEn, l.id")
         List<Lead> enReparto();
         @Query("select count(l) from Lead l where l.asesorId = ?1 and l.etapa not in ('GANADO','PERDIDO')") long abiertosDe(Long asesor);
-        List<Lead> findAllByOrderByLlegoEnDesc(Pageable p);
+        @Query("select l from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 order by l.llegoEn desc") List<Lead> recientes(boolean prueba, Pageable p);
         List<Lead> findByAsesorIdOrderByLlegoEnDesc(Long a, Pageable p);
         List<Lead> findByEtapaIn(Collection<String> etapas);
     }
@@ -72,6 +72,19 @@ public interface Repos {
         List<Alerta> findByResueltaFalseOrderByUrgenteDescEnDesc();
         boolean existsByLeadIdAndTipoAndResueltaFalse(Long l, String t);
     }
+    interface Turnos extends JpaRepository<Turno, Long> {
+        Optional<Turno> findByLeadIdAndEstado(Long lead, String estado);
+        List<Turno> findTop50ByLeadIdOrderByIdDesc(Long lead);
+        /** Aparta el turno por dos minutos: si la app se cae, otro intento lo retoma. */
+        @Query(value = "update turno set intentos = intentos + 1, no_antes = cast(?1 as timestamptz) + interval '2 minutes' where id in (select id from turno where estado = 'PENDIENTE' and no_antes <= ?1 order by no_antes limit ?2 for update skip locked) returning *", nativeQuery = true)
+        List<Turno> apartar(Instant ahora, int n);
+    }
+    interface Acciones extends JpaRepository<Accion, Long> { List<Accion> findByTurnoIdInOrderByIdAsc(Collection<Long> turnos); }
+    interface Seguimientos extends JpaRepository<Seguimiento, Long> {
+        List<Seguimiento> findByLeadIdOrderByParaElAsc(Long lead);
+        List<Seguimiento> findTop50ByEstadoAndParaElLessThanEqualOrderByIdAsc(String estado, Instant t);
+    }
+    interface Reportes extends JpaRepository<Reporte, Long> { List<Reporte> findTop60ByOrderByIdDesc(); boolean existsByTipoAndDia(String tipo, LocalDate dia); }
     interface Ajustes extends JpaRepository<Ajuste, String> { }
     interface Prompts extends JpaRepository<Prompt, Long> {
         List<Prompt> findAllByOrderByClaveAscVersionDesc();

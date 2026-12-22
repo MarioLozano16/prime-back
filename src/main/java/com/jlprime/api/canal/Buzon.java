@@ -34,6 +34,7 @@ public class Buzon {
             if (x == null) return null;
             String no = impedimento(x);
             if (no != null) { x.estado = "CANCELADA"; x.error = no; }
+            else if (prueba(x)) { x.estado = "SIMULADA"; aviso(x, true); }
             else if (!wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
             else { x.estado = "ENVIANDO"; x.intentos++; }
             return x;
@@ -51,6 +52,8 @@ public class Buzon {
         });
         return true;
     }
+    /** Las personas ficticias nunca reciben nada por WhatsApp. */
+    private boolean prueba(Salida s) { return s.para.equals("ASESOR") ? asesores.findById(s.asesorId).orElseThrow().prueba : clientes.findById(s.clienteId).orElseThrow().prueba; }
     private void aviso(Salida s, boolean porWhatsapp) {
         if (s.para.equals("ASESOR") && s.uso.startsWith("AVISO") && s.leadId != null) motor.avisoSalio(s.leadId, s.asesorId, porWhatsapp);
     }
@@ -65,7 +68,7 @@ public class Buzon {
         Lead l = s.leadId == null ? null : leads.findById(s.leadId).orElse(null);
         if (s.para.equals("ASESOR")) {
             Asesor a = asesores.findById(s.asesorId).orElseThrow();
-            if (wa.listo() && s.telefono.isBlank()) return "El asesor no tiene WhatsApp registrado";
+            if (!a.prueba && wa.listo() && s.telefono.isBlank()) return "El asesor no tiene WhatsApp registrado";
             if (!a.recibe || a.estado.equals("APAGADO")) return "El asesor ya no recibe avisos";
             if (List.of("AVISO", "RECORDATORIO").contains(s.uso) && (l == null || !s.asesorId.equals(l.asesorId) || !l.reparto.equals("AVISADO"))) return "El cliente ya no está con ese asesor";
             return null;
@@ -74,7 +77,7 @@ public class Buzon {
         if (!Objects.equals(c.telefono, s.telefono)) return "Cambió el teléfono";
         if (l != null && l.cerrado() && s.automatica) return "El caso ya cerró";
         if (c.baja && s.automatica) return "El cliente pidió BAJA";
-        if (s.automatica && !d.botActivo()) return "El bot está apagado";
+        if (s.automatica && !c.prueba && !d.botActivo()) return "El bot está apagado";
         if (s.uso.equals("BOT") && l != null && l.botPausado) return "El bot está en pausa en esta conversación";
         if (s.uso.equals("BOT") && l != null && mensajes.existsByLeadIdAndAutorAndEnAfter(l.id, "PERSONA", s.creadaEn.minusSeconds(86400))) return "Ya le escribe una persona";
         if (!s.tipo.equals("PLANTILLA") && (c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(ahora.minus(Duration.ofHours(24))))) return "Pasaron 24 horas: solo se puede con plantilla";

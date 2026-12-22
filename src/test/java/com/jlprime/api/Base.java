@@ -19,7 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** PostgreSQL 17 real y aislado, reloj de prueba y personas ficticias. Nada sale a internet. */
-@SpringBootTest(properties = {"jlprime.tareas=false", "jlprime.jwt-secret=solo-para-pruebas-0123456789-0123456789", "jlprime.bootstrap-token=codigo-de-prueba", "jlprime.cookie-secure=false",
+@SpringBootTest(properties = {"jlprime.tareas=false", "jlprime.jwt-secret=solo-para-pruebas-0123456789-0123456789", "jlprime.bootstrap-token=codigo-de-prueba", "jlprime.cookie-secure=false", "jlprime.demo=true",
         "jlprime.whatsapp.enabled=true", "jlprime.whatsapp.token=falso", "jlprime.whatsapp.phone-id=100", "jlprime.whatsapp.verify-token=verifica", "jlprime.whatsapp.app-secret=secreto", "jlprime.whatsapp.version=v0"})
 @AutoConfigureMockMvc
 public abstract class Base {
@@ -34,11 +34,11 @@ public abstract class Base {
     @Autowired RelojFijo reloj; @Autowired Motor motor; @Autowired Citas citas; @Autowired Coordinador bot; @Autowired Buzon buzon; @Autowired Recepcion recepcion; @Autowired JdbcTemplate jdbc; @Autowired MockMvc web;
     @Autowired Repos.Leads leads; @Autowired Repos.Asesores asesores; @Autowired Repos.Guardias guardias; @Autowired Repos.Propiedades propiedades; @Autowired Repos.Salidas salidas; @Autowired Repos.Faltas faltas;
     @Autowired Repos.Clientes clientes; @Autowired Repos.Alertas alertas; @Autowired Repos.Mensajes mensajes; @Autowired Repos.Citas citasRepo;
-    @MockitoSpyBean Whatsapp wa;
+    @MockitoSpyBean Whatsapp wa; @MockitoSpyBean com.jlprime.api.bot.OpenAi ia;
     final List<Salida> enviados = Collections.synchronizedList(new ArrayList<>());
 
     @BeforeEach void limpiar() {
-        jdbc.execute("truncate asesor, usuario, cliente, propiedad, entrada, auditoria restart identity cascade");
+        jdbc.execute("truncate asesor, usuario, cliente, propiedad, entrada, auditoria, consumo, reporte restart identity cascade");
         jdbc.update("update ajuste set valor='si' where clave='bot_activo'");
         enviados.clear();
         org.mockito.Mockito.doAnswer(i -> { enviados.add(i.getArgument(0)); return "wamid." + UUID.randomUUID(); }).when(wa).enviar(org.mockito.ArgumentMatchers.any());
@@ -55,7 +55,7 @@ public abstract class Base {
         Propiedad p = new Propiedad(); p.clave = clave; p.titulo = "Casa de prueba"; p.operacion = "VENTA"; p.tipo = "Casa"; p.zona = "Burgos, Temixco"; p.precio = new java.math.BigDecimal(3000000); p.captadorId = cap == null ? null : cap.id;
         return propiedades.save(p);
     }
-    Lead llega(String tel, String texto, String clave) { return bot.llega(new Coordinador.Llegada("WHATSAPP", "Cliente " + tel.substring(7), tel, null, texto, clave, null), Optional.empty()); }
+    Lead llega(String tel, String texto, String clave) { return bot.llega(new Coordinador.Llegada("WHATSAPP", "Cliente " + tel.substring(7), tel, null, texto, clave, null)); }
     Lead ver(Lead l) { return leads.findById(l.id).orElseThrow(); }
     String de(Lead l) { Long id = ver(l).asesorId; return id == null ? null : asesores.findById(id).orElseThrow().nombre; }
 }

@@ -8,6 +8,6 @@ import java.util.UUID;
 @Entity public class Cliente {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
     public String nombre, telefono, correo;
-    public boolean baja;
+    public boolean baja, prueba;
     public Instant ultimoEntranteEn, creadoEn = Instant.now();
 }

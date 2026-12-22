@@ -15,15 +15,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class Coordinador {
-    private static final String FIRMA = "\n\nCENTURY 21 JL Prime";
+    static final String FIRMA = "\n\nCENTURY 21 JL Prime";
     private final Repos.Clientes clientes; private final Repos.Leads leads; private final Repos.Propiedades propiedades;
     private final Repos.Mensajes mensajes; private final Repos.Asesores asesores; private final Repos.Salidas salidas;
-    private final Motor motor; private final Datos d; private final Ia ia; private final Config cfg;
+    private final Repos.Turnos turnos; private final Motor motor; private final Datos d; private final OpenAi ia; private final Config cfg;
 
     public Coordinador(Repos.Clientes clientes, Repos.Leads leads, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Asesores asesores,
-                       Repos.Salidas salidas, Motor motor, Datos d, Ia ia, Config cfg) {
+                       Repos.Salidas salidas, Repos.Turnos turnos, Motor motor, Datos d, OpenAi ia, Config cfg) {
         this.clientes = clientes; this.leads = leads; this.propiedades = propiedades; this.mensajes = mensajes; this.asesores = asesores;
-        this.salidas = salidas; this.motor = motor; this.d = d; this.ia = ia; this.cfg = cfg;
+        this.salidas = salidas; this.turnos = turnos; this.motor = motor; this.d = d; this.ia = ia; this.cfg = cfg;
     }
 
     /** México a 10 dígitos; otros países con su lada. Un ID de Instagram o Messenger no es un teléfono. */
@@ -37,7 +37,7 @@ public class Coordinador {
 
     public record Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo) { }
 
-    public Lead llega(Llegada x, Optional<Ia.Datos> leido) {
+    public Lead llega(Llegada x) {
         d.cerrojo();
         String tel = telefono(x.telefono), correo = x.correo == null || x.correo.isBlank() ? null : x.correo.strip().toLowerCase();
         if (tel == null && correo == null) throw new IllegalArgumentException("Hace falta un teléfono o un correo válido");
@@ -48,7 +48,7 @@ public class Coordinador {
         if (c.correo == null && (correo == null || clientes.findByCorreoIgnoreCase(correo).isEmpty())) c.correo = correo;
         boolean porWhatsapp = x.canal.equals("WHATSAPP");
         if (porWhatsapp) c.ultimoEntranteEn = d.reloj.ahora();
-        c = clientes.save(c);
+        c = clientes.save(c); final Cliente cliente = c;
 
         Lectura r = Lectura.de(x.texto == null ? "" : x.texto);
         Lead l = leads.abierto(c.id).orElse(null);
@@ -57,42 +57,91 @@ public class Coordinador {
             l = new Lead();
             l.clienteId = c.id; l.canal = x.canal; l.llegoEn = l.etapaEn = d.reloj.ahora();
         }
-        completar(l, r, leido, x.tipo);
+        if (l.tipo.equals("SIN_TIPO") && x.tipo != null && !x.tipo.isBlank()) l.tipo = x.tipo;
         String clave = x.clave != null && !x.clave.isBlank() ? x.clave.strip() : r.clave();
-        Propiedad p = clave == null ? null : propiedades.findByClaveIgnoreCase(clave).orElse(null);
-        Long otra = p != null && l.propiedadId != null && !p.id.equals(l.propiedadId) ? p.captadorId : null;
-        if (l.propiedadId == null && p != null) l.propiedadId = p.id;
+        Propiedad p = clave == null ? null : propiedades.findByClaveIgnoreCase(clave).filter(z -> z.prueba == cliente.prueba && !z.estado.equals("BORRADOR")).orElse(null);
         l = leads.saveAndFlush(l);
         if (nuevo) d.evento(l, "LLEGO", "Llegó por " + x.canal, "cliente");
         boolean hablaPersona = !nuevo && ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
         if (x.texto != null && !x.texto.isBlank()) guardar(l, "CLIENTE", x.texto, x.canal, null, null);
-        if (otra != null) {                                      // segunda propiedad: el primero se queda, al otro captador se le avisa
-            Asesor cap = asesores.findById(otra).orElseThrow();
-            if (!cap.id.equals(l.asesorId)) d.alAsesor(l, cap, "INFORMATIVO", "aviso_segunda_propiedad", List.of(p.clave), "Un cliente que ya tiene asesor preguntó también por " + p.clave + ".", Map.of());
+        if (p != null) ligar(l, p);
+        if (r.baja()) { baja(l, c); return l; }
+        if (porWhatsapp && ia.listo() && puedeHablar(l, c)) {      // conversa la IA; si no puede, el turno acaba en las reglas fijas
+            if (!nuevo && l.reparto.equals("ATENDIDO")) motor.volvio(l);
+            turno(l);
+            return l;
         }
-
-        if (r.baja()) { c.baja = true; salidas.cancelarAutomaticas(l.id, "El cliente pidió BAJA"); d.evento(l, "BAJA", "Pidió no recibir mensajes", "cliente"); d.alerta(l, "BAJA", c.nombre + " pidió BAJA", false); return l; }
+        reglas(l, c, r, p, porWhatsapp, hablaPersona);
+        return l;
+    }
+    /** Reglas fijas: leen, reparten y contestan sin IA. */
+    private void reglas(Lead l, Cliente c, Lectura r, Propiedad p, boolean porWhatsapp, boolean hablaPersona) {
+        completar(l, r);
         if (r.queja() || r.gerencia()) {
             salidas.cancelarAutomaticas(l.id, "Atención a clientes");
             if (l.reparto.equals("ATENDIDO")) d.alerta(l, "QUEJA", c.nombre + " tiene una queja o pide a gerencia", true);
             else motor.direccion(l, "QUEJA", c.nombre + " tiene una queja o pide a gerencia");
-            return l;
+            return;
         }
-        if (nuevo) motor.asignar(l);
+        if (l.reparto.equals("PENDIENTE") && l.asignadoEn == null) motor.asignar(l);
         else if (l.reparto.equals("ATENDIDO") && !hablaPersona) motor.volvio(l);
         if (porWhatsapp) contestar(l, c, r, p, hablaPersona);
-        return l;
+    }
+    /** La IA no pudo: contestan las reglas fijas con lo último que escribió el cliente. */
+    public void respaldo(Lead l, Cliente c) {
+        List<Mensaje> ms = mensajes.findByClienteIdOrderByEnAscIdAsc(c.id);
+        int i = ms.size(); while (i > 0 && ms.get(i - 1).autor.equals("CLIENTE")) i--;
+        Lectura r = Lectura.de(String.join("\n", ms.subList(i, ms.size()).stream().map(m -> m.texto).toList()));
+        Propiedad p = r.clave() == null ? null : propiedades.findByClaveIgnoreCase(r.clave()).filter(z -> z.prueba == c.prueba && !z.estado.equals("BORRADOR")).orElse(null);
+        reglas(l, c, r, p, true, ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24))));
+    }
+    private void turno(Lead l) {
+        java.time.Instant ahora = d.reloj.ahora();
+        Turno t = turnos.findByLeadIdAndEstado(l.id, "PENDIENTE").orElseGet(Turno::new);
+        if (t.id != null && t.intentos > 0) return;              // ya está pensando: al terminar verá el mensaje nuevo
+        if (t.id == null) { t.leadId = l.id; t.creadoEn = ahora; }
+        t.noAntes = ahora.plusSeconds(3);                        // espera por si el cliente sigue escribiendo
+        turnos.save(t);
+    }
+    public boolean puedeHablar(Lead l, Cliente c) { return permitido(l, c) && !"DIRECCION".equals(l.nivel); }
+    /** Lo que calla a cualquier respuesta automática. En los casos de prueba no hace falta encender el bot. */
+    boolean permitido(Lead l, Cliente c) {
+        return (c.prueba || d.botActivo()) && !l.botPausado && !c.baja && !l.cerrado() && !Horario.cerrado(d.reloj.mx().toLocalDate()) && !ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
+    }
+    /** Se queda la primera propiedad; al captador de la segunda solo se le avisa. */
+    public void ligar(Lead l, Propiedad p) {
+        if (l.propiedadId == null) { l.propiedadId = p.id; return; }
+        if (p.id.equals(l.propiedadId) || p.captadorId == null || p.captadorId.equals(l.asesorId)) return;
+        d.alAsesor(l, asesores.findById(p.captadorId).orElseThrow(), "INFORMATIVO", "aviso_segunda_propiedad", List.of(p.clave), "Un cliente que ya tiene asesor preguntó también por " + p.clave + ".", Map.of());
+    }
+    public void baja(Lead l, Cliente c) {
+        c.baja = true; salidas.cancelarAutomaticas(l.id, "El cliente pidió BAJA");
+        d.evento(l, "BAJA", "Pidió no recibir mensajes", "cliente"); d.alerta(l, "BAJA", c.nombre + " pidió BAJA", false);
+    }
+    public boolean calificar(Lead l, Cliente c, String autor) {
+        if (falta(l) != null || !List.of("NUEVO", "CONTACTADO").contains(l.etapa)) return false;
+        l.etapa = "CALIFICADO"; l.etapaEn = d.reloj.ahora();
+        d.evento(l, "CALIFICADO", resumen(l), autor);
+        if (l.asesorId != null) d.alAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "INFORMATIVO", "resumen_cliente", List.of(c.nombre, resumen(l)), c.nombre + ": " + resumen(l), Map.of());
+        return true;
+    }
+    /** Manda y registra una respuesta automática. El aviso de privacidad y la firma los pone siempre el sistema. */
+    public void responder(Lead l, Cliente c, String texto) {
+        String t = texto + (l.saludado ? "" : "\n\nAviso de privacidad: " + cfg.avisoPrivacidad()) + FIRMA;
+        l.saludado = true;
+        Salida s = d.alCliente(l, c, "TEXTO", t, "BOT", null, true);
+        guardar(l, "BOT", t, "WHATSAPP", null, s.id);
     }
 
     private java.time.Instant ultimoDePersona(Long cliente) {
         return mensajes.findByClienteIdOrderByEnAscIdAsc(cliente).stream().filter(m -> m.autor.equals("PERSONA")).map(m -> m.en).max(Comparator.naturalOrder()).orElse(java.time.Instant.EPOCH);
     }
-    private void completar(Lead l, Lectura r, Optional<Ia.Datos> ia, String tipo) {
-        if (l.tipo.equals("SIN_TIPO")) { String t = tipo != null && !tipo.isBlank() ? tipo : r.tipo() != null ? r.tipo() : ia.map(Ia.Datos::tipo).orElse(null); if (t != null) l.tipo = t; }
-        if (r.zona() != null) l.zona = r.zona(); else if (l.zona == null) l.zona = ia.map(Ia.Datos::zona).orElse(null);
-        if (r.presupuesto() != null) l.presupuesto = r.presupuesto(); else if (l.presupuesto == null) l.presupuesto = ia.map(Ia.Datos::presupuesto).orElse(null);
-        if (r.formaPago() != null) l.formaPago = r.formaPago(); else if (l.formaPago == null) l.formaPago = ia.map(Ia.Datos::formaPago).orElse(null);
-        if (r.plazo() != null) l.plazo = r.plazo(); else if (l.plazo == null) l.plazo = ia.map(Ia.Datos::plazo).orElse(null);
+    private void completar(Lead l, Lectura r) {
+        if (l.tipo.equals("SIN_TIPO") && r.tipo() != null) l.tipo = r.tipo();
+        if (r.zona() != null) l.zona = r.zona();
+        if (r.presupuesto() != null) l.presupuesto = r.presupuesto();
+        if (r.formaPago() != null) l.formaPago = r.formaPago();
+        if (r.plazo() != null) l.plazo = r.plazo();
         if (r.colega()) l.colega = true;
     }
     public Mensaje guardar(Lead l, String autor, String texto, String canal, Long usuario, Long salida) {
@@ -102,7 +151,7 @@ public class Coordinador {
     }
 
     private void contestar(Lead l, Cliente c, Lectura r, Propiedad p, boolean hablaPersona) {
-        if (!d.botActivo() || l.botPausado || c.baja || hablaPersona || Horario.cerrado(d.reloj.mx().toLocalDate()) || l.nivel != null && l.nivel.equals("DIRECCION")) return;
+        if (hablaPersona || !puedeHablar(l, c)) return;
         List<String> partes = new ArrayList<>();
         if (!l.saludado) partes.add("¡Hola! 🏡✨ Gracias por escribir a CENTURY 21 JL Prime.");
         if (r.humano() && !l.colega) {
@@ -123,20 +172,12 @@ public class Coordinador {
             if (falta != null) { partes.add(pregunta(falta)); l.pregunta = falta; }
             else {
                 l.pregunta = null;
-                if (List.of("NUEVO", "CONTACTADO").contains(l.etapa) && !l.tipo.equals("SIN_TIPO")) {
-                    l.etapa = "CALIFICADO"; l.etapaEn = d.reloj.ahora();
-                    d.evento(l, "CALIFICADO", resumen(l), "bot");
-                    if (l.asesorId != null) d.alAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "INFORMATIVO", "resumen_cliente", List.of(c.nombre, resumen(l)), c.nombre + ": " + resumen(l), Map.of());
+                if (calificar(l, c, "bot"))
                     partes.add("Muchas gracias, ya tenemos lo necesario. Su asesor le escribe por este medio.");
-                }
             }
         }
         if (partes.isEmpty() || partes.size() == 1 && !l.saludado) partes.add("Su asesor le escribe por este medio para atenderle.");
-        if (!l.saludado) partes.add("Aviso de privacidad: " + cfg.avisoPrivacidad());
-        l.saludado = true;
-        String texto = String.join("\n\n", partes) + FIRMA;
-        Salida s = d.alCliente(l, c, "TEXTO", texto, "BOT", null, true);
-        guardar(l, "BOT", texto, "WHATSAPP", null, s.id);
+        responder(l, c, String.join("\n\n", partes));
     }
 
     static String falta(Lead l) {
@@ -167,7 +208,7 @@ public class Coordinador {
     private Optional<String> opciones(Lead l) {
         BigDecimal max = l.presupuesto.multiply(new BigDecimal("1.1")), min = l.presupuesto.multiply(new BigDecimal("0.9"));
         String zona = Lectura.plano(l.zona);
-        List<Propiedad> ok = propiedades.opciones(l.tipo.equals("COMPRADOR") ? "VENTA" : "RENTA", min, max, PageRequest.of(0, 100)).stream().filter(p -> Lectura.plano(p.zona).contains(zona)).limit(3).toList();
+        List<Propiedad> ok = propiedades.opciones(l.tipo.equals("COMPRADOR") ? "VENTA" : "RENTA", min, max, clientes.findById(l.clienteId).orElseThrow().prueba, PageRequest.of(0, 100)).stream().filter(p -> Lectura.plano(p.zona).contains(zona)).limit(3).toList();
         return ok.isEmpty() ? Optional.empty() : Optional.of("Estas opciones van con lo que busca:\n\n" + String.join("\n\n", ok.stream().map(Coordinador::ficha).toList()));
     }
 }

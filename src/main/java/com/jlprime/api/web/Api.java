@@ -30,23 +30,24 @@ public class Api {
     private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Repos.Propiedades propiedades;
     private final Repos.Mensajes mensajes; private final Repos.Eventos eventos; private final Repos.Faltas faltas; private final Repos.Citas citasRepo; private final Repos.Alertas alertas;
     private final Repos.Ajustes ajustes; private final Repos.Prompts prompts; private final Repos.Auditorias auditorias; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Repos.Salidas salidas;
-    private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final Ia ia; private final PasswordEncoder claves; private final Config cfg;
+    private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final PasswordEncoder claves; private final Config cfg;
 
     public Api(Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Eventos eventos,
                Repos.Faltas faltas, Repos.Citas citasRepo, Repos.Alertas alertas, Repos.Ajustes ajustes, Repos.Prompts prompts, Repos.Auditorias auditorias, Repos.Usuarios usuarios, Repos.Sesiones sesiones,
-               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, Ia ia, PasswordEncoder claves, Config cfg) {
+               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg) {
         this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades; this.mensajes = mensajes; this.eventos = eventos; this.faltas = faltas;
         this.citasRepo = citasRepo; this.alertas = alertas; this.ajustes = ajustes; this.prompts = prompts; this.auditorias = auditorias; this.usuarios = usuarios; this.sesiones = sesiones; this.salidas = salidas;
-        this.motor = motor; this.citas = citas; this.bot = bot; this.d = d; this.wa = wa; this.ia = ia; this.claves = claves; this.cfg = cfg;
+        this.motor = motor; this.citas = citas; this.bot = bot; this.d = d; this.wa = wa; this.claves = claves; this.cfg = cfg;
     }
 
     // ---------- Vistas ----------
     public record Fila(Long id, Long clienteId, String cliente, String telefono, String canal, String tipo, boolean colega, String etapa, Instant etapaEn, boolean detenido, String reparto, String nivel, Long asesorId, String asesor,
-                       String propiedad, String zona, BigDecimal presupuesto, String formaPago, String plazo, Instant llegoEn, Instant relojEn, Integer quedan, Instant atendidoEn, boolean baja, boolean botPausado, long version) { }
+                       String propiedad, String zona, BigDecimal presupuesto, String formaPago, String plazo, Instant llegoEn, Instant relojEn, Integer quedan, Instant atendidoEn, boolean baja, boolean botPausado, long version, boolean prueba, String temperatura) { }
     private static boolean esAsesor(Usuario u) { return u.rol.equals("ASESOR"); }
-    private Lead mio(Long id, Usuario u) {
+    Lead mio(Long id, Usuario u) {
         Lead l = leads.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
         if (esAsesor(u) && (u.asesorId == null || !u.asesorId.equals(l.asesorId))) throw new AccessDeniedException("ajeno");
+        if (u.prueba && !clientes.findById(l.clienteId).orElseThrow().prueba) throw new AccessDeniedException("real");   // la demostración nunca ve lo real
         return l;
     }
     private List<Fila> filas(Collection<Lead> ls) {
@@ -60,12 +61,12 @@ public class Api {
             boolean corre = List.of("AVISADO", "ACEPTADO").contains(l.reparto) && l.relojEn != null;
             return new Fila(l.id, c.id, c.nombre, c.telefono, l.canal, l.tipo, l.colega, l.etapa, l.etapaEn, topes.containsKey(l.etapa) && l.etapaEn.isBefore(ahora.minus(Duration.ofDays(topes.get(l.etapa)))),
                     l.reparto, l.nivel, l.asesorId, a == null ? null : a.nombre, p == null ? null : p.clave + " · " + p.titulo, l.zona, l.presupuesto, l.formaPago, l.plazo, l.llegoEn, l.relojEn,
-                    corre ? (int) Math.max(0, l.plazoMin - Horario.minutos(l.relojEn, ahora)) : null, l.atendidoEn, c.baja, l.botPausado, l.version);
+                    corre ? (int) Math.max(0, l.plazoMin - Horario.minutos(l.relojEn, ahora)) : null, l.atendidoEn, c.baja, l.botPausado, l.version, c.prueba, l.temperatura);
         }).toList();
     }
     @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u) {
         PageRequest p = PageRequest.of(0, 500);
-        return filas(!esAsesor(u) ? leads.findAllByOrderByLlegoEnDesc(p) : u.asesorId == null ? List.of() : leads.findByAsesorIdOrderByLlegoEnDesc(u.asesorId, p));
+        return filas(!esAsesor(u) ? leads.recientes(u.prueba, p) : u.asesorId == null ? List.of() : leads.findByAsesorIdOrderByLlegoEnDesc(u.asesorId, p));
     }
     public record MensajeVista(Long id, String autor, String quien, String canal, String texto, Instant en, String estado, String error) { }
     public record Detalle(Fila lead, List<MensajeVista> mensajes, List<LeadEvento> historia, List<Cita> citas, boolean puedeEscribir, String porQueNo) { }
@@ -81,7 +82,7 @@ public class Api {
     }
     private String porQueNo(Lead l, Cliente c, Usuario u) {
         if (u.rol.equals("CONSULTA")) return "Tu usuario es solo de consulta";
-        if (!wa.listo()) return "WhatsApp todavía no está conectado";
+        if (!c.prueba && !wa.listo()) return "WhatsApp todavía no está conectado";
         if (c.telefono == null) return "El cliente no tiene teléfono";
         if (l.cerrado()) return "El caso está cerrado";
         if (c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(d.reloj.ahora().minus(Duration.ofHours(24)))) return "Pasaron 24 horas desde su último mensaje: WhatsApp solo permite plantillas";
@@ -93,7 +94,7 @@ public class Api {
                         @Pattern(regexp = "|COMPRADOR|VENDEDOR|ARRENDATARIO|ARRENDADOR|INVERSIONISTA") String tipo, @Size(max = 40) String clave, @Size(max = 2000) String texto) { }
     @PreAuthorize(MANDA) @PostMapping("/leads") public Map<String, Long> nuevo(@Valid @RequestBody Nuevo x, @AuthenticationPrincipal Usuario u) {
         if (x.clave != null && !x.clave.isBlank() && propiedades.findByClaveIgnoreCase(x.clave.strip()).isEmpty()) throw new IllegalArgumentException("Esa clave no está en el inventario");
-        Lead l = bot.llega(new Coordinador.Llegada(x.canal, x.nombre, x.telefono, x.correo, x.texto, x.clave, x.tipo), Optional.empty());
+        Lead l = bot.llega(new Coordinador.Llegada(x.canal, x.nombre, x.telefono, x.correo, x.texto, x.clave, x.tipo));
         d.auditar(u, "CLIENTE_NUEVO", "lead " + l.id, x.canal);
         return Map.of("id", l.id);
     }
@@ -113,7 +114,7 @@ public class Api {
     @PreAuthorize(OPERA) @PostMapping("/leads/{id}/no-disponible") public void noDisponible(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { if (u.asesorId == null || !motor.noDisponible(id, u.asesorId)) throw new IllegalArgumentException("Ese cliente ya no está esperando tu respuesta"); }
     public record Orden(@NotBlank @Pattern(regexp = "asignar|al_reparto|ya_atendido|quitar_baja") String accion, Long asesorId, @NotBlank @Size(min = 3, max = 300) String motivo) { }
     @PreAuthorize(MANDA) @PostMapping("/leads/{id}/ordenes") public void ordenar(@PathVariable Long id, @Valid @RequestBody Orden x, @AuthenticationPrincipal Usuario u) {
-        d.cerrojo();
+        d.cerrojo(); mio(id, u);
         if (x.accion.equals("asignar") && x.asesorId == null) throw new IllegalArgumentException("Elige un asesor");
         switch (x.accion) {
             case "asignar" -> motor.asignarA(id, x.asesorId, u.nombre);
@@ -163,17 +164,17 @@ public class Api {
         r.put("esperan", todos.stream().filter(l -> !l.reparto.equals("ATENDIDO") && !List.of("GANADO", "PERDIDO").contains(l.etapa)).count());
         r.put("minutos", min.isPresent() ? Math.round(min.getAsDouble()) : null);
         r.put("etapas", ETAPAS.stream().map(e -> Map.of("etapa", e, "total", todos.stream().filter(l -> l.etapa.equals(e)).count(), "detenidos", todos.stream().filter(l -> l.etapa.equals(e) && l.detenido).count())).toList());
-        r.put("alertas", alertas.findByResueltaFalseOrderByUrgenteDescEnDesc().stream().filter(a -> !esAsesor(u) || a.leadId != null && todos.stream().anyMatch(l -> l.id.equals(a.leadId))).limit(50).toList());
+        r.put("alertas", alertas.findByResueltaFalseOrderByUrgenteDescEnDesc().stream().filter(a -> a.leadId != null && todos.stream().anyMatch(l -> l.id.equals(a.leadId))).limit(50).toList());
         r.put("abierto", Horario.abierto(d.reloj.mx())); r.put("whatsapp", wa.listo()); r.put("bot", d.botActivo());
         return r;
     }
-    @PreAuthorize(MANDA) @PostMapping("/alertas/{id}/resolver") public void resolver(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { alertas.findById(id).ifPresent(a -> { a.resuelta = true; d.auditar(u, "ALERTA_RESUELTA", "alerta " + id, a.tipo); }); }
+    @PreAuthorize(MANDA) @PostMapping("/alertas/{id}/resolver") public void resolver(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { alertas.findById(id).ifPresent(a -> { if (a.leadId != null) mio(a.leadId, u); a.resuelta = true; d.auditar(u, "ALERTA_RESUELTA", "alerta " + id, a.tipo); }); }
 
     // ---------- Asesores, faltas y guardias ----------
     public record AsesorVista(Long id, String nombre, String telefono, String correo, String estado, boolean recibe, long recibidosHoy, long abiertos, List<Falta> faltas) { }
     @GetMapping("/asesores") public List<AsesorVista> asesores(@AuthenticationPrincipal Usuario u) {
         LocalDate hoy = d.reloj.mx().toLocalDate();
-        return asesores.findAll().stream().filter(a -> !esAsesor(u) || a.id.equals(u.asesorId)).sorted(Comparator.comparing(a -> a.nombre)).map(a -> new AsesorVista(a.id, a.nombre, a.telefono, a.correo, a.estado, a.recibe,
+        return asesores.findAll().stream().filter(a -> a.prueba == u.prueba && (!esAsesor(u) || a.id.equals(u.asesorId))).sorted(Comparator.comparing(a -> a.nombre)).map(a -> new AsesorVista(a.id, a.nombre, a.telefono, a.correo, a.estado, a.recibe,
                 eventos.recibidos(a.id, d.reloj.hoy()), leads.abiertosDe(a.id), faltas.findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(a.id, hoy))).toList();
     }
     public record AsesorDatos(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @NotNull @Pattern(regexp = "ACTIVO|PAUSA|APAGADO") String estado, boolean recibe) { }
@@ -191,9 +192,10 @@ public class Api {
     }
     @PreAuthorize(DIRIGE) @DeleteMapping("/faltas/{id}") public void quitarFalta(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { motor.quitarFalta(id, u.nombre); d.auditar(u, "QUITAR_FALTA", "falta " + id, ""); }
 
-    @GetMapping("/guardias") public List<Guardia> guardias(@RequestParam LocalDate desde, @RequestParam LocalDate hasta) {
+    @GetMapping("/guardias") public List<Guardia> guardias(@RequestParam LocalDate desde, @RequestParam LocalDate hasta, @AuthenticationPrincipal Usuario u) {
         if (hasta.isAfter(desde.plusDays(62))) throw new IllegalArgumentException("El periodo es demasiado largo");
-        return guardias.findByFechaBetweenOrderByFechaAscInicioAscIdAsc(desde, hasta);
+        Set<Long> suyos = asesores.findAll().stream().filter(a -> a.prueba == u.prueba).map(a -> a.id).collect(Collectors.toSet());
+        return guardias.findByFechaBetweenOrderByFechaAscInicioAscIdAsc(desde, hasta).stream().filter(g -> suyos.contains(g.asesorId)).toList();
     }
     public record GuardiaDatos(@NotNull Long asesorId, @NotNull LocalDate fecha, @NotNull LocalTime inicio, @NotNull LocalTime fin) { }
     @PreAuthorize(MANDA) @PostMapping("/guardias") public void guardia(@Valid @RequestBody GuardiaDatos x, @AuthenticationPrincipal Usuario u) {
@@ -206,7 +208,7 @@ public class Api {
     @PreAuthorize(MANDA) @DeleteMapping("/guardias/{id}") public void borrarGuardia(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { guardias.deleteById(id); d.auditar(u, "GUARDIA_BORRADA", "guardia " + id, ""); }
 
     // ---------- Propiedades ----------
-    @GetMapping("/propiedades") public List<Propiedad> propiedades() { return propiedades.findAll(org.springframework.data.domain.Sort.by("clave")); }
+    @GetMapping("/propiedades") public List<Propiedad> propiedades(@AuthenticationPrincipal Usuario u) { return propiedades.findAll(org.springframework.data.domain.Sort.by("clave")).stream().filter(p -> p.prueba == u.prueba).toList(); }
     public record PropiedadDatos(@NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9-]+") String clave, @NotBlank @Size(max = 200) String titulo, @NotNull @Pattern(regexp = "VENTA|RENTA") String operacion, @NotBlank @Size(max = 60) String tipo,
                                  @NotBlank @Size(max = 120) String zona, @NotNull @Positive BigDecimal precio, @NotNull @Pattern(regexp = "BORRADOR|ACTIVA|EN_CONTRATO|PENDIENTE|CERRADA|CANCELADA") String estado,
                                  @Size(max = 600) String caracteristicas, @Size(max = 500) @Pattern(regexp = "|https://.+") String fichaUrl, Long captadorId) { }
@@ -229,7 +231,7 @@ public class Api {
         List<Cita> cs = citasRepo.findByInicioBetweenOrderByInicioAsc(desde.atStartOfDay(Horario.ZONA).toInstant(), hasta.plusDays(1).atStartOfDay(Horario.ZONA).toInstant()).stream().filter(c -> !esAsesor(u) || c.asesorId.equals(u.asesorId)).toList();
         Map<Long, Fila> fs = filas(leads.findAllById(cs.stream().map(c -> c.leadId).toList())).stream().collect(Collectors.toMap(Fila::id, Function.identity()));
         Map<Long, String> as = asesores.findAll().stream().collect(Collectors.toMap(a -> a.id, a -> a.nombre));
-        return cs.stream().map(c -> new CitaVista(c, fs.get(c.leadId).cliente, as.get(c.asesorId), fs.get(c.leadId).propiedad)).toList();
+        return cs.stream().filter(c -> fs.get(c.leadId).prueba == u.prueba).map(c -> new CitaVista(c, fs.get(c.leadId).cliente, as.get(c.asesorId), fs.get(c.leadId).propiedad)).toList();
     }
     public record CitaDatos(@NotNull Long leadId, @NotNull LocalDateTime inicio, @NotBlank @Size(max = 200) String lugar) { }
     @PreAuthorize(OPERA) @PostMapping("/citas") public Cita cita(@Valid @RequestBody CitaDatos x, @AuthenticationPrincipal Usuario u) { mio(x.leadId, u); return citas.proponer(x.leadId, x.inicio.atZone(Horario.ZONA).toInstant(), x.lugar.strip()); }
@@ -243,7 +245,12 @@ public class Api {
         if (!w.enabled()) faltan.add("WHATSAPP_ENABLED");
         if (w.token().isBlank()) faltan.add("WHATSAPP_ACCESS_TOKEN"); if (w.phoneId().isBlank()) faltan.add("WHATSAPP_PHONE_NUMBER_ID"); if (w.verifyToken().isBlank()) faltan.add("WHATSAPP_VERIFY_TOKEN");
         if (w.appSecret().isBlank()) faltan.add("META_APP_SECRET"); if (w.version().isBlank()) faltan.add("META_GRAPH_API_VERSION");
-        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo()));
+        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()));
+    }
+    List<String> faltaOpenai() {
+        List<String> f = new ArrayList<>(); Config.Openai o = cfg.openai();
+        if (!o.enabled()) f.add("OPENAI_ENABLED"); if (Config.vacio(o.apiKey())) f.add("OPENAI_API_KEY"); if (Config.vacio(o.modelo())) f.add("OPENAI_MODEL");
+        return f;
     }
     @PreAuthorize(MANDA) @GetMapping("/ajustes") public List<Ajuste> ajustes() { return ajustes.findAll(org.springframework.data.domain.Sort.by("clave")); }
     public record Valor(@NotBlank @Size(max = 200) String valor) { }
@@ -253,7 +260,7 @@ public class Api {
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
         d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
     }
-    @PreAuthorize(DIRIGE) @GetMapping("/prompts") public List<Prompt> prompts() { return prompts.findAllByOrderByClaveAscVersionDesc(); }
+    @PreAuthorize(DIRIGE) @GetMapping("/prompts") public List<Prompt> prompts() { return prompts.findAllByOrderByClaveAscVersionDesc().stream().filter(p -> !p.clave.equals("GENERAL")).toList(); }
     public record Borrador(@NotBlank @Size(max = 12000) String contenido) { }
     @PreAuthorize(DIRIGE) @PostMapping("/prompts/{clave}") public Map<String, Long> borrador(@PathVariable String clave, @Valid @RequestBody Borrador x, @AuthenticationPrincipal Usuario u) {
         int v = prompts.findFirstByClaveOrderByVersionDesc(clave).orElseThrow(() -> new IllegalArgumentException("Ese prompt no existe")).version;
@@ -265,16 +272,9 @@ public class Api {
         prompts.findByClaveAndPublicadoTrue(p.clave).ifPresent(x -> { x.publicado = false; prompts.saveAndFlush(x); });
         p.publicado = true; d.auditar(u, "PROMPT", p.clave, "versión " + p.version);
     }
-    /** Dice con qué se evaluó: el borrador real con IA, o solo las reglas fijas si la IA está apagada. */
-    @PreAuthorize(DIRIGE) @PostMapping("/prompts/{id}/evaluar") public Map<String, Object> evaluar(@PathVariable Long id, @Valid @RequestBody Texto x) {
-        Prompt p = prompts.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese prompt no existe"));
-        Map<String, Object> r = new LinkedHashMap<>(); Optional<Ia.Datos> leido = ia.leer(x.texto, p.contenido);
-        r.put("modo", leido.isPresent() ? "IA_REAL" : cfg.openai().listo() ? "IA_FALLO" : "SOLO_REGLAS"); r.put("ia", leido.orElse(null)); r.put("reglas", Lectura.de(x.texto));
-        return r;
-    }
-    @PreAuthorize(DIRIGE) @GetMapping("/auditoria") public List<Auditoria> auditoria() { return auditorias.findTop200ByOrderByIdDesc(); }
+    @PreAuthorize(DIRIGE) @GetMapping("/auditoria") public List<Auditoria> auditoria(@AuthenticationPrincipal Usuario u) { return u.prueba ? List.of() : auditorias.findTop200ByOrderByIdDesc(); }
 
-    @PreAuthorize(ADMIN) @GetMapping("/usuarios") public List<Usuario> usuarios() { return usuarios.findAll(org.springframework.data.domain.Sort.by("nombre")); }
+    @PreAuthorize(ADMIN) @GetMapping("/usuarios") public List<Usuario> usuarios(@AuthenticationPrincipal Usuario yo) { return yo.prueba ? List.of() : usuarios.findAll(org.springframework.data.domain.Sort.by("nombre")).stream().filter(u -> !u.prueba).toList(); }
     public record UsuarioDatos(@NotBlank @Email String correo, @NotBlank @Size(max = 120) String nombre, @NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA") String rol, Long asesorId, boolean activo, @Size(min = 12, max = 72) String clave) { }
     @PreAuthorize(ADMIN) @PutMapping("/usuarios") public void usuario(@Valid @RequestBody UsuarioDatos x, @AuthenticationPrincipal Usuario yo) {
         String correo = x.correo.strip().toLowerCase(); Usuario u = usuarios.findByCorreo(correo).orElseGet(Usuario::new);
