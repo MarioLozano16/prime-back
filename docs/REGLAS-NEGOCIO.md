@@ -1,0 +1,59 @@
+# Reglas de negocio: del sistema original al nuevo
+
+**Probada** = tiene prueba automática en local. **Implementada** = está en el código, sin prueba propia. Nada aquí afirma prueba real con clientes.
+
+## Reparto
+
+| Función original | Estado | Dónde |
+|---|---|---|
+| Su asesor primero; hasta 12 meses; nunca se lo quitan y se avisa a dirección | Probada | `Motor.suAsesor`, `volvio` |
+| Captador: 25 min, avisos a los 10 y 18, máximo 10 al día | Probada | `Motor.asignar` |
+| Guardia 9:00–17:45 por quien recibió menos hoy; aviso a los 5; pasa a los 10 | Probada | `Motor.asignar` |
+| Asesor con menos clientes abiertos | Probada | `Motor.asignar` |
+| Oficina asigna a mano (lun–sáb); avisos a los 15 y 30 | Probada | `Motor.manual` |
+| Acepto / No disponible; el botón viejo no sirve | Probada | `Motor.aceptar`, `noDisponible` |
+| 10 minutos para escribir después de aceptar | Probada | `Motor.revisar` |
+| Faltas: 2.ª advierte, 3.ª pausa el día; varias en 10 min cuentan una; se pueden quitar | Probada | `Motor.falta` |
+| Sin falta si el aviso no salió | Probada | `Motor.avisoSalio` |
+| Noche: reparto parejo a las 9:00, un aviso, relojes desde 9:10 | Probada | `Motor.lista` |
+| 25 dic y 1 ene cerrado; 24 y 31 dic hasta 15:00 | Probada | `Horario` |
+| Mismo cliente por teléfono o correo, nunca por nombre | Probada | `Coordinador.llega` |
+| Dos propiedades: se queda el primero, se avisa al segundo captador | Implementada | `Coordinador.llega` |
+| Quejas, gerencia e inversionistas: a dirección, sin reloj | Probada | `Motor.direccion` |
+| Dirección escribe y no detiene el reloj | Probada | `Api.escribir` |
+| Dos revisiones a la vez no asignan doble | Probada | `Datos.cerrojo` |
+| Comentarios de Facebook e Instagram solo avisan a Marketing | Pendiente | requiere conectar esos canales |
+| Reportes a dirección 9:00 y 20:30 | Pendiente | |
+
+## Bot
+
+| Función original | Estado |
+|---|---|
+| Contesta y pide un solo dato a la vez; no repite preguntas | Probada |
+| Aviso de privacidad en el primer mensaje; trato de usted; firma | Probada |
+| Propiedad por clave o enlace; solo inventario cargado | Probada |
+| Hasta 3 opciones, misma zona, ±10 % | Probada |
+| Pide asesor o visita: se avisa a una persona, no se confirma nada | Probada |
+| BAJA y queja lo callan; se pausa por conversación o en general; calla si escribe una persona | Probada |
+| Colega: comisión 50 % | Implementada |
+| Notas de voz: se registran, no se transcriben | Parcial |
+| Página de opciones con Me gusta / No me gusta | Pendiente |
+| Red Century 21 y EasyBroker en las opciones | Pendiente |
+| Lectura con OpenAI de lo que las reglas no entienden | Implementada, apagada (falta clave) |
+| Límite de gasto de OpenAI | Pendiente |
+
+## Visitas y seguimiento
+
+| Función original | Estado |
+|---|---|
+| 9:00–17:00, 4 h de anticipación, 45 + 30 min, feriados | Probada en parte (feriados y horas sin prueba propia) |
+| Se confirma con cliente, asesor y acceso | Probada |
+| Recordatorios 24 h y 1 h | Implementada |
+| Etapa Visita solo con reporte; mensaje 2 h después con botones | Probada |
+| Recordatorio tras 3 días de silencio en negociación; estudio de mercado a vendedores | Pendiente |
+
+## Decisiones mías, por confirmar
+
+- El manual no dice cuándo «vuelve» un cliente ya atendido: se usó 24 horas sin mensaje de una persona.
+- El último horario del 24 y 31 de diciembre es 14:15, para terminar a las 15:00.
+- El PDF de reparto y el bot en Python difieren (25 contra 10 min del captador; a quién se avisa). Se siguió el PDF, y los tiempos se cambian en Ajustes.
