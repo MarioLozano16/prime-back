@@ -197,7 +197,7 @@ public class Agente {
         Boolean otra = tx.execute(s -> {
             Turno x = mio(t); if (x == null) return true;
             x.error = error;
-            if (!reintentar || ++x.fallos >= 2) return false;
+            if (!reintentar || ++x.fallos >= 3) return false;
             x.noAntes = d.reloj.ahora().plusSeconds(8);
             return true;
         });

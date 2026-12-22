@@ -35,6 +35,7 @@ public class Buzon {
             String no = impedimento(x);
             if (no != null) { x.estado = "CANCELADA"; x.error = no; }
             else if (prueba(x)) { x.estado = "SIMULADA"; aviso(x, true); }
+            else if (x.para.equals("ASESOR") && x.telefono.isBlank()) { x.estado = "SIN_CANAL"; x.error = "El asesor no tiene WhatsApp registrado"; aviso(x, false); }
             else if (!wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
             else { x.estado = "ENVIANDO"; x.intentos++; }
             return x;

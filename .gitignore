@@ -17,3 +17,5 @@ conversacion-claude/
 *.pem
 *.key
 *.log
+*.xlsx
+*.xls

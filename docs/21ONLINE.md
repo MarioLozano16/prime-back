@@ -17,6 +17,14 @@ No trae número MLS (viene vacío), fotos, descripción, enlace de la ficha, pro
 
 El archivo es de uso interno: incluye direcciones y precios que pueden estar ocultos en portales. No se sube a los repositorios, y antes de que el bot lo use Dirección debe decidir qué se puede decir a un cliente.
 
+### Importar ese archivo
+
+`POST /propiedades/importacion` muestra qué cambiaría sin escribir; `/aplicar` solo hace lo que se revisó. Solo ADMIN y DIRECCION con cuenta propia; la demostración no puede.
+- Se actualiza por ID. Lo que no viene en el archivo no se toca, y un título, foto o enlace puesto a mano se respeta.
+- Entran las activas, apartadas y pendientes; las demás solo si ya estaban, para dejar de ofrecerlas.
+- Se detienen: ID o clave repetidos, sin precio u operación, y precios fuera de lo normal (venta de 100 mil a 300 millones, renta de mil a un millón).
+- Se avisa de posibles duplicados por dirección. La calle y el número no se guardan, ni el archivo.
+
 ## Entrada de leads
 
 En Integraciones existe «Fuentes de leads», con una dirección y una clave propias para **mandar** leads a 21Online. No sirve para leer. No se ha usado.

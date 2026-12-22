@@ -89,9 +89,9 @@ class AgenteTest extends Base {
         assertThat(acciones.findAll()).hasSize(6).noneMatch(a -> a.ok); assertThat(l.tipo).isEqualTo("SIN_TIPO"); assertThat(l.presupuesto).isNull(); assertThat(turno().estado).isEqualTo("HECHO");
     }
     @Test void siOpenAiFallaContestanLasReglasUnaSolaVez() {
-        guion.add(() -> new OpenAi.Error("OpenAI respondió 500", true)); guion.add(() -> new OpenAi.Error("OpenAI respondió 500", true));
+        for (int i = 0; i < 3; i++) guion.add(() -> new OpenAi.Error("OpenAI respondió 500", true));
         Lead l = cliente("Quiero comprar una casa en Burgos"); assertThat(alCliente()).isZero();
-        reloj.t = reloj.t.plusSeconds(10); piensa();
+        for (int i = 0; i < 2; i++) { assertThat(turno().estado).isEqualTo("PENDIENTE"); reloj.t = reloj.t.plusSeconds(10); piensa(); }
         assertThat(turno().estado).isEqualTo("RESPALDO"); assertThat(alCliente()).isEqualTo(1); assertThat(ultimo()).contains("precio"); assertThat(ver(l).zona).isEqualTo("Burgos"); assertThat(de(l)).isEqualTo("G1");
     }
     @Test void sinSaldoVaDirectoAlRespaldo() { guion.add(() -> new OpenAi.Error("OpenAI no tiene saldo", false)); cliente("Hola"); assertThat(turno().estado).isEqualTo("RESPALDO"); assertThat(alCliente()).isEqualTo(1); }

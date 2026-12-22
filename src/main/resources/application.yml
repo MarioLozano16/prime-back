@@ -12,6 +12,7 @@ spring:
     hibernate.ddl-auto: validate
     properties.hibernate.jdbc.time_zone: UTC
   flyway.clean-disabled: true
+  servlet.multipart: { max-file-size: 5MB, max-request-size: 6MB }
   lifecycle.timeout-per-shutdown-phase: 20s
   task.scheduling.pool.size: 5
 server:
