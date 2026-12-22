@@ -90,6 +90,12 @@ public class Whatsapp {
                 List<String> campos = new java.util.ArrayList<>(); w.path("fields").forEach(f -> campos.add(f.path("name").asString("")));
                 LOG.info("WhatsApp, {}: {} activo={} messages={} → {}", paso, w.path("object").asString(""), w.path("active").asBoolean(false), campos.contains("messages"), w.path("callback_url").asString(""));
             }
+            paso = "permisos del token";
+            JsonNode t = json(http.get().uri("/" + cfg.version() + "/debug_token?input_token={t}", cfg.token()).header("Authorization", "Bearer " + id + "|" + cfg.appSecret()).retrieve()).path("data");
+            List<String> permisos = new java.util.ArrayList<>(); t.path("scopes").forEach(x -> permisos.add(x.asString(""))); long vence = t.path("expires_at").asLong(0);
+            LOG.info("WhatsApp, {}: {} {} vence={}", paso, t.path("type").asString("?"), permisos, vence == 0 ? "nunca" : java.time.Instant.ofEpochSecond(vence));
+            t.path("granular_scopes").forEach(g -> LOG.info("WhatsApp, permiso {} limitado a {}", g.path("scope").asString(""), g.path("target_ids")));
+            if (!permisos.contains("whatsapp_business_messaging")) LOG.warn("WhatsApp: al token le falta whatsapp_business_messaging, no puede enviar ni marcar como leído");
             paso = "cuenta suscrita a la app"; boolean esta = false;
             for (JsonNode a : ver(cfg.wabaId() + "/subscribed_apps", cfg.token()).path("data")) {
                 JsonNode d = a.path("whatsapp_business_api_data"); esta |= id.equals(d.path("id").asString(""));
