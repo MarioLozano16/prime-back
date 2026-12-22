@@ -86,6 +86,10 @@ class BotTest extends Base {
         dice("m1", "Hola"); jdbc.update("update salida set estado='PENDIENTE', vence_en=null where para='CLIENTE'"); enviados.clear(); pasan(1500); envia();
         assertThat(alCliente()).isZero(); assertThat(salidas.findAll()).anyMatch(s -> s.estado.equals("CANCELADA") && s.error.contains("24 horas"));
     }
+    @Test void marcaLeidoSoloSiElBotAtiende() throws Exception {
+        dice("v1", "Hola"); org.mockito.Mockito.verify(wa, org.mockito.Mockito.timeout(2000)).leido("v1");
+        jdbc.update("update ajuste set valor='no' where clave='bot_activo'"); dice("v2", "¿Hola?"); org.mockito.Mockito.verify(wa, org.mockito.Mockito.after(200).never()).leido("v2");
+    }
     @Test void citaSoloSeConfirmaConLosTres() throws Exception {
         dice("m1", "Hola"); Lead l = leads.findAll().getFirst(); Instant t = java.time.LocalDateTime.parse("2026-12-17T12:00").atZone(com.jlprime.api.reparto.Horario.ZONA).toInstant();
         Cita c = citas.proponer(l.id, t, "Oficina"); envia(); assertThat(enviados.getLast().tipo).isEqualTo("BOTONES");

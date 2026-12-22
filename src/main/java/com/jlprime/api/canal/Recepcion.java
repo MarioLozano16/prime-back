@@ -34,6 +34,7 @@ public class Recepcion {
                     if (e.clase.equals("ESTADO")) estado(n); else mensaje(n, t);
                     Entrada x = entradas.findById(e.id).orElseThrow(); x.estado = "HECHA";
                 });
+                if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo));      // aparte, para no retrasar la respuesta
             } catch (RuntimeException ex) {
                 LoggerFactory.getLogger(Recepcion.class).error("Entrada {} falló: {}", e.id, ex.toString().split("\n")[0].replaceAll("\\d{7,}", "…"));
                 tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); if (++x.intentos >= 5) x.estado = "FALLIDA"; });
@@ -87,7 +88,7 @@ public class Recepcion {
         salidas.findByWaId(s.path("id").asString("")).ifPresentOrElse(x -> {
             String e = s.path("status").asString("");
             if (e.equals("failed")) {
-                x.estado = "FALLIDA"; x.error = "Meta no lo entregó (" + s.at("/errors/0/code").asString("") + ")";
+                x.estado = "FALLIDA"; x.error = "Meta no lo entregó (" + s.at("/errors/0/code").asString("") + ")"; LoggerFactory.getLogger(Recepcion.class).warn("Envío {}: {}", x.id, x.error);
                 if (x.leadId != null) d.alerta(leads.findById(x.leadId).orElseThrow(), "ENVIO_FALLIDO", "Un mensaje de WhatsApp no se entregó", true);
             } else if (e.equals("delivered") && x.estado.equals("ENVIADA")) x.estado = "ENTREGADA";
             else if (e.equals("read") && !x.estado.equals("FALLIDA")) x.estado = "LEIDA";

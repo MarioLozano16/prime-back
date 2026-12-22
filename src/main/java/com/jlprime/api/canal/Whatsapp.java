@@ -12,6 +12,7 @@ import tools.jackson.databind.JsonNode;
 /** WhatsApp Cloud API de Meta: texto, botones, plantillas y documentos. */
 @Component
 public class Whatsapp {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Whatsapp.class);
     /** seguro=true: Meta lo rechazó y no llegó. false: no se sabe si salió, así que no se repite. */
     public static class Error extends RuntimeException {
         public final boolean seguro, reintentar;
@@ -62,6 +63,30 @@ public class Whatsapp {
         if (Long.parseLong(m.path("file_size").asString("0")) > 6_000_000) throw new IllegalStateException("La nota de voz es demasiado larga");
         return http.get().uri(u).header("Authorization", "Bearer " + cfg.token()).retrieve().body(byte[].class);
     }
+    /** El código de error de Meta dice la causa (190 token vencido, 131030 destinatario no autorizado…); su texto puede traer teléfonos. */
+    private static String codigo(RestClientResponseException e) {
+        try { String c = new tools.jackson.databind.ObjectMapper().readTree(e.getResponseBodyAsString()).at("/error/code").asString(""); return c.matches("\\d{1,9}") ? " (código " + c + ")" : ""; } catch (RuntimeException x) { return ""; }
+    }
+    /** Las dos palomitas azules. Es un detalle: si falla se anota y nada más. */
+    public void leido(String waId) {
+        try {
+            http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(Map.of("messaging_product", "whatsapp", "status", "read", "message_id", waId)).retrieve().toBodilessEntity();
+        } catch (RestClientResponseException e) { LOG.warn("No se marcó como leído: Meta respondió {}{}", e.getStatusCode().value(), codigo(e));
+        } catch (RuntimeException e) { LOG.warn("No se marcó como leído: {}", e.getClass().getSimpleName()); }
+    }
+    /** Al arrancar: si el token sirve y si la cuenta entrega sus mensajes a esta app. Solo consulta. */
+    public void revisar() {
+        if (!listo()) { LOG.warn("WhatsApp sin configurar"); return; }
+        for (String ruta : List.of(cfg.phoneId(), cfg.wabaId() + "/subscribed_apps")) {
+            String que = ruta.equals(cfg.phoneId()) ? "token y número" : "cuenta suscrita a la app";
+            try {
+                JsonNode r = http.get().uri("/" + cfg.version() + "/" + ruta).header("Authorization", "Bearer " + cfg.token()).retrieve().body(JsonNode.class);
+                boolean bien = r != null && (ruta.equals(cfg.phoneId()) ? !r.path("id").asString("").isEmpty() : !r.path("data").isEmpty());
+                if (bien) LOG.info("WhatsApp, {}: bien", que); else LOG.warn("WhatsApp, {}: NO", que);
+            } catch (RestClientResponseException e) { LOG.warn("WhatsApp, {}: Meta respondió {}{}", que, e.getStatusCode().value(), codigo(e));
+            } catch (RuntimeException e) { LOG.warn("WhatsApp, {}: {}", que, e.getClass().getSimpleName()); }
+        }
+    }
     public String enviar(Salida s) {
         try {
             JsonNode r = http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(cuerpo(s)).retrieve().body(JsonNode.class);
@@ -70,7 +95,7 @@ public class Whatsapp {
             return id;
         } catch (RestClientResponseException e) {
             int c = e.getStatusCode().value();
-            throw new Error("Meta respondió " + c, c < 500, c == 429);
+            throw new Error("Meta respondió " + c + codigo(e), c < 500, c == 429);
         } catch (ResourceAccessException e) {
             throw new Error("Sin respuesta de Meta", false, false);
         }
