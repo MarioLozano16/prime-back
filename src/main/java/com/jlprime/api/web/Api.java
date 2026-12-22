@@ -30,11 +30,12 @@ public class Api {
     private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Repos.Propiedades propiedades;
     private final Repos.Mensajes mensajes; private final Repos.Eventos eventos; private final Repos.Faltas faltas; private final Repos.Citas citasRepo; private final Repos.Alertas alertas;
     private final Repos.Ajustes ajustes; private final Repos.Prompts prompts; private final Repos.Auditorias auditorias; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Repos.Salidas salidas;
-    private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final PasswordEncoder claves; private final Config cfg;
+    private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final PasswordEncoder claves; private final Config cfg; private final com.jlprime.api.c21.Sincronizador c21;
 
     public Api(Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Eventos eventos,
                Repos.Faltas faltas, Repos.Citas citasRepo, Repos.Alertas alertas, Repos.Ajustes ajustes, Repos.Prompts prompts, Repos.Auditorias auditorias, Repos.Usuarios usuarios, Repos.Sesiones sesiones,
-               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg) {
+               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21) {
+        this.c21 = c21;
         this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades; this.mensajes = mensajes; this.eventos = eventos; this.faltas = faltas;
         this.citasRepo = citasRepo; this.alertas = alertas; this.ajustes = ajustes; this.prompts = prompts; this.auditorias = auditorias; this.usuarios = usuarios; this.sesiones = sesiones; this.salidas = salidas;
         this.motor = motor; this.citas = citas; this.bot = bot; this.d = d; this.wa = wa; this.claves = claves; this.cfg = cfg;
@@ -245,12 +246,12 @@ public class Api {
     private Long deCita(Long id) { return citasRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("Esa visita no existe")).leadId; }
 
     // ---------- Configuración ----------
-    @PreAuthorize(MANDA) @GetMapping("/integraciones") public Map<String, Object> integraciones() {
+    @PreAuthorize(MANDA) @GetMapping("/integraciones") public Map<String, Object> integraciones(@AuthenticationPrincipal Usuario u) {
         Config.Whatsapp w = cfg.whatsapp(); List<String> faltan = new ArrayList<>();
         if (!w.enabled()) faltan.add("WHATSAPP_ENABLED");
         if (w.token().isBlank()) faltan.add("WHATSAPP_ACCESS_TOKEN"); if (w.phoneId().isBlank()) faltan.add("WHATSAPP_PHONE_NUMBER_ID"); if (w.verifyToken().isBlank()) faltan.add("WHATSAPP_VERIFY_TOKEN");
         if (w.appSecret().isBlank()) faltan.add("META_APP_SECRET"); if (w.version().isBlank()) faltan.add("META_GRAPH_API_VERSION");
-        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()));
+        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()), "c21", c21.estado(!u.prueba));
     }
     List<String> faltaOpenai() {
         List<String> f = new ArrayList<>(); Config.Openai o = cfg.openai();

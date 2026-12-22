@@ -114,6 +114,7 @@ public class Inteligencia {
             Map.entry("consultar_asignacion", new Que("Consulta de la asignación", "Solo lectura")),
             Map.entry("solicitar_reasignacion", new Que("Cambio de asesor solicitado", "Lo decide la oficina; la IA no reasigna")),
             Map.entry("registrar_seguimiento", new Que("Seguimiento programado", "Debe tener fecha futura")),
+            Map.entry("consultar_horarios_visita", new Que("Horarios de visita consultados", "Agenda del asesor")),
             Map.entry("solicitar_visita", new Que("Solicitud de visita registrada", "El asesor confirma día y hora")),
             Map.entry("transferir_a_humano", new Que("Conversación pasada a una persona", "Quejas y peticiones van con una persona")),
             Map.entry("notificar_direccion", new Que("Aviso a Dirección", "Queda en Alertas")),

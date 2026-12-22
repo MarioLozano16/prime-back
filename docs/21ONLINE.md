@@ -29,11 +29,30 @@ El archivo es de uso interno: incluye direcciones y precios que pueden estar ocu
 
 En Integraciones existe «Fuentes de leads», con una dirección y una clave propias para **mandar** leads a 21Online. No sirve para leer. No se ha usado.
 
-## Lo que requiere la API Externa oficial
+## Acceso oficial a la API: qué se buscó
 
-- Leer inventario, leads, asesores y guardias de forma automática y continua.
-- Actualizar leads o etapas en 21Online desde este sistema.
-- Mantener los dos sistemas sincronizados sin una persona conectada.
+Revisado el 22 de diciembre de 2026 con la cuenta de Dirección (Broker / Director Local).
+- **Integraciones y todo «Configuración y Sistema»**: no hay sección de API Externa, desarrolladores ni llaves. El catálogo ofrece 7 proveedores (OpenAI, Anthropic, Google Calendar, Outlook, MercadoLibre, Inmuebles24, Lamudi): todos conectan servicios *hacia* 21Online; ninguno entrega sus datos.
+- **Manual oficial, «Quién ve qué»**: cada organización decide qué integraciones ofrece y puede habilitarlas a personas concretas; lo que no aparece se pide al administrador de la organización.
+- **Plataforma anterior** (`plus.21onlinemx.com`): pide otra sesión. No se revisó por dentro.
+- **Internet**: no se encontró documentación pública para desarrolladores.
 
-La API interna de la página (`api.21online.lat`) responde 401 sin sesión. No se usa la sesión de una persona como si fuera una conexión: vence en 24 horas y no es un acceso autorizado para sistemas.
-La API Externa la activa 21Online nacional por ticket. El ticket no se ha enviado y no se ha visto su documentación, así que sus alcances exactos están por confirmar.
+Por eso **no se pudo generar una llave**: hay que pedirla. Canal: 21Online › ícono «?» › Reportar problema. El texto está en `TICKET-21ONLINE.md`; no se ha enviado.
+
+La API interna de la página (`api.21online.lat`) responde 401 sin sesión. No se usa la sesión de una persona como si fuera una conexión.
+
+## Qué está listo de nuestro lado
+
+| Pieza | Estado |
+|---|---|
+| Variables `C21_ENABLED`, `C21_API_BASE_URL`, `C21_API_KEY`, `C21_OFFICE_ID` | Listas; apagada de fábrica |
+| `Cliente21`: solo lectura, pausa entre consultas, respeta `Retry-After`, 3 intentos | Probado contra un servidor inventado |
+| `Sincronizador`: cada 15 minutos, solo lo que cambió, por páginas; si falla no aplica nada y retoma | Probado con una fuente inventada |
+| `Importador`: une por ID, sin duplicados, el mismo para Excel y API | Probado también con el Excel real, en local |
+| `sincronizacion`: fecha, origen y resultado de cada actualización | Listo; se ve en Ajustes › Integraciones |
+| `Fuente21`: traduce sus rutas y campos a los nuestros | **Falta**: depende de la documentación oficial. También hay que confirmar cómo se manda la credencial |
+| Leads, asesores, guardias y agenda de 21Online | **Falta**: igual, depende de la documentación |
+
+Real, importado o simulado: `prueba = true` es simulado; con `origen_id` viene de 21Online; sin ninguno se capturó a mano. La demostración solo ve lo simulado.
+
+La IA consulta siempre nuestra base, nunca 21Online directo. Si el inventario importado tiene más de un día, dice que el asesor confirma disponibilidad y precio.

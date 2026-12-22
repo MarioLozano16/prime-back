@@ -1,6 +1,7 @@
 package com.jlprime.api.reparto;
 
 import com.jlprime.api.bot.*;
+import com.jlprime.api.c21.Sincronizador;
 import com.jlprime.api.canal.*;
 import com.jlprime.api.modelo.Repos;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -12,13 +13,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @ConditionalOnProperty(name = "jlprime.tareas", matchIfMissing = true)
 public class Tareas {
-    private final Motor motor; private final Citas citas; private final Buzon buzon; private final Recepcion recepcion; private final Repos.Sesiones sesiones; private final Reloj reloj; private final Agente agente; private final Reportes reportes;
-    public Tareas(Motor motor, Citas citas, Buzon buzon, Recepcion recepcion, Repos.Sesiones sesiones, Reloj reloj, Agente agente, Reportes reportes) { this.agente = agente; this.reportes = reportes; this.motor = motor; this.citas = citas; this.buzon = buzon; this.recepcion = recepcion; this.sesiones = sesiones; this.reloj = reloj; }
+    private final Motor motor; private final Citas citas; private final Buzon buzon; private final Recepcion recepcion; private final Repos.Sesiones sesiones; private final Reloj reloj; private final Agente agente; private final Reportes reportes; private final Sincronizador c21;
+    public Tareas(Motor motor, Citas citas, Buzon buzon, Recepcion recepcion, Repos.Sesiones sesiones, Reloj reloj, Agente agente, Reportes reportes, Sincronizador c21) { this.c21 = c21; this.agente = agente; this.reportes = reportes; this.motor = motor; this.citas = citas; this.buzon = buzon; this.recepcion = recepcion; this.sesiones = sesiones; this.reloj = reloj; }
     @Scheduled(fixedDelay = 20_000, initialDelay = 5_000) public void reparto() { motor.vuelta(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 15_000) public void citas() { citas.vuelta(); }
     @Scheduled(fixedDelay = 2_000, initialDelay = 5_000) public void mensajes() { recepcion.vuelta(); for (int i = 0; i < 20 && buzon.uno(); i++) { } }
     @Scheduled(fixedDelay = 1_500, initialDelay = 6_000) public void agente() { agente.vuelta(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000) public void seguimientos() { agente.seguimientos(); }
     @Scheduled(fixedDelay = 300_000, initialDelay = 45_000) public void reportes() { reportes.vuelta(); }
+    @Scheduled(fixedDelay = 900_000, initialDelay = 90_000) public void inventario() { c21.vuelta(); }
     @Transactional @Scheduled(fixedDelay = 6 * 3_600_000, initialDelay = 60_000) public void limpieza() { sesiones.limpiar(reloj.ahora()); }
 }

@@ -25,7 +25,7 @@ class OpenAiTest extends Base {
             x.getResponseHeaders().add("Content-Type", "application/json"); x.sendResponseHeaders(codigo, b.length); x.getResponseBody().write(b); x.close();
         });
         servidor.start();
-        puerta = new OpenAi(new Config(cfg.jwtSecret(), null, null, false, null, null, true, cfg.whatsapp(), new Config.Openai(true, "llave-falsa", "gpt-6-luna", "gpt-6.2-sol", "low", "voz", "http://127.0.0.1:" + servidor.getAddress().getPort())), jdbc, d);
+        puerta = new OpenAi(new Config(cfg.jwtSecret(), null, null, false, null, null, true, cfg.whatsapp(), new Config.Openai(true, "llave-falsa", "gpt-6-luna", "gpt-6.2-sol", "low", "voz", "http://127.0.0.1:" + servidor.getAddress().getPort()), null), jdbc, d);
     }
     @AfterEach void cerrar() { servidor.stop(0); topes("2", "20"); }
     void topes(String dia, String mes) { jdbc.update("update ajuste set valor=? where clave='ia_tope_dia_usd'", dia); jdbc.update("update ajuste set valor=? where clave='ia_tope_mes_usd'", mes); }

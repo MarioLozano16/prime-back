@@ -22,17 +22,26 @@ public class Citas {
         return Horario.cerrado(f) || m == 5 && dia == 1 || m == 9 && dia == 16 || lunes && (m == 2 && dia <= 7 || (m == 3 || m == 11) && dia >= 15 && dia <= 21)
                 || m == 10 && dia == 1 && (f.getYear() - 2024) % 6 == 0;
     }
+    /** Por qué no puede haber visita a esa hora; null si se puede. */
+    private String impide(Long asesor, Instant inicio) {
+        ZonedDateTime t = inicio.atZone(Horario.ZONA);
+        LocalTime h = t.toLocalTime(), ultima = Horario.cierre(t.toLocalDate()).equals(Horario.CIERRA) ? LocalTime.of(17, 0) : LocalTime.of(14, 15);
+        if (feriado(t.toLocalDate())) return "Ese día no hay visitas";
+        if (h.isBefore(Horario.ABRE) || h.isAfter(ultima)) return "Las visitas empiezan entre las 9:00 y las " + ultima;
+        if (inicio.isBefore(d.reloj.ahora().plus(Duration.ofHours(4)))) return "Se agenda con al menos 4 horas de anticipación";
+        return citas.findByInicioBetweenOrderByInicioAsc(inicio.minusSeconds((DURA + MARGEN) * 60L - 1), inicio.plusSeconds((DURA + MARGEN) * 60L - 1)).stream()
+                .anyMatch(c -> c.asesorId.equals(asesor) && List.of("PROPUESTA", "CONFIRMADA").contains(c.estado)) ? "El asesor ya tiene una visita a esa hora" : null;
+    }
+    /** Horas en punto que hoy están libres para ese asesor. Solo cuenta lo agendado aquí. */
+    public List<LocalTime> libres(Long asesor, LocalDate dia) {
+        return java.util.stream.IntStream.rangeClosed(9, 17).mapToObj(h -> LocalTime.of(h, 0)).filter(h -> impide(asesor, dia.atTime(h).atZone(Horario.ZONA).toInstant()) == null).toList();
+    }
     public Cita proponer(Long leadId, Instant inicio, String lugar) {
         d.cerrojo();
         Lead l = leads.findById(leadId).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
         if (l.cerrado() || l.asesorId == null) throw new IllegalArgumentException("El cliente necesita un caso abierto con asesor");
+        String no = impide(l.asesorId, inicio); if (no != null) throw new IllegalArgumentException(no);
         ZonedDateTime t = inicio.atZone(Horario.ZONA);
-        LocalTime h = t.toLocalTime(), ultima = Horario.cierre(t.toLocalDate()).equals(Horario.CIERRA) ? LocalTime.of(17, 0) : LocalTime.of(14, 15);
-        if (feriado(t.toLocalDate())) throw new IllegalArgumentException("Ese día no hay visitas");
-        if (h.isBefore(Horario.ABRE) || h.isAfter(ultima)) throw new IllegalArgumentException("Las visitas empiezan entre las 9:00 y las " + ultima);
-        if (inicio.isBefore(d.reloj.ahora().plus(Duration.ofHours(4)))) throw new IllegalArgumentException("Se agenda con al menos 4 horas de anticipación");
-        if (citas.findByInicioBetweenOrderByInicioAsc(inicio.minusSeconds((DURA + MARGEN) * 60L - 1), inicio.plusSeconds((DURA + MARGEN) * 60L - 1)).stream()
-                .anyMatch(c -> c.asesorId.equals(l.asesorId) && List.of("PROPUESTA", "CONFIRMADA").contains(c.estado))) throw new IllegalArgumentException("El asesor ya tiene una visita a esa hora");
         Cita c = new Cita();
         c.leadId = l.id; c.asesorId = l.asesorId; c.propiedadId = l.propiedadId; c.inicio = inicio; c.lugar = lugar;
         c = citas.save(c);

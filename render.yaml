@@ -42,3 +42,7 @@ services:
       - { key: OPENAI_MODEL, value: gpt-6-luna }
       - { key: OPENAI_MODEL_AVANZADO, value: gpt-6.2-sol } # el sistema elige entre los dos
       - { key: OPENAI_REASONING_EFFORT, value: low }
+      - { key: C21_ENABLED, value: "false" } # apagada hasta tener credencial oficial de 21Online
+      - { key: C21_API_BASE_URL, sync: false }
+      - { key: C21_API_KEY, sync: false }
+      - { key: C21_OFFICE_ID, sync: false }

@@ -56,3 +56,8 @@ jlprime:
     url: https://api.openai.com/v1
     esfuerzo: ${OPENAI_REASONING_EFFORT:low}
     modelo-voz: ${OPENAI_MODEL_VOZ:gpt-transcribe}
+  c21:
+    enabled: ${C21_ENABLED:false}
+    base-url: ${C21_API_BASE_URL:}
+    api-key: ${C21_API_KEY:}
+    office-id: ${C21_OFFICE_ID:}

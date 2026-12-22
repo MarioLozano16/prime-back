@@ -1,5 +1,6 @@
 package com.jlprime.api.bot;
 
+import com.jlprime.api.c21.Importador;
 import com.jlprime.api.modelo.*;
 import com.jlprime.api.reparto.*;
 import java.math.BigDecimal;
@@ -16,10 +17,13 @@ import tools.jackson.databind.JsonNode;
 public class Herramientas {
     private static final DateTimeFormatter F = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM yyyy, H:mm", Locale.of("es", "MX"));
     private static final List<String> TIPOS = List.of("COMPRADOR", "VENDEDOR", "ARRENDATARIO", "ARRENDADOR", "INVERSIONISTA");
+    /** Pasado este tiempo sin actualizar, el inventario importado se ofrece «por confirmar». */
+    private static final int VIEJO_H = 24;
     private final Repos.Clientes clientes; private final Repos.Propiedades propiedades; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Repos.Mensajes mensajes;
-    private final Repos.Citas citas; private final Repos.Seguimientos seguimientos; private final Repos.Salidas salidas; private final Motor motor; private final Coordinador bot; private final Datos d;
+    private final Repos.Citas citas; private final Repos.Seguimientos seguimientos; private final Repos.Salidas salidas; private final Motor motor; private final Coordinador bot; private final Datos d; private final com.jlprime.api.reparto.Citas agenda; private final Importador importador;
     public Herramientas(Repos.Clientes clientes, Repos.Propiedades propiedades, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Mensajes mensajes, Repos.Citas citas,
-                        Repos.Seguimientos seguimientos, Repos.Salidas salidas, Motor motor, Coordinador bot, Datos d) {
+                        Repos.Seguimientos seguimientos, Repos.Salidas salidas, Motor motor, Coordinador bot, Datos d, com.jlprime.api.reparto.Citas agenda, Importador importador) {
+        this.agenda = agenda; this.importador = importador;
         this.clientes = clientes; this.propiedades = propiedades; this.asesores = asesores; this.guardias = guardias; this.mensajes = mensajes; this.citas = citas;
         this.seguimientos = seguimientos; this.salidas = salidas; this.motor = motor; this.bot = bot; this.d = d;
     }
@@ -50,6 +54,7 @@ public class Herramientas {
         f("consultar_asignacion", "Si ya tiene asesor y en qué va la atención."),
         f("solicitar_reasignacion", "Cuando el cliente dice que nadie lo atendió o quiere otro asesor. El motor revisa los plazos y, si no toca cambiarlo, avisa a dirección.", "motivo", exige("Qué dijo el cliente")),
         f("registrar_seguimiento", "Agenda un recordatorio para el asesor, por ejemplo si el cliente pide que lo busquen después.", "fecha_hora", exige("Hora de Cuernavaca, AAAA-MM-DDTHH:MM"), "nota", exige("Qué hay que hacer")),
+        f("consultar_horarios_visita", "Horas libres de su asesor en un día, para ofrecerlas como opciones. No aparta ninguna.", "fecha", exige("Día en Cuernavaca, AAAA-MM-DD")),
         f("solicitar_visita", "Pasa al asesor la solicitud de visita. No confirma nada: el asesor confirma día y hora.", "clave_propiedad", texto("Clave, si se sabe"), "preferencia", texto("Día y hora que prefiere el cliente, con sus palabras")),
         f("transferir_a_humano", "Pasa la conversación a una persona: si la pide, si hay queja, si pide a gerencia, asuntos legales o algo que no puedes resolver.", "motivo", una("Motivo", "PIDE_PERSONA", "QUEJA", "GERENCIA", "LEGAL", "NO_PUEDO_RESOLVER"), "detalle", exige("Qué necesita, en una frase")),
         f("notificar_direccion", "Avisa a dirección de una oportunidad comercial importante, un riesgo o una incidencia. No la uses para lo cotidiano.", "tipo", una("Tipo", "OPORTUNIDAD", "RIESGO", "INCIDENCIA"), "detalle", exige("Qué pasa, en una o dos frases")),
@@ -72,6 +77,7 @@ public class Herramientas {
             case "consultar_asignacion" -> asignacion(l);
             case "solicitar_reasignacion" -> reasignar(l, c, pide(a, "motivo", 300));
             case "registrar_seguimiento" -> seguimiento(l, a);
+            case "consultar_horarios_visita" -> horarios(l, pide(a, "fecha", 10));
             case "solicitar_visita" -> visita(l, c, a);
             case "transferir_a_humano" -> transferir(l, c, pide(a, "motivo", 30), pide(a, "detalle", 300));
             case "notificar_direccion" -> {
@@ -131,12 +137,13 @@ public class Herramientas {
         boolean pasa = bot.calificar(l, c, "IA");
         return Map.of("temperatura", t, "etapa", l.etapa, "paso_a_calificado", pasa, "datos_minimos_que_faltan", falta(l));
     }
-    private static Map<String, Object> ficha(Propiedad p) {
+    private Map<String, Object> ficha(Propiedad p) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("clave", p.clave); m.put("disponible", p.estado.equals("ACTIVA"));
         if (!p.estado.equals("ACTIVA")) return m;                // de lo no disponible no se da precio ni ficha
         m.put("titulo", p.titulo); m.put("operacion", p.operacion); m.put("tipo", p.tipo); m.put("zona", p.zona); m.put("precio", p.precio.stripTrailingZeros().toPlainString()); m.put("moneda", p.moneda);
         m.put("caracteristicas", p.caracteristicas); m.put("enlace", p.fichaUrl); m.put("recamaras", p.recamaras); m.put("banos", p.banos); m.put("superficie_m2", p.superficieM2);
+        if (p.origenId != null) importador.ultima(null).map(u -> Duration.between(u.cuando(), d.reloj.ahora()).toHours()).filter(h -> h >= VIEJO_H).ifPresent(h -> m.put("nota", "Dato de hace " + h / 24 + " día(s): di que su asesor confirma si sigue disponible y el precio."));
         return m;
     }
     private Propiedad vigente(Cliente c, String clave) {
@@ -155,7 +162,7 @@ public class Herramientas {
         if (cerca.isEmpty() && !enZona.isEmpty()) { cerca = enZona.stream().sorted(Comparator.comparing((Propiedad p) -> p.precio).reversed()).limit(3).toList(); nota = "En esa zona solo hay opciones más económicas."; }
         else if (cerca.isEmpty() && !todas.isEmpty()) { cerca = todas.stream().sorted(Comparator.comparing((Propiedad p) -> p.precio).reversed()).limit(3).toList(); nota = "En esa zona no hay; estas están en otras zonas. Dilo con claridad."; }
         else if (cerca.isEmpty()) nota = "No hay nada compatible en el inventario. No inventes: ofrece que su asesor busque más opciones.";
-        return Map.of("propiedades", cerca.stream().map(Herramientas::ficha).toList(), "nota", nota);
+        return Map.of("propiedades", cerca.stream().map(this::ficha).toList(), "nota", nota);
     }
     private Object disponibles(Cliente c) {
         ZonedDateTime t = d.reloj.mx();
@@ -196,6 +203,14 @@ public class Herramientas {
             seguimientos.save(s); d.evento(l, "SEGUIMIENTO", "Para el " + F.format(i.atZone(Horario.ZONA)) + ": " + nota, "IA");
         }
         return Map.of("agendado", F.format(i.atZone(Horario.ZONA)));
+    }
+    private Object horarios(Lead l, String fecha) {
+        LocalDate f; try { f = LocalDate.parse(fecha); } catch (DateTimeParseException e) { throw new IllegalArgumentException("La fecha va como AAAA-MM-DD"); }
+        LocalDate hoy = d.reloj.mx().toLocalDate();
+        if (f.isBefore(hoy) || f.isAfter(hoy.plusDays(60))) throw new IllegalArgumentException("La fecha debe estar dentro de los próximos 60 días");
+        if (l.asesorId == null) return Map.of("horas", List.of(), "nota", "Todavía no tiene asesor. Pregunta qué día y hora prefiere y registra la solicitud.");
+        List<String> h = agenda.libres(l.asesorId, f).stream().map(LocalTime::toString).toList();
+        return Map.of("horas", h, "nota", h.isEmpty() ? "Ese día no hay horas; ofrece otro día." : "Son opciones, no están apartadas: el asesor confirma.");
     }
     private Object visita(Lead l, Cliente c, JsonNode a) {
         String clave = s(a, "clave_propiedad", 40), pref = s(a, "preferencia", 200);
