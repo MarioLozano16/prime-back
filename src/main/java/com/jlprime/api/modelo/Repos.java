@@ -1,0 +1,82 @@
+package com.jlprime.api.modelo;
+
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.*;
+
+public interface Repos {
+    interface Asesores extends JpaRepository<Asesor, Long> { Optional<Asesor> findByTelefono(String t); }
+    interface Usuarios extends JpaRepository<Usuario, Long> { Optional<Usuario> findByCorreo(String c); }
+    interface Sesiones extends JpaRepository<Sesion, UUID> {
+        Optional<Sesion> findByHuella(String h);
+        @Modifying @Query("update Sesion s set s.revocada = true where s.usuarioId = ?1") void revocarDe(Long usuario);
+        @Modifying @Query("delete from Sesion s where s.venceEn < ?1") void limpiar(Instant antes);
+    }
+    interface Guardias extends JpaRepository<Guardia, Long> {
+        List<Guardia> findByFechaOrderByInicioAscIdAsc(LocalDate f);
+        List<Guardia> findByFechaBetweenOrderByFechaAscInicioAscIdAsc(LocalDate a, LocalDate b);
+    }
+    interface Propiedades extends JpaRepository<Propiedad, Long> {
+        Optional<Propiedad> findByClaveIgnoreCase(String c);
+        @Query("select p from Propiedad p where p.estado = 'ACTIVA' and p.operacion = ?1 and p.precio between ?2 and ?3 order by p.actualizadaEn desc")
+        List<Propiedad> opciones(String operacion, BigDecimal min, BigDecimal max, Pageable n);
+    }
+    interface Clientes extends JpaRepository<Cliente, Long> {
+        Optional<Cliente> findByTelefono(String t);
+        Optional<Cliente> findByCorreoIgnoreCase(String c);
+    }
+    interface Leads extends JpaRepository<Lead, Long> {
+        @Query("select l from Lead l where l.clienteId = ?1 and l.etapa not in ('GANADO','PERDIDO')") Optional<Lead> abierto(Long cliente);
+        Optional<Lead> findFirstByClienteIdAndAsesorIdIsNotNullOrderByIdDesc(Long cliente);
+        @Query("select l from Lead l where l.reparto in ('PENDIENTE','AVISADO','ACEPTADO','MANUAL') and l.etapa not in ('GANADO','PERDIDO') order by l.llegoEn, l.id")
+        List<Lead> enReparto();
+        @Query("select count(l) from Lead l where l.asesorId = ?1 and l.etapa not in ('GANADO','PERDIDO')") long abiertosDe(Long asesor);
+        List<Lead> findAllByOrderByLlegoEnDesc(Pageable p);
+        List<Lead> findByAsesorIdOrderByLlegoEnDesc(Long a, Pageable p);
+        List<Lead> findByEtapaIn(Collection<String> etapas);
+    }
+    interface Eventos extends JpaRepository<LeadEvento, Long> {
+        List<LeadEvento> findByLeadIdOrderByIdAsc(Long lead);
+        @Query("select e.asesorId from LeadEvento e where e.leadId = ?1 and e.tipo = 'ASIGNADO' and e.id > coalesce((select max(r.id) from LeadEvento r where r.leadId = ?1 and r.tipo = 'AL_REPARTO'), 0)")
+        List<Long> yaPasaron(Long lead);
+        @Query("select count(e) from LeadEvento e where e.asesorId = ?1 and e.tipo = 'ASIGNADO' and e.en >= ?2") long recibidos(Long asesor, Instant desde);
+        @Query("select count(e) from LeadEvento e where e.asesorId = ?1 and e.tipo = 'ASIGNADO' and e.detalle like 'CAPTADOR%' and e.en >= ?2") long comoCaptador(Long asesor, Instant desde);
+    }
+    interface Faltas extends JpaRepository<Falta, Long> {
+        List<Falta> findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(Long a, LocalDate f);
+    }
+    interface Salidas extends JpaRepository<Salida, Long> {
+        @Query(value = "select * from salida where estado = 'PENDIENTE' and no_antes <= ?1 order by id limit 1 for update skip locked", nativeQuery = true)
+        Optional<Salida> siguiente(Instant ahora);
+        Optional<Salida> findByWaId(String w);
+        List<Salida> findByEstado(String e);
+        @Modifying @Query("update Salida s set s.estado = 'CANCELADA', s.error = ?2 where s.leadId = ?1 and s.para = 'CLIENTE' and s.automatica = true and s.estado = 'PENDIENTE'")
+        void cancelarAutomaticas(Long lead, String motivo);
+    }
+    interface Mensajes extends JpaRepository<Mensaje, Long> {
+        List<Mensaje> findByClienteIdOrderByEnAscIdAsc(Long c);
+        boolean existsByLeadIdAndAutorAndEnAfter(Long lead, String autor, Instant en);
+        boolean existsByLeadIdAndAutor(Long lead, String autor);
+    }
+    interface Entradas extends JpaRepository<Entrada, Long> {
+        boolean existsByExterno(String e);
+        List<Entrada> findTop20ByEstadoOrderByIdAsc(String e);
+    }
+    interface Citas extends JpaRepository<Cita, Long> {
+        List<Cita> findByInicioBetweenOrderByInicioAsc(Instant a, Instant b);
+        List<Cita> findByLeadIdOrderByInicioAsc(Long l);
+    }
+    interface Alertas extends JpaRepository<Alerta, Long> {
+        List<Alerta> findByResueltaFalseOrderByUrgenteDescEnDesc();
+        boolean existsByLeadIdAndTipoAndResueltaFalse(Long l, String t);
+    }
+    interface Ajustes extends JpaRepository<Ajuste, String> { }
+    interface Prompts extends JpaRepository<Prompt, Long> {
+        List<Prompt> findAllByOrderByClaveAscVersionDesc();
+        Optional<Prompt> findByClaveAndPublicadoTrue(String c);
+        Optional<Prompt> findFirstByClaveOrderByVersionDesc(String c);
+    }
+    interface Auditorias extends JpaRepository<Auditoria, Long> { List<Auditoria> findTop200ByOrderByIdDesc(); }
+}

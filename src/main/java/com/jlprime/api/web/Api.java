@@ -1,0 +1,299 @@
+package com.jlprime.api.web;
+
+import com.jlprime.api.Config;
+import com.jlprime.api.bot.*;
+import com.jlprime.api.canal.Whatsapp;
+import com.jlprime.api.modelo.*;
+import com.jlprime.api.reparto.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.*;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1")
+@Transactional
+public class Api {
+    static final String MANDA = "hasAnyRole('ADMIN','DIRECCION','OFICINA')", DIRIGE = "hasAnyRole('ADMIN','DIRECCION')", ADMIN = "hasRole('ADMIN')", OPERA = "hasAnyRole('ADMIN','DIRECCION','OFICINA','ASESOR')";
+    private static final List<String> ETAPAS = List.of("NUEVO", "CONTACTADO", "CALIFICADO", "VISITA", "PROPUESTA", "NEGOCIACION", "GANADO", "PERDIDO", "OTRO");
+    private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Repos.Propiedades propiedades;
+    private final Repos.Mensajes mensajes; private final Repos.Eventos eventos; private final Repos.Faltas faltas; private final Repos.Citas citasRepo; private final Repos.Alertas alertas;
+    private final Repos.Ajustes ajustes; private final Repos.Prompts prompts; private final Repos.Auditorias auditorias; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Repos.Salidas salidas;
+    private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final Ia ia; private final PasswordEncoder claves; private final Config cfg;
+
+    public Api(Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Eventos eventos,
+               Repos.Faltas faltas, Repos.Citas citasRepo, Repos.Alertas alertas, Repos.Ajustes ajustes, Repos.Prompts prompts, Repos.Auditorias auditorias, Repos.Usuarios usuarios, Repos.Sesiones sesiones,
+               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, Ia ia, PasswordEncoder claves, Config cfg) {
+        this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades; this.mensajes = mensajes; this.eventos = eventos; this.faltas = faltas;
+        this.citasRepo = citasRepo; this.alertas = alertas; this.ajustes = ajustes; this.prompts = prompts; this.auditorias = auditorias; this.usuarios = usuarios; this.sesiones = sesiones; this.salidas = salidas;
+        this.motor = motor; this.citas = citas; this.bot = bot; this.d = d; this.wa = wa; this.ia = ia; this.claves = claves; this.cfg = cfg;
+    }
+
+    // ---------- Vistas ----------
+    public record Fila(Long id, Long clienteId, String cliente, String telefono, String canal, String tipo, boolean colega, String etapa, Instant etapaEn, boolean detenido, String reparto, String nivel, Long asesorId, String asesor,
+                       String propiedad, String zona, BigDecimal presupuesto, String formaPago, String plazo, Instant llegoEn, Instant relojEn, Integer quedan, Instant atendidoEn, boolean baja, boolean botPausado, long version) { }
+    private static boolean esAsesor(Usuario u) { return u.rol.equals("ASESOR"); }
+    private Lead mio(Long id, Usuario u) {
+        Lead l = leads.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
+        if (esAsesor(u) && (u.asesorId == null || !u.asesorId.equals(l.asesorId))) throw new AccessDeniedException("ajeno");
+        return l;
+    }
+    private List<Fila> filas(Collection<Lead> ls) {
+        Map<Long, Cliente> cs = clientes.findAllById(ls.stream().map(l -> l.clienteId).toList()).stream().collect(Collectors.toMap(c -> c.id, Function.identity()));
+        Map<Long, Asesor> as = asesores.findAll().stream().collect(Collectors.toMap(a -> a.id, Function.identity()));
+        Map<Long, Propiedad> ps = propiedades.findAllById(ls.stream().map(l -> l.propiedadId).filter(Objects::nonNull).toList()).stream().collect(Collectors.toMap(p -> p.id, Function.identity()));
+        Map<String, Integer> topes = Map.of("VISITA", d.numero("dias_visita"), "PROPUESTA", d.numero("dias_propuesta"), "NEGOCIACION", d.numero("dias_negociacion"));
+        Instant ahora = d.reloj.ahora();
+        return ls.stream().map(l -> {
+            Cliente c = cs.get(l.clienteId); Asesor a = l.asesorId == null ? null : as.get(l.asesorId); Propiedad p = l.propiedadId == null ? null : ps.get(l.propiedadId);
+            boolean corre = List.of("AVISADO", "ACEPTADO").contains(l.reparto) && l.relojEn != null;
+            return new Fila(l.id, c.id, c.nombre, c.telefono, l.canal, l.tipo, l.colega, l.etapa, l.etapaEn, topes.containsKey(l.etapa) && l.etapaEn.isBefore(ahora.minus(Duration.ofDays(topes.get(l.etapa)))),
+                    l.reparto, l.nivel, l.asesorId, a == null ? null : a.nombre, p == null ? null : p.clave + " · " + p.titulo, l.zona, l.presupuesto, l.formaPago, l.plazo, l.llegoEn, l.relojEn,
+                    corre ? (int) Math.max(0, l.plazoMin - Horario.minutos(l.relojEn, ahora)) : null, l.atendidoEn, c.baja, l.botPausado, l.version);
+        }).toList();
+    }
+    @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u) {
+        PageRequest p = PageRequest.of(0, 500);
+        return filas(!esAsesor(u) ? leads.findAllByOrderByLlegoEnDesc(p) : u.asesorId == null ? List.of() : leads.findByAsesorIdOrderByLlegoEnDesc(u.asesorId, p));
+    }
+    public record MensajeVista(Long id, String autor, String quien, String canal, String texto, Instant en, String estado, String error) { }
+    public record Detalle(Fila lead, List<MensajeVista> mensajes, List<LeadEvento> historia, List<Cita> citas, boolean puedeEscribir, String porQueNo) { }
+    @GetMapping("/leads/{id}") public Detalle detalle(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
+        Lead l = mio(id, u); Cliente c = clientes.findById(l.clienteId).orElseThrow();
+        List<Mensaje> ms = mensajes.findByClienteIdOrderByEnAscIdAsc(l.clienteId);
+        Map<Long, Salida> ss = salidas.findAllById(ms.stream().map(m -> m.salidaId).filter(Objects::nonNull).toList()).stream().collect(Collectors.toMap(s -> s.id, Function.identity()));
+        Map<Long, String> us = usuarios.findAll().stream().collect(Collectors.toMap(x -> x.id, x -> x.nombre));
+        String no = porQueNo(l, c, u);
+        return new Detalle(filas(List.of(l)).getFirst(), ms.stream().map(m -> { Salida s = m.salidaId == null ? null : ss.get(m.salidaId);
+            return new MensajeVista(m.id, m.autor, m.usuarioId == null ? null : us.get(m.usuarioId), m.canal, m.texto, m.en, s == null ? null : s.estado, s == null ? null : s.error); }).toList(),
+            eventos.findByLeadIdOrderByIdAsc(id), citasRepo.findByLeadIdOrderByInicioAsc(id), no == null, no);
+    }
+    private String porQueNo(Lead l, Cliente c, Usuario u) {
+        if (u.rol.equals("CONSULTA")) return "Tu usuario es solo de consulta";
+        if (!wa.listo()) return "WhatsApp todavía no está conectado";
+        if (c.telefono == null) return "El cliente no tiene teléfono";
+        if (l.cerrado()) return "El caso está cerrado";
+        if (c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(d.reloj.ahora().minus(Duration.ofHours(24)))) return "Pasaron 24 horas desde su último mensaje: WhatsApp solo permite plantillas";
+        return null;
+    }
+
+    // ---------- Clientes y conversación ----------
+    public record Nuevo(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @Pattern(regexp = "FACEBOOK|INSTAGRAM|LLAMADA|PORTAL|OFICINA|OTRO") @NotNull String canal,
+                        @Pattern(regexp = "|COMPRADOR|VENDEDOR|ARRENDATARIO|ARRENDADOR|INVERSIONISTA") String tipo, @Size(max = 40) String clave, @Size(max = 2000) String texto) { }
+    @PreAuthorize(MANDA) @PostMapping("/leads") public Map<String, Long> nuevo(@Valid @RequestBody Nuevo x, @AuthenticationPrincipal Usuario u) {
+        if (x.clave != null && !x.clave.isBlank() && propiedades.findByClaveIgnoreCase(x.clave.strip()).isEmpty()) throw new IllegalArgumentException("Esa clave no está en el inventario");
+        Lead l = bot.llega(new Coordinador.Llegada(x.canal, x.nombre, x.telefono, x.correo, x.texto, x.clave, x.tipo), Optional.empty());
+        d.auditar(u, "CLIENTE_NUEVO", "lead " + l.id, x.canal);
+        return Map.of("id", l.id);
+    }
+    public record Texto(@NotBlank @Size(max = 4000) String texto) { }
+    @PreAuthorize(OPERA) @PostMapping("/leads/{id}/mensajes") public void escribir(@PathVariable Long id, @Valid @RequestBody Texto x, @AuthenticationPrincipal Usuario u) {
+        d.cerrojo();
+        Lead l = mio(id, u); Cliente c = clientes.findById(l.clienteId).orElseThrow();
+        String no = porQueNo(l, c, u);
+        if (no != null) throw new IllegalArgumentException(no);
+        Salida s = d.alCliente(l, c, "TEXTO", x.texto.strip(), "PERSONA", null, false);
+        bot.guardar(l, "PERSONA", x.texto.strip(), "WHATSAPP", u.id, s.id);
+        // Solo cuenta como atención si escribe el asesor que lo tiene; lo que firma dirección no detiene el reloj.
+        if (u.asesorId != null && u.asesorId.equals(l.asesorId)) motor.atendido(l, u.nombre);
+        else salidas.cancelarAutomaticas(l.id, "Ya le escribió una persona");
+    }
+    @PreAuthorize(OPERA) @PostMapping("/leads/{id}/aceptar") public void aceptar(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { if (u.asesorId == null || !motor.aceptar(id, u.asesorId)) throw new IllegalArgumentException("Ese cliente ya no está esperando tu respuesta"); }
+    @PreAuthorize(OPERA) @PostMapping("/leads/{id}/no-disponible") public void noDisponible(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { if (u.asesorId == null || !motor.noDisponible(id, u.asesorId)) throw new IllegalArgumentException("Ese cliente ya no está esperando tu respuesta"); }
+    public record Orden(@NotBlank @Pattern(regexp = "asignar|al_reparto|ya_atendido|quitar_baja") String accion, Long asesorId, @NotBlank @Size(min = 3, max = 300) String motivo) { }
+    @PreAuthorize(MANDA) @PostMapping("/leads/{id}/ordenes") public void ordenar(@PathVariable Long id, @Valid @RequestBody Orden x, @AuthenticationPrincipal Usuario u) {
+        d.cerrojo();
+        if (x.accion.equals("asignar") && x.asesorId == null) throw new IllegalArgumentException("Elige un asesor");
+        switch (x.accion) {
+            case "asignar" -> motor.asignarA(id, x.asesorId, u.nombre);
+            case "al_reparto" -> motor.alReparto(id, u.nombre);
+            case "ya_atendido" -> { Lead l = mio(id, u); if (l.asesorId == null) throw new IllegalArgumentException("Primero asígnalo a un asesor"); motor.atendido(l, u.nombre); }
+            default -> clientes.findById(mio(id, u).clienteId).orElseThrow().baja = false;
+        }
+        d.auditar(u, x.accion.toUpperCase(), "lead " + id, x.motivo);
+    }
+    /** Nota interna: el cliente nunca la ve. */
+    @PreAuthorize(OPERA) @PostMapping("/leads/{id}/notas") public void nota(@PathVariable Long id, @Valid @RequestBody Texto x, @AuthenticationPrincipal Usuario u) { d.evento(mio(id, u), "NOTA", x.texto.strip(), u.nombre); }
+    @PreAuthorize(OPERA) @PostMapping("/leads/{id}/bot/{accion}") public void botDe(@PathVariable Long id, @PathVariable String accion, @AuthenticationPrincipal Usuario u) {
+        if (!List.of("pausar", "reactivar").contains(accion)) throw new IllegalArgumentException("Acción desconocida");
+        d.cerrojo();
+        Lead l = mio(id, u); l.botPausado = accion.equals("pausar");
+        if (l.botPausado) salidas.cancelarAutomaticas(id, "El bot está en pausa");
+        d.evento(l, "BOT", l.botPausado ? "Bot en pausa: atiende una persona" : "Bot reactivado", u.nombre);
+    }
+    public record Ficha(@Size(max = 120) String nombre, @Pattern(regexp = "SIN_TIPO|COMPRADOR|VENDEDOR|ARRENDATARIO|ARRENDADOR|INVERSIONISTA") String tipo, @Size(max = 80) String zona, @DecimalMin("1000") BigDecimal presupuesto,
+                        @Size(max = 80) String formaPago, @Size(max = 80) String plazo, @NotNull String etapa, @Size(max = 300) String motivo, long version) { }
+    @PreAuthorize(OPERA) @PutMapping("/leads/{id}") public void ficha(@PathVariable Long id, @Valid @RequestBody Ficha x, @AuthenticationPrincipal Usuario u) {
+        d.cerrojo();
+        Lead l = mio(id, u);
+        if (l.version != x.version) throw new IllegalStateException("Alguien cambió este cliente mientras lo editabas. Vuelve a abrirlo.");
+        if (x.nombre != null && !x.nombre.isBlank()) clientes.findById(l.clienteId).orElseThrow().nombre = x.nombre.strip();
+        if (x.tipo != null) l.tipo = x.tipo;
+        l.zona = vacio(x.zona); l.presupuesto = x.presupuesto; l.formaPago = vacio(x.formaPago); l.plazo = vacio(x.plazo);
+        if (!x.etapa.equals(l.etapa)) {
+            if (!ETAPAS.contains(x.etapa)) throw new IllegalArgumentException("Esa etapa no existe");
+            if (x.etapa.equals("VISITA")) throw new IllegalArgumentException("Visita se acredita con el reporte de la visita");
+            if (x.etapa.equals("PERDIDO") && vacio(x.motivo) == null) throw new IllegalArgumentException("Escribe el motivo: ningún caso se pierde sin motivo");
+            if (l.cerrado() && leads.abierto(l.clienteId).isPresent()) throw new IllegalArgumentException("El cliente ya tiene otro caso abierto");
+            d.evento(l, "ETAPA", l.etapa + " → " + x.etapa + (vacio(x.motivo) == null ? "" : ". " + x.motivo), u.nombre);
+            l.etapa = x.etapa; l.etapaEn = d.reloj.ahora(); l.motivoCierre = l.cerrado() ? vacio(x.motivo) : null;
+        }
+        d.auditar(u, "FICHA", "lead " + id, x.etapa);
+    }
+    private static String vacio(String s) { return s == null || s.isBlank() ? null : s.strip(); }
+
+    // ---------- Tablero ----------
+    @GetMapping("/tablero") public Map<String, Object> tablero(@AuthenticationPrincipal Usuario u) {
+        List<Fila> todos = leads(u); Instant hoy = d.reloj.hoy();
+        List<Fila> deHoy = todos.stream().filter(l -> !l.llegoEn.isBefore(hoy)).toList();
+        OptionalDouble min = deHoy.stream().filter(l -> l.atendidoEn != null).mapToLong(l -> Horario.minutos(l.llegoEn, l.atendidoEn)).average();
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("llegaron", deHoy.size()); r.put("atendidos", deHoy.stream().filter(l -> l.atendidoEn != null).count());
+        r.put("esperan", todos.stream().filter(l -> !l.reparto.equals("ATENDIDO") && !List.of("GANADO", "PERDIDO").contains(l.etapa)).count());
+        r.put("minutos", min.isPresent() ? Math.round(min.getAsDouble()) : null);
+        r.put("etapas", ETAPAS.stream().map(e -> Map.of("etapa", e, "total", todos.stream().filter(l -> l.etapa.equals(e)).count(), "detenidos", todos.stream().filter(l -> l.etapa.equals(e) && l.detenido).count())).toList());
+        r.put("alertas", alertas.findByResueltaFalseOrderByUrgenteDescEnDesc().stream().filter(a -> !esAsesor(u) || a.leadId != null && todos.stream().anyMatch(l -> l.id.equals(a.leadId))).limit(50).toList());
+        r.put("abierto", Horario.abierto(d.reloj.mx())); r.put("whatsapp", wa.listo()); r.put("bot", d.botActivo());
+        return r;
+    }
+    @PreAuthorize(MANDA) @PostMapping("/alertas/{id}/resolver") public void resolver(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { alertas.findById(id).ifPresent(a -> { a.resuelta = true; d.auditar(u, "ALERTA_RESUELTA", "alerta " + id, a.tipo); }); }
+
+    // ---------- Asesores, faltas y guardias ----------
+    public record AsesorVista(Long id, String nombre, String telefono, String correo, String estado, boolean recibe, long recibidosHoy, long abiertos, List<Falta> faltas) { }
+    @GetMapping("/asesores") public List<AsesorVista> asesores(@AuthenticationPrincipal Usuario u) {
+        LocalDate hoy = d.reloj.mx().toLocalDate();
+        return asesores.findAll().stream().filter(a -> !esAsesor(u) || a.id.equals(u.asesorId)).sorted(Comparator.comparing(a -> a.nombre)).map(a -> new AsesorVista(a.id, a.nombre, a.telefono, a.correo, a.estado, a.recibe,
+                eventos.recibidos(a.id, d.reloj.hoy()), leads.abiertosDe(a.id), faltas.findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(a.id, hoy))).toList();
+    }
+    public record AsesorDatos(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @NotNull @Pattern(regexp = "ACTIVO|PAUSA|APAGADO") String estado, boolean recibe) { }
+    @PreAuthorize(DIRIGE) @PostMapping("/asesores") public Map<String, Long> crearAsesor(@Valid @RequestBody AsesorDatos x, @AuthenticationPrincipal Usuario u) { return Map.of("id", poner(new Asesor(), x, u)); }
+    @PreAuthorize(DIRIGE) @PutMapping("/asesores/{id}") public void cambiarAsesor(@PathVariable Long id, @Valid @RequestBody AsesorDatos x, @AuthenticationPrincipal Usuario u) { d.cerrojo(); poner(asesores.findById(id).orElseThrow(), x, u); }
+    private Long poner(Asesor a, AsesorDatos x, Usuario u) {
+        String tel = vacio(x.telefono) == null ? null : Coordinador.telefono(x.telefono);
+        if (vacio(x.telefono) != null && tel == null) throw new IllegalArgumentException("Ese teléfono no es válido");
+        if (tel != null && asesores.findByTelefono(tel).filter(o -> !o.id.equals(a.id)).isPresent()) throw new IllegalArgumentException("Otro asesor ya tiene ese teléfono");
+        a.nombre = x.nombre.strip(); a.telefono = tel; a.correo = vacio(x.correo); a.recibe = x.recibe;
+        if (!x.estado.equals(a.estado)) a.pausadoEl = x.estado.equals("PAUSA") ? d.reloj.mx().toLocalDate() : null;
+        a.estado = x.estado;
+        asesores.save(a); d.auditar(u, "ASESOR", a.nombre, x.estado);
+        return a.id;
+    }
+    @PreAuthorize(DIRIGE) @DeleteMapping("/faltas/{id}") public void quitarFalta(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { motor.quitarFalta(id, u.nombre); d.auditar(u, "QUITAR_FALTA", "falta " + id, ""); }
+
+    @GetMapping("/guardias") public List<Guardia> guardias(@RequestParam LocalDate desde, @RequestParam LocalDate hasta) {
+        if (hasta.isAfter(desde.plusDays(62))) throw new IllegalArgumentException("El periodo es demasiado largo");
+        return guardias.findByFechaBetweenOrderByFechaAscInicioAscIdAsc(desde, hasta);
+    }
+    public record GuardiaDatos(@NotNull Long asesorId, @NotNull LocalDate fecha, @NotNull LocalTime inicio, @NotNull LocalTime fin) { }
+    @PreAuthorize(MANDA) @PostMapping("/guardias") public void guardia(@Valid @RequestBody GuardiaDatos x, @AuthenticationPrincipal Usuario u) {
+        if (!x.inicio.isBefore(x.fin)) throw new IllegalArgumentException("La hora de fin debe ser posterior");
+        if (Horario.cerrado(x.fecha)) throw new IllegalArgumentException("Ese día la oficina está cerrada");
+        if (guardias.findByFechaOrderByInicioAscIdAsc(x.fecha).stream().anyMatch(g -> g.asesorId.equals(x.asesorId))) throw new IllegalArgumentException("Ese asesor ya tiene guardia ese día");
+        Guardia g = new Guardia(); g.asesorId = asesores.findById(x.asesorId).orElseThrow().id; g.fecha = x.fecha; g.inicio = x.inicio; g.fin = x.fin;
+        guardias.save(g); d.auditar(u, "GUARDIA", x.fecha.toString(), "asesor " + x.asesorId);
+    }
+    @PreAuthorize(MANDA) @DeleteMapping("/guardias/{id}") public void borrarGuardia(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { guardias.deleteById(id); d.auditar(u, "GUARDIA_BORRADA", "guardia " + id, ""); }
+
+    // ---------- Propiedades ----------
+    @GetMapping("/propiedades") public List<Propiedad> propiedades() { return propiedades.findAll(org.springframework.data.domain.Sort.by("clave")); }
+    public record PropiedadDatos(@NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9-]+") String clave, @NotBlank @Size(max = 200) String titulo, @NotNull @Pattern(regexp = "VENTA|RENTA") String operacion, @NotBlank @Size(max = 60) String tipo,
+                                 @NotBlank @Size(max = 120) String zona, @NotNull @Positive BigDecimal precio, @NotNull @Pattern(regexp = "BORRADOR|ACTIVA|EN_CONTRATO|PENDIENTE|CERRADA|CANCELADA") String estado,
+                                 @Size(max = 600) String caracteristicas, @Size(max = 500) @Pattern(regexp = "|https://.+") String fichaUrl, Long captadorId) { }
+    @PreAuthorize(MANDA) @PutMapping("/propiedades") public void propiedad(@Valid @RequestBody PropiedadDatos x, @AuthenticationPrincipal Usuario u) { guardar(x); d.auditar(u, "PROPIEDAD", x.clave, x.estado); }
+    @PreAuthorize(MANDA) @PostMapping("/propiedades/importar") public Map<String, Integer> importar(@Valid @RequestBody @Size(min = 1, max = 1000) List<@Valid PropiedadDatos> xs, @AuthenticationPrincipal Usuario u) {
+        xs.forEach(this::guardar); d.auditar(u, "INVENTARIO", "propiedades", xs.size() + " registros"); return Map.of("total", xs.size());
+    }
+    private void guardar(PropiedadDatos x) {
+        Propiedad p = propiedades.findByClaveIgnoreCase(x.clave.strip()).orElseGet(Propiedad::new);
+        if (x.captadorId != null && !asesores.existsById(x.captadorId)) throw new IllegalArgumentException("El captador de " + x.clave + " no existe");
+        p.clave = p.clave == null ? x.clave.strip() : p.clave; p.titulo = x.titulo.strip(); p.operacion = x.operacion; p.tipo = x.tipo.strip(); p.zona = x.zona.strip(); p.precio = x.precio; p.estado = x.estado;
+        p.caracteristicas = x.caracteristicas == null ? "" : x.caracteristicas.strip(); p.fichaUrl = vacio(x.fichaUrl); p.captadorId = x.captadorId; p.actualizadaEn = d.reloj.ahora();
+        propiedades.saveAndFlush(p);
+    }
+
+    // ---------- Agenda ----------
+    public record CitaVista(Cita cita, String cliente, String asesor, String propiedad) { }
+    @GetMapping("/citas") public List<CitaVista> agenda(@RequestParam LocalDate desde, @RequestParam LocalDate hasta, @AuthenticationPrincipal Usuario u) {
+        if (hasta.isAfter(desde.plusDays(62))) throw new IllegalArgumentException("El periodo es demasiado largo");
+        List<Cita> cs = citasRepo.findByInicioBetweenOrderByInicioAsc(desde.atStartOfDay(Horario.ZONA).toInstant(), hasta.plusDays(1).atStartOfDay(Horario.ZONA).toInstant()).stream().filter(c -> !esAsesor(u) || c.asesorId.equals(u.asesorId)).toList();
+        Map<Long, Fila> fs = filas(leads.findAllById(cs.stream().map(c -> c.leadId).toList())).stream().collect(Collectors.toMap(Fila::id, Function.identity()));
+        Map<Long, String> as = asesores.findAll().stream().collect(Collectors.toMap(a -> a.id, a -> a.nombre));
+        return cs.stream().map(c -> new CitaVista(c, fs.get(c.leadId).cliente, as.get(c.asesorId), fs.get(c.leadId).propiedad)).toList();
+    }
+    public record CitaDatos(@NotNull Long leadId, @NotNull LocalDateTime inicio, @NotBlank @Size(max = 200) String lugar) { }
+    @PreAuthorize(OPERA) @PostMapping("/citas") public Cita cita(@Valid @RequestBody CitaDatos x, @AuthenticationPrincipal Usuario u) { mio(x.leadId, u); return citas.proponer(x.leadId, x.inicio.atZone(Horario.ZONA).toInstant(), x.lugar.strip()); }
+    @PreAuthorize(OPERA) @PostMapping("/citas/{id}/{accion}") public void moverCita(@PathVariable Long id, @PathVariable String accion, @AuthenticationPrincipal Usuario u) { mio(deCita(id), u); citas.cambiar(id, accion, u.nombre); }
+    @PreAuthorize(OPERA) @PutMapping("/citas/{id}/reporte") public void reporte(@PathVariable Long id, @Valid @RequestBody Texto x, @AuthenticationPrincipal Usuario u) { mio(deCita(id), u); citas.reporte(id, x.texto.strip(), u.nombre); }
+    private Long deCita(Long id) { return citasRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("Esa visita no existe")).leadId; }
+
+    // ---------- Configuración ----------
+    @PreAuthorize(MANDA) @GetMapping("/integraciones") public Map<String, Object> integraciones() {
+        Config.Whatsapp w = cfg.whatsapp(); List<String> faltan = new ArrayList<>();
+        if (!w.enabled()) faltan.add("WHATSAPP_ENABLED");
+        if (w.token().isBlank()) faltan.add("WHATSAPP_ACCESS_TOKEN"); if (w.phoneId().isBlank()) faltan.add("WHATSAPP_PHONE_NUMBER_ID"); if (w.verifyToken().isBlank()) faltan.add("WHATSAPP_VERIFY_TOKEN");
+        if (w.appSecret().isBlank()) faltan.add("META_APP_SECRET"); if (w.version().isBlank()) faltan.add("META_GRAPH_API_VERSION");
+        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo()));
+    }
+    @PreAuthorize(MANDA) @GetMapping("/ajustes") public List<Ajuste> ajustes() { return ajustes.findAll(org.springframework.data.domain.Sort.by("clave")); }
+    public record Valor(@NotBlank @Size(max = 200) String valor) { }
+    @PreAuthorize(DIRIGE) @PutMapping("/ajustes/{clave}") public void ajuste(@PathVariable String clave, @Valid @RequestBody Valor x, @AuthenticationPrincipal Usuario u) {
+        Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
+        boolean ok = clave.equals("bot_activo") ? v.matches("si|no") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : List.of("organizacion", "oficina", "moneda").contains(clave) || v.matches("[1-9]\\d{0,2}");
+        if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
+        d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
+    }
+    @PreAuthorize(DIRIGE) @GetMapping("/prompts") public List<Prompt> prompts() { return prompts.findAllByOrderByClaveAscVersionDesc(); }
+    public record Borrador(@NotBlank @Size(max = 12000) String contenido) { }
+    @PreAuthorize(DIRIGE) @PostMapping("/prompts/{clave}") public Map<String, Long> borrador(@PathVariable String clave, @Valid @RequestBody Borrador x, @AuthenticationPrincipal Usuario u) {
+        int v = prompts.findFirstByClaveOrderByVersionDesc(clave).orElseThrow(() -> new IllegalArgumentException("Ese prompt no existe")).version;
+        Prompt p = new Prompt(); p.clave = clave; p.version = v + 1; p.contenido = x.contenido; p.autor = u.nombre; p.en = d.reloj.ahora();
+        return Map.of("id", prompts.save(p).id);
+    }
+    @PreAuthorize(DIRIGE) @PostMapping("/prompts/{id}/publicar") public void publicar(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
+        Prompt p = prompts.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese prompt no existe"));
+        prompts.findByClaveAndPublicadoTrue(p.clave).ifPresent(x -> { x.publicado = false; prompts.saveAndFlush(x); });
+        p.publicado = true; d.auditar(u, "PROMPT", p.clave, "versión " + p.version);
+    }
+    /** Dice con qué se evaluó: el borrador real con IA, o solo las reglas fijas si la IA está apagada. */
+    @PreAuthorize(DIRIGE) @PostMapping("/prompts/{id}/evaluar") public Map<String, Object> evaluar(@PathVariable Long id, @Valid @RequestBody Texto x) {
+        Prompt p = prompts.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese prompt no existe"));
+        Map<String, Object> r = new LinkedHashMap<>(); Optional<Ia.Datos> leido = ia.leer(x.texto, p.contenido);
+        r.put("modo", leido.isPresent() ? "IA_REAL" : cfg.openai().listo() ? "IA_FALLO" : "SOLO_REGLAS"); r.put("ia", leido.orElse(null)); r.put("reglas", Lectura.de(x.texto));
+        return r;
+    }
+    @PreAuthorize(DIRIGE) @GetMapping("/auditoria") public List<Auditoria> auditoria() { return auditorias.findTop200ByOrderByIdDesc(); }
+
+    @PreAuthorize(ADMIN) @GetMapping("/usuarios") public List<Usuario> usuarios() { return usuarios.findAll(org.springframework.data.domain.Sort.by("nombre")); }
+    public record UsuarioDatos(@NotBlank @Email String correo, @NotBlank @Size(max = 120) String nombre, @NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA") String rol, Long asesorId, boolean activo, @Size(min = 12, max = 72) String clave) { }
+    @PreAuthorize(ADMIN) @PutMapping("/usuarios") public void usuario(@Valid @RequestBody UsuarioDatos x, @AuthenticationPrincipal Usuario yo) {
+        String correo = x.correo.strip().toLowerCase(); Usuario u = usuarios.findByCorreo(correo).orElseGet(Usuario::new);
+        if (u.id == null && x.clave == null) throw new IllegalArgumentException("Escribe una contraseña temporal de al menos 12 caracteres");
+        if (x.rol.equals("ASESOR") && x.asesorId == null) throw new IllegalArgumentException("Elige a qué asesor corresponde");
+        if (yo.id.equals(u.id) && (!x.activo || !x.rol.equals("ADMIN"))) throw new IllegalArgumentException("No puedes quitarte tu propio acceso");
+        u.correo = correo; u.nombre = x.nombre.strip(); u.rol = x.rol; u.asesorId = x.asesorId; u.activo = x.activo;
+        if (x.clave != null) { u.clave = claves.encode(x.clave); u.debeCambiar = true; u.fallos = 0; u.bloqueadoHasta = null; }
+        usuarios.saveAndFlush(u); sesiones.revocarDe(yo.id.equals(u.id) ? -1L : u.id); d.auditar(yo, "USUARIO", correo, x.rol);
+    }
+
+    @RestControllerAdvice
+    public static class Errores {
+        @ExceptionHandler(IllegalArgumentException.class) ResponseEntity<Map<String, String>> malo(IllegalArgumentException e) { return r(400, e.getMessage()); }
+        @ExceptionHandler({IllegalStateException.class, org.springframework.dao.OptimisticLockingFailureException.class}) ResponseEntity<Map<String, String>> choque(Exception e) { return r(409, e instanceof IllegalStateException ? e.getMessage() : "Alguien más lo cambió. Vuelve a intentarlo."); }
+        @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class) ResponseEntity<Map<String, String>> dato(Exception e) { return r(409, "Ese dato choca con otro registro"); }
+        @ExceptionHandler(org.springframework.web.bind.MethodArgumentNotValidException.class) ResponseEntity<Map<String, String>> campos(org.springframework.web.bind.MethodArgumentNotValidException e) {
+            return r(400, "Revisa: " + e.getFieldErrors().stream().map(f -> f.getField()).distinct().collect(Collectors.joining(", "))); }
+        @ExceptionHandler(NoSuchElementException.class) ResponseEntity<Map<String, String>> nada(Exception e) { return r(404, "No existe"); }
+        private static ResponseEntity<Map<String, String>> r(int c, String m) { return ResponseEntity.status(c).body(Map.of("error", m == null ? "No se pudo" : m)); }
+    }
+}

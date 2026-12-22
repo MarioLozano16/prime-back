@@ -1,0 +1,39 @@
+# Describe lo que ya existe en Render. Si se importa como Blueprint, usa los mismos nombres: no crea duplicados a mano.
+databases:
+  - name: jlprime-db
+    databaseName: jlprime
+    user: jlprime
+    plan: free
+    region: oregon
+    postgresMajorVersion: "17"
+    ipAllowList: []
+services:
+  - type: web
+    name: jlprime-api
+    runtime: docker
+    region: oregon
+    plan: free
+    repo: https://github.com/MarioLozano16/prime-back
+    branch: main
+    autoDeployTrigger: commit
+    healthCheckPath: /actuator/health/readiness
+    envVars:
+      - { key: SPRING_PROFILES_ACTIVE, value: prod }
+      - { key: DB_HOST, fromDatabase: { name: jlprime-db, property: host } }
+      - { key: DB_USERNAME, fromDatabase: { name: jlprime-db, property: user } }
+      - { key: DB_PASSWORD, fromDatabase: { name: jlprime-db, property: password } }
+      - { key: DB_POOL_MAX, value: "5" }
+      - { key: JLPRIME_JWT_SECRET, generateValue: true }
+      - { key: JLPRIME_BOOTSTRAP_TOKEN, generateValue: true }
+      - { key: JLPRIME_FRONTEND_URL, sync: false }
+      - { key: JLPRIME_ALLOWED_ORIGINS, sync: false }
+      - { key: JLPRIME_COOKIE_SECURE, value: "true" }
+      - { key: WHATSAPP_ENABLED, value: "false" }
+      - { key: WHATSAPP_ACCESS_TOKEN, sync: false }
+      - { key: WHATSAPP_PHONE_NUMBER_ID, sync: false }
+      - { key: WHATSAPP_BUSINESS_ACCOUNT_ID, sync: false }
+      - { key: WHATSAPP_VERIFY_TOKEN, generateValue: true }
+      - { key: WHATSAPP_SOLO_NUMEROS, sync: false }
+      - { key: META_APP_SECRET, sync: false }
+      - { key: META_GRAPH_API_VERSION, sync: false }
+      - { key: OPENAI_ENABLED, value: "false" }

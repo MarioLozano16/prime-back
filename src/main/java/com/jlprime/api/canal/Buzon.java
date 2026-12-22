@@ -1,0 +1,83 @@
+package com.jlprime.api.canal;
+
+import com.jlprime.api.modelo.*;
+import com.jlprime.api.reparto.*;
+import java.time.*;
+import java.util.*;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Buzón de salida: vuelve a validar cada mensaje justo antes de enviarlo y nunca lo manda dos veces. */
+@Component
+public class Buzon {
+    private final Repos.Salidas salidas; private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores;
+    private final Repos.Mensajes mensajes; private final Whatsapp wa; private final Datos d; private final Motor motor; private final TransactionTemplate tx;
+
+    public Buzon(Repos.Salidas salidas, Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Mensajes mensajes,
+                 Whatsapp wa, Datos d, Motor motor, TransactionTemplate tx) {
+        this.salidas = salidas; this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.mensajes = mensajes;
+        this.wa = wa; this.d = d; this.motor = motor; this.tx = tx;
+    }
+
+    /** Si la app se cerró a medio envío no se sabe si salió: no se repite, se avisa. */
+    @EventListener(ApplicationReadyEvent.class)
+    public void alArrancar() {
+        tx.executeWithoutResult(t -> salidas.findByEstado("ENVIANDO").stream().filter(s -> s.creadaEn.isBefore(d.reloj.ahora().minusSeconds(120))).forEach(s -> fallo(s, "Sin confirmar: la app se reinició durante el envío")));
+    }
+
+    /** Devuelve true si procesó un mensaje. */
+    public boolean uno() {
+        Salida s = tx.execute(t -> {
+            Salida x = salidas.siguiente(d.reloj.ahora()).orElse(null);
+            if (x == null) return null;
+            String no = impedimento(x);
+            if (no != null) { x.estado = "CANCELADA"; x.error = no; }
+            else if (!wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
+            else { x.estado = "ENVIANDO"; x.intentos++; }
+            return x;
+        });
+        if (s == null) return false;
+        if (!s.estado.equals("ENVIANDO")) return true;
+        String id = null; Whatsapp.Error error = null;
+        try { id = wa.enviar(s); } catch (Whatsapp.Error e) { error = e; } catch (RuntimeException e) { error = new Whatsapp.Error("Falló el envío", false, false); }
+        final String waId = id; final Whatsapp.Error err = error;
+        tx.executeWithoutResult(t -> {
+            Salida x = salidas.findById(s.id).orElseThrow();
+            if (err == null) { x.estado = "ENVIADA"; x.waId = waId; x.error = null; aviso(x, true); }
+            else if (err.reintentar && x.intentos < 4) { x.estado = "PENDIENTE"; x.noAntes = d.reloj.ahora().plusSeconds(15L << x.intentos); x.error = err.getMessage(); }
+            else fallo(x, err.getMessage() + (err.seguro ? "" : ". No se sabe si llegó"));
+        });
+        return true;
+    }
+    private void aviso(Salida s, boolean porWhatsapp) {
+        if (s.para.equals("ASESOR") && s.uso.startsWith("AVISO") && s.leadId != null) motor.avisoSalio(s.leadId, s.asesorId, porWhatsapp);
+    }
+    private void fallo(Salida s, String error) {
+        s.estado = "FALLIDA"; s.error = error;
+        if (s.leadId != null) leads.findById(s.leadId).ifPresent(l -> d.alerta(l, "ENVIO_FALLIDO", "Un mensaje de WhatsApp no salió: " + error, true));
+    }
+
+    String impedimento(Salida s) {
+        Instant ahora = d.reloj.ahora();
+        if (s.venceEn != null && ahora.isAfter(s.venceEn)) return "Venció antes de salir";
+        Lead l = s.leadId == null ? null : leads.findById(s.leadId).orElse(null);
+        if (s.para.equals("ASESOR")) {
+            Asesor a = asesores.findById(s.asesorId).orElseThrow();
+            if (wa.listo() && s.telefono.isBlank()) return "El asesor no tiene WhatsApp registrado";
+            if (!a.recibe || a.estado.equals("APAGADO")) return "El asesor ya no recibe avisos";
+            if (List.of("AVISO", "RECORDATORIO").contains(s.uso) && (l == null || !s.asesorId.equals(l.asesorId) || !l.reparto.equals("AVISADO"))) return "El cliente ya no está con ese asesor";
+            return null;
+        }
+        Cliente c = clientes.findById(s.clienteId).orElseThrow();
+        if (!Objects.equals(c.telefono, s.telefono)) return "Cambió el teléfono";
+        if (l != null && l.cerrado() && s.automatica) return "El caso ya cerró";
+        if (c.baja && s.automatica) return "El cliente pidió BAJA";
+        if (s.automatica && !d.botActivo()) return "El bot está apagado";
+        if (s.uso.equals("BOT") && l != null && l.botPausado) return "El bot está en pausa en esta conversación";
+        if (s.uso.equals("BOT") && l != null && mensajes.existsByLeadIdAndAutorAndEnAfter(l.id, "PERSONA", s.creadaEn.minusSeconds(86400))) return "Ya le escribe una persona";
+        if (!s.tipo.equals("PLANTILLA") && (c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(ahora.minus(Duration.ofHours(24))))) return "Pasaron 24 horas: solo se puede con plantilla";
+        return null;
+    }
+}

@@ -1,0 +1,14 @@
+package com.jlprime.api.modelo;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.UUID;
+
+@Entity public class Asesor {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
+    public String nombre, telefono, correo, estado = "ACTIVO";
+    public boolean recibe = true;
+    public LocalDate pausadoEl;
+    public Instant ultimoEn, creadoEn = Instant.now();
+}

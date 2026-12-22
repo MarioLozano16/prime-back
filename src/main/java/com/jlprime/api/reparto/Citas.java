@@ -1,0 +1,121 @@
+package com.jlprime.api.reparto;
+
+import com.jlprime.api.modelo.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Visitas: se confirman solo con cliente, asesor y acceso. La etapa Visita la acredita únicamente el reporte. */
+@Service
+@Transactional
+public class Citas {
+    private static final DateTimeFormatter F = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'a las' H:mm", Locale.of("es", "MX"));
+    private static final int DURA = 45, MARGEN = 30;
+    private final Repos.Citas citas; private final Repos.Leads leads; private final Repos.Clientes clientes; private final Datos d;
+    public Citas(Repos.Citas citas, Repos.Leads leads, Repos.Clientes clientes, Datos d) { this.citas = citas; this.leads = leads; this.clientes = clientes; this.d = d; }
+
+    /** Días en que no hay citas: cierres de la oficina y feriados oficiales fijos o de lunes. */
+    static boolean feriado(LocalDate f) {
+        int m = f.getMonthValue(), dia = f.getDayOfMonth(); boolean lunes = f.getDayOfWeek() == DayOfWeek.MONDAY;
+        return Horario.cerrado(f) || m == 5 && dia == 1 || m == 9 && dia == 16 || lunes && (m == 2 && dia <= 7 || (m == 3 || m == 11) && dia >= 15 && dia <= 21)
+                || m == 10 && dia == 1 && (f.getYear() - 2024) % 6 == 0;
+    }
+    public Cita proponer(Long leadId, Instant inicio, String lugar) {
+        d.cerrojo();
+        Lead l = leads.findById(leadId).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
+        if (l.cerrado() || l.asesorId == null) throw new IllegalArgumentException("El cliente necesita un caso abierto con asesor");
+        ZonedDateTime t = inicio.atZone(Horario.ZONA);
+        LocalTime h = t.toLocalTime(), ultima = Horario.cierre(t.toLocalDate()).equals(Horario.CIERRA) ? LocalTime.of(17, 0) : LocalTime.of(14, 15);
+        if (feriado(t.toLocalDate())) throw new IllegalArgumentException("Ese día no hay visitas");
+        if (h.isBefore(Horario.ABRE) || h.isAfter(ultima)) throw new IllegalArgumentException("Las visitas empiezan entre las 9:00 y las " + ultima);
+        if (inicio.isBefore(d.reloj.ahora().plus(Duration.ofHours(4)))) throw new IllegalArgumentException("Se agenda con al menos 4 horas de anticipación");
+        if (citas.findByInicioBetweenOrderByInicioAsc(inicio.minusSeconds((DURA + MARGEN) * 60L - 1), inicio.plusSeconds((DURA + MARGEN) * 60L - 1)).stream()
+                .anyMatch(c -> c.asesorId.equals(l.asesorId) && List.of("PROPUESTA", "CONFIRMADA").contains(c.estado))) throw new IllegalArgumentException("El asesor ya tiene una visita a esa hora");
+        Cita c = new Cita();
+        c.leadId = l.id; c.asesorId = l.asesorId; c.propiedadId = l.propiedadId; c.inicio = inicio; c.lugar = lugar;
+        c = citas.save(c);
+        d.evento(l, "CITA", "Visita propuesta: " + F.format(t), "asesor");
+        cliente(l, "Le proponemos visitar el " + F.format(t) + ". Lugar: " + lugar + ". ¿Le queda bien?", "cita_propuesta", List.of(F.format(t), lugar), Map.of("cita_si:" + c.id, "Sí, confirmo", "cita_no:" + c.id, "No puedo"));
+        return c;
+    }
+    public void cambiar(Long id, String quien, String autor) {
+        d.cerrojo();
+        Cita c = citas.findById(id).orElseThrow(() -> new IllegalArgumentException("Esa visita no existe"));
+        if (!List.of("PROPUESTA", "CONFIRMADA").contains(c.estado)) throw new IllegalArgumentException("Esa visita ya terminó");
+        Lead l = leads.findById(c.leadId).orElseThrow();
+        ZonedDateTime t = c.inicio.atZone(Horario.ZONA);
+        switch (quien) {
+            case "cliente" -> c.okCliente = true;
+            case "asesor" -> c.okAsesor = true;
+            case "acceso" -> c.okAcceso = true;
+            case "cancelar" -> { c.estado = "CANCELADA"; d.evento(l, "CITA", "Visita cancelada", autor); d.alerta(l, "REAGENDAR", "Hay que ofrecer dos horarios nuevos", false); return; }
+            case "no_llego" -> {
+                if (d.reloj.ahora().isBefore(c.inicio)) throw new IllegalArgumentException("La visita todavía no empieza");
+                c.estado = "NO_LLEGO"; d.evento(l, "CITA", "El cliente no llegó", autor);
+                cliente(l, "Lamentamos no coincidir hoy. ¿Le gustaría elegir otro horario para su visita?", "cita_reagendar", List.of(), Map.of());
+                return;
+            }
+            default -> throw new IllegalArgumentException("Acción desconocida");
+        }
+        if (c.okCliente && c.okAsesor && c.okAcceso && c.estado.equals("PROPUESTA")) {
+            c.estado = "CONFIRMADA"; d.evento(l, "CITA", "Visita confirmada", autor);
+            cliente(l, "Su visita quedó confirmada: " + F.format(t) + ". Lugar: " + c.lugar + ".", "cita_confirmada", List.of(F.format(t), c.lugar), Map.of());
+        }
+    }
+    public void reporte(Long id, String texto, String autor) {
+        d.cerrojo();
+        Cita c = citas.findById(id).orElseThrow(() -> new IllegalArgumentException("Esa visita no existe"));
+        if (d.reloj.ahora().isBefore(c.inicio)) throw new IllegalArgumentException("La visita todavía no empieza");
+        if (!c.estado.equals("CONFIRMADA")) throw new IllegalArgumentException("Solo se reporta una visita confirmada");
+        c.estado = "REALIZADA"; c.reporte = texto;
+        Lead l = leads.findById(c.leadId).orElseThrow();
+        if (List.of("NUEVO", "CONTACTADO", "CALIFICADO").contains(l.etapa)) { l.etapa = "VISITA"; l.etapaEn = d.reloj.ahora(); }
+        d.evento(l, "VISITA", "Reporte de visita: " + texto, autor);
+    }
+    /** Botones de cliente o asesor. Solo valen para quien está en la cita. */
+    public void respuesta(String boton, Long asesorId, Long clienteId) {
+        String[] p = boton.split(":");
+        if (p.length != 2 || !p[1].matches("\\d{1,18}")) return;
+        Cita c = citas.findById(Long.valueOf(p[1])).orElse(null);
+        if (c == null) return;
+        Lead l = leads.findById(c.leadId).orElseThrow();
+        if (clienteId == null || !clienteId.equals(l.clienteId)) return;
+        if (List.of("me_interesa", "ver_otras", "no_convencio").contains(p[0])) {
+            String t = Map.of("me_interesa", "Le interesa la propiedad que visitó", "ver_otras", "Quiere ver otras opciones", "no_convencio", "No le convenció la propiedad").get(p[0]);
+            d.evento(l, "SEGUIMIENTO", t, "cliente"); d.alerta(l, "SEGUIMIENTO", t, p[0].equals("me_interesa"));
+        } else if (List.of("PROPUESTA", "CONFIRMADA").contains(c.estado)) {
+            if (p[0].equals("cita_si")) cambiar(c.id, "cliente", "cliente"); else if (p[0].equals("cita_no")) cambiar(c.id, "cancelar", "cliente");
+        }
+    }
+    /** Recordatorios de 24 h y 1 h, y seguimiento 2 h después (o al día siguiente a las 10:00 si pasó de las 18:00). */
+    public void vuelta() {
+        d.cerrojo();
+        Instant ahora = d.reloj.ahora();
+        for (Cita c : citas.findByInicioBetweenOrderByInicioAsc(ahora.minus(Duration.ofDays(3)), ahora.plus(Duration.ofHours(24)))) {
+            Lead l = leads.findById(c.leadId).orElseThrow();
+            String cuando = F.format(c.inicio.atZone(Horario.ZONA));
+            long faltan = Duration.between(ahora, c.inicio).toMinutes();
+            if (c.estado.equals("CONFIRMADA") && faltan > 0) {
+                boolean una = faltan <= 60 && !c.aviso1h, dia = faltan > 60 && faltan > 20 * 60 && !c.aviso24h;
+                if (una || dia) { if (una) c.aviso1h = true; else c.aviso24h = true; cliente(l, "Le recordamos su visita: " + cuando + ". Lugar: " + c.lugar + ".", "cita_recordatorio", List.of(cuando, c.lugar), Map.of()); }
+            } else if (c.estado.equals("REALIZADA") && !c.seguimiento) {
+                ZonedDateTime toca = c.inicio.plusSeconds((DURA + 120) * 60L).atZone(Horario.ZONA);
+                if (toca.toLocalTime().isAfter(LocalTime.of(18, 0))) toca = toca.toLocalDate().plusDays(1).atTime(10, 0).atZone(Horario.ZONA);
+                if (!ahora.isBefore(toca.toInstant()) && Horario.abierto(d.reloj.mx())) {
+                    c.seguimiento = true;
+                    Map<String, String> b = new LinkedHashMap<>(); b.put("me_interesa:" + c.id, "Me interesa"); b.put("ver_otras:" + c.id, "Quiero ver otras"); b.put("no_convencio:" + c.id, "No me convenció");
+                    cliente(l, "Gracias por su visita. ¿Qué le pareció la propiedad?", "seguimiento_visita", List.of(), b);
+                }
+            }
+        }
+    }
+    private void cliente(Lead l, String texto, String plantilla, List<String> parametros, Map<String, String> botones) {
+        Cliente c = clientes.findById(l.clienteId).orElseThrow();
+        if (c.telefono == null || c.baja) return;
+        boolean ventana = c.ultimoEntranteEn != null && c.ultimoEntranteEn.isAfter(d.reloj.ahora().minus(Duration.ofHours(23)));
+        Map<String, Object> x = Map.of("plantilla", plantilla, "parametros", parametros, "botones", botones);
+        d.alCliente(l, c, !ventana ? "PLANTILLA" : botones.isEmpty() ? "TEXTO" : "BOTONES", texto + "\n\nCENTURY 21 JL Prime", "CITA", x, true);
+    }
+}

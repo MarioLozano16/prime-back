@@ -1,0 +1,287 @@
+package com.jlprime.api.reparto;
+
+import com.jlprime.api.modelo.*;
+import java.time.*;
+import java.util.*;
+import java.util.stream.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Reparto de clientes: su asesor → captador → guardia → quien tenga menos clientes → oficina. */
+@Service
+@Transactional
+public class Motor {
+    private static final int DOCE_MESES = 365;
+    private final Repos.Leads leads; private final Repos.Asesores asesores; private final Repos.Guardias guardias;
+    private final Repos.Propiedades propiedades; private final Repos.Clientes clientes; private final Repos.Eventos eventos;
+    private final Repos.Faltas faltas; private final Repos.Salidas salidas; private final Datos d;
+
+    public Motor(Repos.Leads leads, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Clientes clientes,
+                 Repos.Eventos eventos, Repos.Faltas faltas, Repos.Salidas salidas, Datos d) {
+        this.leads = leads; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades;
+        this.clientes = clientes; this.eventos = eventos; this.faltas = faltas; this.salidas = salidas; this.d = d;
+    }
+
+    /** Una revisión completa. De noche y en días cerrados no hace nada. */
+    public void vuelta() {
+        d.cerrojo();
+        ZonedDateTime t = d.reloj.mx();
+        for (Asesor a : asesores.findAll())
+            if (a.estado.equals("PAUSA") && a.pausadoEl != null && a.pausadoEl.isBefore(t.toLocalDate())) { a.estado = "ACTIVO"; a.pausadoEl = null; }
+        if (!Horario.abierto(t)) return;
+        Map<Long, List<Lead>> listas = new LinkedHashMap<>();
+        for (Lead l : leads.enReparto()) {
+            switch (l.reparto) {
+                case "PENDIENTE" -> asignar(l, listas);
+                case "AVISADO", "ACEPTADO" -> revisar(l);
+                default -> manual(l);
+            }
+        }
+        listas.forEach(this::lista);
+    }
+
+    public void asignar(Lead l) { asignar(l, null); }
+
+    private void asignar(Lead l, Map<Long, List<Lead>> listas) {
+        ZonedDateTime t = d.reloj.mx();
+        if (!Horario.abierto(t)) return;                         // espera a las 9:00
+        if (l.tipo.equals("INVERSIONISTA")) { direccion(l, "INVERSIONISTA", "Un inversionista espera a dirección"); return; }
+        Set<Long> pasaron = new HashSet<>(eventos.yaPasaron(l.id));
+
+        if (pasaron.isEmpty()) {
+            Asesor suyo = suAsesor(l);
+            if (suyo != null) { dar(l, suyo, "SU_ASESOR", d.numero("guardia_minutos")); avisar(l, suyo, ""); return; }
+        }
+        Propiedad p = l.propiedadId == null ? null : propiedades.findById(l.propiedadId).orElseThrow();
+        boolean ofrece = l.tipo.equals("VENDEDOR") || l.tipo.equals("ARRENDADOR");
+        if (p != null && p.captadorId != null && !ofrece && !pasaron.contains(p.captadorId)) {
+            Asesor cap = asesores.findById(p.captadorId).orElseThrow();
+            if (recibe(cap)) {
+                if (eventos.comoCaptador(cap.id, d.reloj.hoy()) < d.numero("captador_tope_dia")) {
+                    dar(l, cap, "CAPTADOR", d.numero("captador_minutos"));
+                    avisar(l, cap, p.estado.equals("ACTIVA") ? "" : " Ojo: la propiedad ya no está disponible.");
+                    return;
+                }
+                d.alerta(l, "TOPE_CAPTADOR", cap.nombre + " llegó a su tope de hoy; el cliente pasa a la guardia", false);
+            }
+        }
+        if (!Horario.guardias(t)) return;                        // después de las 17:45 espera a la guardia de mañana
+
+        List<Long> turno = guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream()
+                .filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().toList();
+        Instant hoy = d.reloj.hoy();
+        Asesor g = turno.stream().filter(id -> !pasaron.contains(id)).map(id -> asesores.findById(id).orElseThrow()).filter(this::recibe)
+                .min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id)).orElse(null);
+        String nivel = "GUARDIA";
+        if (g == null) {
+            nivel = "MENOS_CLIENTES";
+            g = asesores.findAll().stream().filter(a -> !pasaron.contains(a.id) && recibe(a))
+                    .min(Comparator.comparingLong((Asesor a) -> leads.abiertosDe(a.id)).thenComparing(a -> a.id)).orElse(null);
+        }
+        if (g == null) {
+            l.reparto = "MANUAL"; l.nivel = "MANUAL"; l.asesorId = null; l.relojEn = d.reloj.ahora(); l.recordatorios = 0;
+            d.evento(l, "A_LA_OFICINA", "Nadie más puede recibirlo: la oficina lo asigna", "sistema");
+            d.alerta(l, "ASIGNAR_A_MANO", "Hay un cliente por asignar a mano", true);
+            return;
+        }
+        dar(l, g, nivel, d.numero("guardia_minutos"));
+        if (listas != null && l.llegoEn.isBefore(t.toLocalDate().atTime(Horario.ABRE).atZone(Horario.ZONA).toInstant()))
+            listas.computeIfAbsent(g.id, k -> new ArrayList<>()).add(l);
+        else avisar(l, g, "");
+    }
+
+    /** Lo que llegó de noche: un solo mensaje por asesor y 10 minutos por cada cliente, desde las 9:10. */
+    private void lista(Long asesorId, List<Lead> suyos) {
+        Asesor a = asesores.findById(asesorId).orElseThrow();
+        if (suyos.size() == 1) avisar(suyos.getFirst(), a, "");
+        else {
+            String nombres = suyos.stream().map(l -> clientes.findById(l.clienteId).orElseThrow().nombre).collect(Collectors.joining(", "));
+            d.alAsesor(suyos.getFirst(), a, "AVISO_LISTA", "lista_leads_asesor", List.of(String.valueOf(suyos.size()), nombres),
+                    "Tienes " + suyos.size() + " clientes de anoche: " + nombres + ". Atiéndelos en ese orden; tienes 10 minutos para cada uno.", Map.of("acepto_lista", "Acepto los leads"));
+        }
+        Instant desde = d.reloj.mx().toLocalDate().atTime(Horario.RELOJ_NOCHE).atZone(Horario.ZONA).toInstant();
+        for (int i = 0; i < suyos.size(); i++) {
+            Lead l = suyos.get(i);
+            l.relojEn = d.reloj.ahora().isAfter(desde) ? d.reloj.ahora() : desde;
+            l.plazoMin = d.numero("guardia_minutos") * (i + 1);
+        }
+    }
+
+    private Asesor suAsesor(Lead l) {
+        return leads.findFirstByClienteIdAndAsesorIdIsNotNullOrderByIdDesc(l.clienteId)
+                .filter(x -> x.asesorId != null && x.atendidoEn != null && x.llegoEn.isAfter(d.reloj.ahora().minus(Duration.ofDays(DOCE_MESES))))
+                .flatMap(x -> asesores.findById(x.asesorId)).filter(a -> a.recibe && !a.estado.equals("APAGADO")).orElse(null);
+    }
+    private boolean recibe(Asesor a) { return a.recibe && a.estado.equals("ACTIVO"); }
+
+    private void dar(Lead l, Asesor a, String nivel, int plazo) {
+        l.asesorId = a.id; l.nivel = nivel; l.reparto = "AVISADO"; l.plazoMin = plazo; l.recordatorios = 0;
+        l.asignadoEn = d.reloj.ahora(); l.avisoEn = null; l.relojEn = null; l.aceptadoEn = null; a.ultimoEn = l.asignadoEn;
+        d.evento(l, "ASIGNADO", nivel + " · " + a.nombre, "sistema");
+    }
+    private void avisar(Lead l, Asesor a, String nota) {
+        Cliente c = clientes.findById(l.clienteId).orElseThrow();
+        String que = l.propiedadId == null ? "Consulta general" : propiedades.findById(l.propiedadId).map(p -> p.clave + " · " + p.titulo).orElse("");
+        d.alAsesor(l, a, "AVISO", "nuevo_lead_asesor", List.of(c.nombre, que + nota, String.valueOf(l.plazoMin)),
+                "Nuevo cliente: " + c.nombre + ". " + que + nota + ". Tienes " + l.plazoMin + " minutos para aceptarlo.", botones(l));
+    }
+    private Map<String, String> botones(Lead l) {
+        Map<String, String> b = new LinkedHashMap<>();
+        b.put("acepto:" + l.id, "Acepto el lead"); b.put("no:" + l.id, "No disponible");
+        return b;
+    }
+
+    /** El buzón confirma la salida del aviso: hasta entonces no corre el reloj. Sin WhatsApp corre, pero no genera falta. */
+    public void avisoSalio(Long leadId, Long asesorId, boolean porWhatsapp) {
+        d.cerrojo();
+        for (Lead l : leads.enReparto()) {
+            if (!asesorId.equals(l.asesorId) || !l.reparto.equals("AVISADO") || l.avisoEn != null && l.relojEn != null) continue;
+            boolean esteAviso = l.id.equals(leadId);
+            boolean deLista = l.relojEn != null;                 // los de la lista ya traen su reloj de las 9:10
+            if (!esteAviso && !deLista) continue;
+            if (porWhatsapp) l.avisoEn = d.reloj.ahora();
+            if (l.relojEn == null) l.relojEn = d.reloj.ahora();
+        }
+    }
+
+    private void revisar(Lead l) {
+        Asesor a = asesores.findById(l.asesorId).orElseThrow();
+        if (l.relojEn == null) {
+            if (Horario.minutos(l.asignadoEn, d.reloj.ahora()) >= 10) d.alerta(l, "AVISO_NO_SALE", "El aviso a " + a.nombre + " no ha salido", true);
+            return;
+        }
+        long van = Horario.minutos(l.relojEn, d.reloj.ahora());
+        if (van >= l.plazoMin) {
+            if (l.nivel.equals("SU_ASESOR")) {                   // sigue siendo suyo; dirección se entera
+                d.alerta(l, "SU_ASESOR_NO_ATIENDE", a.nombre + " no ha atendido a su cliente", true);
+                return;
+            }
+            pasar(l, a, l.aceptadoEn == null ? "No aceptó a tiempo" : "Aceptó y no le escribió al cliente", l.avisoEn != null);
+            return;
+        }
+        if (l.reparto.equals("ACEPTADO")) return;
+        int[] rec = d.numeros(l.nivel.equals("CAPTADOR") ? "captador_recordatorios" : "guardia_recordatorios");
+        int tocan = (int) Arrays.stream(rec).filter(m -> van >= m).count();
+        if (l.plazoMin <= Math.max(d.numero("captador_minutos"), 10) && tocan > l.recordatorios) {
+            l.recordatorios = tocan;
+            Cliente c = clientes.findById(l.clienteId).orElseThrow();
+            long quedan = l.plazoMin - van;
+            d.alAsesor(l, a, "RECORDATORIO", "recordatorio_lead", List.of(c.nombre, String.valueOf(quedan)),
+                    c.nombre + " te espera. Te quedan " + quedan + " minutos.", botones(l));
+        }
+    }
+
+    private void pasar(Lead l, Asesor a, String motivo, boolean conFalta) {
+        if (conFalta) falta(l, a, motivo);
+        d.evento(l, "PASA", motivo + (conFalta ? "" : " · sin falta"), "sistema");
+        l.reparto = "PENDIENTE"; l.asesorId = null; l.nivel = null; l.relojEn = null; l.avisoEn = null; l.aceptadoEn = null;
+        leads.flush();
+        asignar(l);
+    }
+    private void falta(Lead l, Asesor a, String motivo) {
+        LocalDate hoy = d.reloj.mx().toLocalDate();
+        List<Falta> van = faltas.findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(a.id, hoy);
+        Instant ahora = d.reloj.ahora();
+        Falta f = new Falta();
+        f.asesorId = a.id; f.leadId = l.id; f.fecha = hoy; f.en = ahora; f.motivo = motivo;
+        f.cuenta = van.stream().noneMatch(x -> x.cuenta && x.en.isAfter(ahora.minusSeconds(600)));   // varias en 10 min cuentan una
+        faltas.save(f);
+        long n = van.stream().filter(x -> x.cuenta).count() + (f.cuenta ? 1 : 0);
+        if (!f.cuenta) return;
+        if (n == 2) d.alAsesor(l, a, "ADVERTENCIA", "advertencia_faltas", List.of("2"), "Llevas 2 faltas hoy. Con la siguiente quedas en pausa el resto del día.", Map.of());
+        if (n >= d.numero("faltas_pausa")) {
+            a.estado = "PAUSA"; a.pausadoEl = hoy;
+            d.evento(l, "PAUSA", a.nombre + " queda en pausa el resto del día", "sistema");
+            d.alerta(l, "ASESOR_EN_PAUSA", a.nombre + " quedó en pausa por faltas", false);
+        }
+    }
+
+    private void manual(Lead l) {
+        if (!Horario.oficina(d.reloj.mx())) return;
+        long van = Horario.minutos(l.relojEn, d.reloj.ahora());
+        if (van >= d.numero("manual_alerta")) d.alerta(l, "SIN_ASIGNAR_30", "Un cliente lleva 30 minutos sin que nadie lo asigne", true);
+        else if (van >= d.numero("manual_recordatorio")) d.alerta(l, "SIN_ASIGNAR_15", "Un cliente lleva 15 minutos por asignar", false);
+    }
+    /** Quejas, inversionistas y quien pide a gerencia: sin guardia, sin reloj y sin falta. */
+    public void direccion(Lead l, String tipo, String texto) {
+        l.reparto = "MANUAL"; l.nivel = "DIRECCION"; l.asesorId = null; l.relojEn = d.reloj.ahora(); l.recordatorios = 0;
+        d.evento(l, "A_DIRECCION", texto, "sistema");
+        d.alerta(l, tipo, texto, true);
+    }
+
+    // ---------- Lo que responde el asesor ----------
+    public boolean aceptar(Long leadId, Long asesorId) {
+        d.cerrojo();
+        Lead l = leads.findById(leadId).orElse(null);
+        if (l == null || !asesorId.equals(l.asesorId) || !l.reparto.equals("AVISADO")) return false;     // botón viejo
+        l.reparto = "ACEPTADO"; l.aceptadoEn = l.relojEn = d.reloj.ahora(); l.plazoMin = d.numero("atender_minutos");
+        d.evento(l, "ACEPTADO", "Aceptó el cliente", "asesor");
+        return true;
+    }
+    public int aceptarLista(Long asesorId) {
+        d.cerrojo();
+        int n = 0;
+        for (Lead l : leads.enReparto()) if (asesorId.equals(l.asesorId) && l.reparto.equals("AVISADO") && l.relojEn != null) {
+            n++;
+            l.reparto = "ACEPTADO"; l.aceptadoEn = d.reloj.ahora();           // conserva su turno de 10 minutos
+            d.evento(l, "ACEPTADO", "Aceptó la lista de la mañana", "asesor");
+        }
+        return n;
+    }
+    public boolean noDisponible(Long leadId, Long asesorId) {
+        d.cerrojo();
+        Lead l = leads.findById(leadId).orElse(null);
+        if (l == null || !asesorId.equals(l.asesorId) || !List.of("AVISADO", "ACEPTADO").contains(l.reparto)) return false;
+        pasar(l, asesores.findById(asesorId).orElseThrow(), "No disponible", false);
+        return true;
+    }
+    /** El asesor ya le escribió: se detiene el reloj y calla lo automático. */
+    public void atendido(Lead l, String autor) {
+        salidas.cancelarAutomaticas(l.id, "Ya le escribió una persona");
+        if (l.reparto.equals("ATENDIDO")) return;
+        l.reparto = "ATENDIDO"; l.atendidoEn = d.reloj.ahora();
+        if (l.etapa.equals("NUEVO")) { l.etapa = "CONTACTADO"; l.etapaEn = l.atendidoEn; }
+        d.evento(l, "ATENDIDO", "Le escribió al cliente", autor);
+    }
+    /** El cliente vuelve a escribir un día después: su mismo asesor tiene 10 minutos. */
+    public void volvio(Lead l) {
+        Asesor a = l.asesorId == null ? null : asesores.findById(l.asesorId).orElse(null);
+        if (a == null) { l.reparto = "PENDIENTE"; return; }
+        dar(l, a, "SU_ASESOR", d.numero("guardia_minutos"));
+        avisar(l, a, " Tu cliente volvió a escribir");
+    }
+
+    // ---------- Órdenes de dirección y oficina ----------
+    public void asignarA(Long leadId, Long asesorId, String autor) {
+        d.cerrojo();
+        Lead l = abierto(leadId);
+        Asesor a = asesores.findById(asesorId).orElseThrow(() -> new IllegalArgumentException("Ese asesor no existe"));
+        if (!a.recibe || a.estado.equals("APAGADO")) throw new IllegalArgumentException(a.nombre + " no recibe clientes");
+        dar(l, a, "MANUAL", d.numero("guardia_minutos"));
+        d.evento(l, "ORDEN", "Asignado a mano a " + a.nombre, autor);
+        avisar(l, a, "");
+    }
+    public void alReparto(Long leadId, String autor) {
+        d.cerrojo();
+        Lead l = abierto(leadId);
+        l.asesorId = null; l.nivel = null; l.reparto = "PENDIENTE"; l.atendidoEn = null; l.relojEn = null; l.avisoEn = null; l.aceptadoEn = null;
+        d.evento(l, "AL_REPARTO", "Vuelve al reparto", autor);
+        leads.flush();
+        asignar(l);
+    }
+    public void quitarFalta(Long id, String autor) {
+        d.cerrojo();
+        Falta f = faltas.findById(id).orElseThrow(() -> new IllegalArgumentException("Esa falta no existe"));
+        f.quitada = true;
+        faltas.flush();
+        Asesor a = asesores.findById(f.asesorId).orElseThrow();
+        long n = faltas.findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(a.id, d.reloj.mx().toLocalDate()).stream().filter(x -> x.cuenta).count();
+        if (a.estado.equals("PAUSA") && n < d.numero("faltas_pausa")) { a.estado = "ACTIVO"; a.pausadoEl = null; }
+        d.evento(leads.findById(f.leadId).orElseThrow(), "ORDEN", "Se quitó una falta a " + a.nombre, autor);
+    }
+    private Lead abierto(Long id) {
+        Lead l = leads.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
+        if (l.cerrado()) throw new IllegalArgumentException("Ese caso ya está cerrado");
+        return l;
+    }
+}

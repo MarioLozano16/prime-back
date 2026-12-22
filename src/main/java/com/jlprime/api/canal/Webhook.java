@@ -1,0 +1,56 @@
+package com.jlprime.api.canal;
+
+import com.jlprime.api.Config;
+import com.jlprime.api.modelo.*;
+import com.jlprime.api.reparto.Reloj;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.*;
+
+/** Entrada de Meta: comprueba la firma, guarda el evento una sola vez y contesta de inmediato. */
+@RestController
+@RequestMapping({"/api/webhooks/whatsapp", "/api/v1/webhooks/whatsapp"})
+public class Webhook {
+    private final Config.Whatsapp cfg; private final ObjectMapper json; private final JdbcTemplate jdbc; private final Reloj reloj;
+    public Webhook(Config cfg, ObjectMapper json, JdbcTemplate jdbc, Reloj reloj) { this.cfg = cfg.whatsapp(); this.json = json; this.jdbc = jdbc; this.reloj = reloj; }
+
+    @GetMapping
+    public ResponseEntity<String> verificar(@RequestParam(name = "hub.mode", defaultValue = "") String modo, @RequestParam(name = "hub.verify_token", defaultValue = "") String token,
+                                            @RequestParam(name = "hub.challenge", defaultValue = "") String reto) {
+        boolean ok = modo.equals("subscribe") && !cfg.verifyToken().isBlank() && igual(token, cfg.verifyToken()) && reto.matches("[\\w-]{1,200}");
+        return ok ? ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(reto) : ResponseEntity.status(403).build();
+    }
+    @PostMapping
+    public ResponseEntity<Void> recibir(@RequestBody byte[] cuerpo, @RequestHeader(name = "X-Hub-Signature-256", defaultValue = "") String firma) {
+        if (cfg.appSecret().isBlank() || !igual(firma, "sha256=" + hmac(cuerpo, cfg.appSecret()))) return ResponseEntity.status(401).build();
+        JsonNode raiz = json.readTree(cuerpo);
+        for (JsonNode e : raiz.path("entry")) for (JsonNode ch : e.path("changes")) {
+            JsonNode v = ch.path("value");
+            if (!ch.path("field").asString("").equals("messages") || !v.at("/metadata/phone_number_id").asString("").equals(cfg.phoneId())) continue;   // otro número no es nuestro
+            for (JsonNode m : v.path("messages")) {
+                String nombre = "";
+                for (JsonNode c : v.path("contacts")) if (c.path("wa_id").asString("").equals(m.path("from").asString(""))) nombre = c.at("/profile/name").asString("");
+                guardar(m.path("id").asString(""), "MENSAJE", json.writeValueAsString(Map.of("nombre", nombre, "m", m)));
+            }
+            for (JsonNode s : v.path("statuses")) guardar(s.path("id").asString("") + ":" + s.path("status").asString(""), "ESTADO", json.writeValueAsString(s));
+        }
+        return ResponseEntity.ok().build();
+    }
+    private void guardar(String externo, String clase, String cuerpo) {
+        if (externo.isBlank()) return;
+        jdbc.update("insert into entrada(externo, clase, cuerpo, recibida_en) values (?, ?, ?::jsonb, ?) on conflict (externo) do nothing", externo, clase, cuerpo, java.sql.Timestamp.from(reloj.ahora()));
+    }
+    static boolean igual(String a, String b) { return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8)); }
+    public static String hmac(byte[] cuerpo, String secreto) {
+        try {
+            Mac m = Mac.getInstance("HmacSHA256"); m.init(new SecretKeySpec(secreto.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return HexFormat.of().formatHex(m.doFinal(cuerpo));
+        } catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
+    }
+}

@@ -1,0 +1,112 @@
+package com.jlprime.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.jlprime.api.bot.Lectura;
+import com.jlprime.api.canal.*;
+import com.jlprime.api.modelo.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class BotTest extends Base {
+    @BeforeEach void gente() { guardia(asesor("G1", "7770000001"), "2026-12-16"); }
+
+    static String evento(String id, String de, String texto) {
+        return "{\"entry\":[{\"changes\":[{\"field\":\"messages\",\"value\":{\"metadata\":{\"phone_number_id\":\"100\"},\"contacts\":[{\"wa_id\":\"" + de + "\",\"profile\":{\"name\":\"Persona Ficticia\"}}],\"messages\":[{\"id\":\"" + id + "\",\"from\":\"" + de + "\",\"type\":\"text\",\"text\":{\"body\":\"" + texto + "\"}}]}}]}]}";
+    }
+    void manda(String cuerpo, int esperado) throws Exception {
+        web.perform(post("/api/webhooks/whatsapp").content(cuerpo).header("X-Hub-Signature-256", "sha256=" + Webhook.hmac(cuerpo.getBytes(StandardCharsets.UTF_8), "secreto"))).andExpect(status().is(esperado));
+    }
+    void dice(String id, String texto) throws Exception { manda(evento(id, "5217771110001", texto), 200); recepcion.vuelta(); envia(); pasan(1); }
+    String ultimo() { return enviados.stream().filter(s -> s.para.equals("CLIENTE")).reduce((a, b) -> b).orElseThrow().cuerpo; }
+    long alCliente() { return enviados.stream().filter(s -> s.para.equals("CLIENTE")).count(); }
+
+    @Test void webhookVerificaTokenYFirma() throws Exception {
+        web.perform(get("/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=verifica&hub.challenge=123")).andExpect(status().isOk()).andExpect(content().string("123"));
+        web.perform(get("/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=malo&hub.challenge=123")).andExpect(status().isForbidden());
+        web.perform(post("/api/webhooks/whatsapp").content(evento("x", "5217771110001", "Hola")).header("X-Hub-Signature-256", "sha256=00")).andExpect(status().isUnauthorized());
+        manda(evento("otro", "5217771110001", "Hola").replace("\"100\"", "\"999\""), 200);
+        manda("{\"entry\":[{\"changes\":[{\"field\":\"account_update\",\"value\":{}}]}]}", 200);
+        assertThat(jdbc.queryForObject("select count(*) from entrada", Long.class)).isZero();
+    }
+    @Test void conversacionCompletaPideUnDatoALaVezYCalifica() throws Exception {
+        dice("m1", "Hola");
+        assertThat(ultimo()).contains("Gracias por escribir", "Aviso de privacidad", "comprar, rentar, vender");
+        dice("m2", "Quiero comprar una casa en Burgos"); assertThat(ultimo()).contains("precio").doesNotContain("zona o colonia", "Aviso de privacidad");
+        propiedad("P-2001", null);
+        dice("m3", "Hasta 3 millones"); assertThat(ultimo()).contains("P-2001", "Sujeto a disponibilidad", "Para cuándo");
+        dice("m4", "En 3 meses"); assertThat(ultimo()).contains("contado");
+        dice("m5", "Con Infonavit");
+        Lead l = leads.findAll().getFirst();
+        assertThat(l.etapa).isEqualTo("CALIFICADO"); assertThat(l.zona).isEqualTo("Burgos"); assertThat(l.presupuesto).isEqualByComparingTo("3000000");
+        assertThat(mensajes.findByClienteIdOrderByEnAscIdAsc(l.clienteId)).hasSize(10);
+        assertThat(leads.count()).isEqualTo(1);
+    }
+    @Test void mensajeRepetidoPorMetaNoSeContestaDosVeces() throws Exception { dice("m1", "Hola"); dice("m1", "Hola"); assertThat(alCliente()).isEqualTo(1); }
+    @Test void bajaYQuejaCallanAlBot() throws Exception {
+        dice("m1", "Hola"); dice("m2", "BAJA"); dice("m3", "Hola");
+        assertThat(alCliente()).isEqualTo(1);
+        manda(evento("q1", "5217771110002", "Tengo una queja"), 200); recepcion.vuelta(); envia();
+        assertThat(alCliente()).isEqualTo(1); assertThat(alertas.findAll()).anyMatch(x -> x.tipo.equals("QUEJA") && x.urgente);
+    }
+    @Test void botApagadoOPausadoNoContestaPeroRegistra() throws Exception {
+        jdbc.update("update ajuste set valor='no' where clave='bot_activo'"); dice("m1", "Hola");
+        assertThat(alCliente()).isZero(); assertThat(mensajes.count()).isEqualTo(1);
+        jdbc.update("update ajuste set valor='si' where clave='bot_activo'"); jdbc.update("update lead set bot_pausado=true"); dice("m2", "Hola");
+        assertThat(alCliente()).isZero(); assertThat(mensajes.count()).isEqualTo(2);
+    }
+    @Test void pideAsesorOVisitaYSeAvisa() throws Exception {
+        dice("m1", "Quiero hablar con un asesor"); assertThat(ultimo()).contains("avisamos a su asesor");
+        dice("m2", "Me gustaría visitar la casa"); assertThat(ultimo()).contains("confirma día y hora").doesNotContain("confirmada");
+        assertThat(alertas.findAll()).extracting(x -> x.tipo).contains("PIDE_ASESOR", "PIDE_VISITA");
+    }
+    @Test void botonDelAsesorAceptaPorWhatsapp() throws Exception {
+        dice("m1", "Hola"); Long id = leads.findAll().getFirst().id;
+        manda(evento("b1", "5217770000001", "x").replace("\"type\":\"text\",\"text\":{\"body\":\"x\"}", "\"type\":\"button\",\"button\":{\"payload\":\"acepto:" + id + "\",\"text\":\"Acepto el lead\"}"), 200); recepcion.vuelta();
+        assertThat(leads.findById(id).orElseThrow().reparto).isEqualTo("ACEPTADO"); assertThat(clientes.count()).isEqualTo(1);
+    }
+    @Test void acusesActualizanElEstadoSinRetroceder() throws Exception {
+        dice("m1", "Hola"); Salida s = salidas.findAll().stream().filter(x -> x.para.equals("CLIENTE")).findFirst().orElseThrow();
+        for (String e : List.of("read", "delivered")) manda("{\"entry\":[{\"changes\":[{\"field\":\"messages\",\"value\":{\"metadata\":{\"phone_number_id\":\"100\"},\"statuses\":[{\"id\":\"" + s.waId + "\",\"status\":\"" + e + "\"}]}}]}]}", 200);
+        recepcion.vuelta(); assertThat(salidas.findById(s.id).orElseThrow().estado).isEqualTo("LEIDA");
+    }
+    @Test void falloDudosoNoSeRepiteYElLimiteSiSeReintenta() throws Exception {
+        org.mockito.Mockito.doThrow(new RuntimeException("corte")).when(wa).enviar(org.mockito.ArgumentMatchers.any());
+        manda(evento("m1", "5217771110001", "Hola"), 200); recepcion.vuelta(); envia(); pasan(5); envia();
+        assertThat(salidas.findAll()).allMatch(s -> s.estado.equals("FALLIDA") && s.intentos == 1);
+        assertThat(alertas.findAll()).anyMatch(x -> x.tipo.equals("ENVIO_FALLIDO"));
+    }
+    @Test void pasadas24HorasNoSaleTextoLibre() throws Exception {
+        dice("m1", "Hola"); jdbc.update("update salida set estado='PENDIENTE', vence_en=null where para='CLIENTE'"); enviados.clear(); pasan(1500); envia();
+        assertThat(alCliente()).isZero(); assertThat(salidas.findAll()).anyMatch(s -> s.estado.equals("CANCELADA") && s.error.contains("24 horas"));
+    }
+    @Test void citaSoloSeConfirmaConLosTres() throws Exception {
+        dice("m1", "Hola"); Lead l = leads.findAll().getFirst(); Instant t = java.time.LocalDateTime.parse("2026-12-17T12:00").atZone(com.jlprime.api.reparto.Horario.ZONA).toInstant();
+        Cita c = citas.proponer(l.id, t, "Oficina"); envia(); assertThat(enviados.getLast().tipo).isEqualTo("BOTONES");
+        citas.cambiar(c.id, "cliente", "x"); citas.cambiar(c.id, "asesor", "x"); assertThat(citasRepo.findById(c.id).orElseThrow().estado).isEqualTo("PROPUESTA");
+        citas.cambiar(c.id, "acceso", "x"); assertThat(citasRepo.findById(c.id).orElseThrow().estado).isEqualTo("CONFIRMADA");
+        Assertions.assertThrows(IllegalArgumentException.class, () -> citas.proponer(l.id, t.plusSeconds(1800), "Oficina"));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> citas.reporte(c.id, "Fue", "x"));
+        a("2026-12-17T13:00"); citas.reporte(c.id, "Le gustó", "x"); assertThat(ver(l).etapa).isEqualTo("VISITA");
+        a("2026-12-17T14:44"); citas.vuelta(); assertThat(citasRepo.findById(c.id).orElseThrow().seguimiento).isFalse();
+        a("2026-12-17T14:45"); citas.vuelta(); assertThat(citasRepo.findById(c.id).orElseThrow().seguimiento).isTrue();
+    }
+    @ParameterizedTest @CsvSource(delimiter = '|', value = {
+        "Quiero vender mi casa|VENDEDOR||", "Busco casa en renta en Jiutepec de 15 mil|ARRENDATARIO|Jiutepec|15000", "Me interesa comprar en Cuernavaca, $2,500,000|COMPRADOR|Cuernavaca|2500000",
+        "Quiero dar en renta mi departamento|ARRENDADOR||", "mi cel es 7771234567|||", "tengo 2.5 mdp||| 2500000", "somos 4 personas|||", "casa en Lomas de Cortés, Cuernavaca||Lomas de Cortés|"})
+    void leeSinAdivinar(String t, String tipo, String zona, java.math.BigDecimal n) {
+        Lectura r = Lectura.de(t); assertThat(r.tipo()).isEqualTo(tipo); assertThat(r.zona()).isEqualTo(zona);
+        if (n == null) assertThat(r.presupuesto()).isNull(); else assertThat(r.presupuesto()).isEqualByComparingTo(n);
+    }
+    @Test void reconoceClavesYEnlaces() {
+        assertThat(Lectura.de("Info de la propiedad 650123").clave()).isEqualTo("650123");
+        assertThat(Lectura.de("https://century21mexico.com/propiedad/650123_casa-en-venta").clave()).isEqualTo("650123");
+        assertThat(Lectura.de("https://ejemplo.com/propiedad/650123").clave()).isNull();
+    }
+}

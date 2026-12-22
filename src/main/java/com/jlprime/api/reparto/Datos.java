@@ -1,0 +1,68 @@
+package com.jlprime.api.reparto;
+
+import com.jlprime.api.modelo.*;
+import java.util.Map;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/** Lo que comparten el motor, el bot y la API: ajustes, bitácora, alertas, buzón de salida y el cerrojo del reparto. */
+@Component
+public class Datos {
+    public record Cambio() { }
+    private final Repos.Ajustes ajustes; private final Repos.Eventos eventos; private final Repos.Alertas alertas;
+    private final Repos.Salidas salidas; private final Repos.Auditorias auditorias; private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher bus; public final Reloj reloj;
+
+    public Datos(Repos.Ajustes ajustes, Repos.Eventos eventos, Repos.Alertas alertas, Repos.Salidas salidas, Repos.Auditorias auditorias,
+                 JdbcTemplate jdbc, ApplicationEventPublisher bus, Reloj reloj) {
+        this.ajustes = ajustes; this.eventos = eventos; this.alertas = alertas; this.salidas = salidas;
+        this.auditorias = auditorias; this.jdbc = jdbc; this.bus = bus; this.reloj = reloj;
+    }
+
+    /** Un solo cambio de reparto a la vez, aunque haya dos copias de la app encendidas. Dura lo que la transacción. */
+    public void cerrojo() { jdbc.query("select pg_advisory_xact_lock(7117)", rs -> { }); }
+
+    public String ajuste(String clave) { return ajustes.findById(clave).orElseThrow().valor; }
+    public int numero(String clave) { return Integer.parseInt(ajuste(clave).trim()); }
+    public int[] numeros(String clave) { return java.util.Arrays.stream(ajuste(clave).split(",")).map(String::trim).filter(s -> !s.isEmpty()).mapToInt(Integer::parseInt).toArray(); }
+    public boolean botActivo() { return ajuste("bot_activo").equals("si"); }
+
+    public void evento(Lead l, String tipo, String detalle, String autor) {
+        LeadEvento e = new LeadEvento();
+        e.leadId = l.id; e.asesorId = l.asesorId; e.tipo = tipo; e.detalle = detalle; e.autor = autor; e.en = reloj.ahora();
+        eventos.save(e); bus.publishEvent(new Cambio());
+    }
+    /** Una sola alerta abierta por motivo y cliente. */
+    public void alerta(Lead l, String tipo, String texto, boolean urgente) {
+        if (alertas.existsByLeadIdAndTipoAndResueltaFalse(l.id, tipo)) return;
+        Alerta a = new Alerta();
+        a.leadId = l.id; a.asesorId = l.asesorId; a.tipo = tipo; a.texto = texto; a.urgente = urgente; a.en = reloj.ahora();
+        alertas.save(a); bus.publishEvent(new Cambio());
+    }
+    public void auditar(Usuario u, String accion, String objeto, String detalle) {
+        Auditoria a = new Auditoria();
+        a.usuarioId = u == null ? null : u.id; a.quien = u == null ? "sistema" : u.nombre;
+        a.accion = accion; a.objeto = objeto; a.detalle = detalle; a.en = reloj.ahora();
+        auditorias.save(a);
+    }
+    private Salida salida(Lead l, String telefono, String tipo, String cuerpo, String uso, Map<String, Object> extra, boolean automatica, int venceMin) {
+        Salida s = new Salida();
+        s.leadId = l.id; s.telefono = telefono; s.tipo = tipo; s.cuerpo = cuerpo; s.uso = uso; s.extra = extra; s.automatica = automatica;
+        s.creadaEn = s.noAntes = reloj.ahora(); s.venceEn = s.creadaEn.plusSeconds(venceMin * 60L);
+        return s;
+    }
+    public Salida alAsesor(Lead l, Asesor a, String uso, String plantilla, java.util.List<String> parametros, String cuerpo, Map<String, String> botones) {
+        Salida s = salida(l, a.telefono == null ? "" : a.telefono, "PLANTILLA", cuerpo, uso,
+                Map.of("plantilla", plantilla, "parametros", parametros, "botones", botones), true, 30);
+        s.para = "ASESOR"; s.asesorId = a.id;
+        bus.publishEvent(new Cambio());
+        return salidas.save(s);
+    }
+    public Salida alCliente(Lead l, Cliente c, String tipo, String cuerpo, String uso, Map<String, Object> extra, boolean automatica) {
+        Salida s = salida(l, c.telefono, tipo, cuerpo, uso, extra, automatica, automatica ? 30 : 60);
+        s.para = "CLIENTE"; s.clienteId = c.id;
+        bus.publishEvent(new Cambio());
+        return salidas.save(s);
+    }
+}

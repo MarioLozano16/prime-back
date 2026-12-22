@@ -1,0 +1,69 @@
+package com.jlprime.api.canal;
+
+import com.jlprime.api.Config;
+import com.jlprime.api.modelo.Salida;
+import java.time.Duration;
+import java.util.*;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.*;
+import tools.jackson.databind.JsonNode;
+
+/** WhatsApp Cloud API de Meta: texto, botones, plantillas y documentos. */
+@Component
+public class Whatsapp {
+    /** seguro=true: Meta lo rechazó y no llegó. false: no se sabe si salió, así que no se repite. */
+    public static class Error extends RuntimeException {
+        public final boolean seguro, reintentar;
+        Error(String m, boolean seguro, boolean reintentar) { super(m); this.seguro = seguro; this.reintentar = reintentar; }
+    }
+    private final Config.Whatsapp cfg; private final RestClient http;
+    public Whatsapp(Config cfg) {
+        this.cfg = cfg.whatsapp();
+        var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()); f.setReadTimeout(Duration.ofSeconds(20));
+        this.http = RestClient.builder().requestFactory(f).baseUrl("https://graph.facebook.com").build();
+    }
+    public boolean listo() { return cfg.listo(); }
+
+    static Map<String, Object> cuerpo(Salida s) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("messaging_product", "whatsapp"); m.put("recipient_type", "individual");
+        m.put("to", s.telefono.length() == 10 ? "52" + s.telefono : s.telefono);
+        Map<String, Object> x = s.extra == null ? Map.of() : s.extra;
+        switch (s.tipo) {
+            case "TEXTO" -> { m.put("type", "text"); m.put("text", Map.of("body", s.cuerpo, "preview_url", false)); }
+            case "DOCUMENTO" -> { m.put("type", "document"); m.put("document", Map.of("link", x.get("url"), "caption", s.cuerpo, "filename", x.getOrDefault("nombre", "ficha.pdf"))); }
+            case "BOTONES" -> {
+                m.put("type", "interactive");
+                m.put("interactive", Map.of("type", "button", "body", Map.of("text", s.cuerpo), "action", Map.of("buttons",
+                        botones(x).entrySet().stream().map(b -> Map.of("type", "reply", "reply", Map.of("id", b.getKey(), "title", b.getValue()))).toList())));
+            }
+            default -> {
+                List<Object> partes = new ArrayList<>();
+                List<?> par = (List<?>) x.getOrDefault("parametros", List.of());
+                if (!par.isEmpty()) partes.add(Map.of("type", "body", "parameters", par.stream().map(v -> Map.of("type", "text", "text", String.valueOf(v))).toList()));
+                int i = 0;
+                for (String id : botones(x).keySet())
+                    partes.add(Map.of("type", "button", "sub_type", "quick_reply", "index", String.valueOf(i++), "parameters", List.of(Map.of("type", "payload", "payload", id))));
+                m.put("type", "template");
+                m.put("template", Map.of("name", x.get("plantilla"), "language", Map.of("code", "es_MX"), "components", partes));
+            }
+        }
+        return m;
+    }
+    @SuppressWarnings("unchecked") private static Map<String, String> botones(Map<String, Object> x) { return (Map<String, String>) x.getOrDefault("botones", Map.of()); }
+
+    public String enviar(Salida s) {
+        try {
+            JsonNode r = http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(cuerpo(s)).retrieve().body(JsonNode.class);
+            String id = r == null ? "" : r.at("/messages/0/id").asString("");
+            if (id.isEmpty()) throw new Error("Meta no confirmó el mensaje", false, false);
+            return id;
+        } catch (RestClientResponseException e) {
+            int c = e.getStatusCode().value();
+            throw new Error("Meta respondió " + c, c < 500, c == 429);
+        } catch (ResourceAccessException e) {
+            throw new Error("Sin respuesta de Meta", false, false);
+        }
+    }
+}

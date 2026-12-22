@@ -1,0 +1,93 @@
+package com.jlprime.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.jlprime.api.modelo.*;
+import jakarta.servlet.http.Cookie;
+import java.time.Instant;
+import org.junit.jupiter.api.*;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+class ApiTest extends Base {
+    static final String CLAVE = "clave-ficticia-123";
+    @BeforeEach void hora() { reloj.t = Instant.now(); }     // el JWT se valida con la hora real
+
+    MockHttpServletRequestBuilder j(MockHttpServletRequestBuilder b, String cuerpo) { return b.contentType(MediaType.APPLICATION_JSON).content(cuerpo).with(csrf()); }
+    Cookie[] admin() throws Exception {
+        return web.perform(j(post("/api/v1/auth/primer-admin"), "{\"codigo\":\"codigo-de-prueba\",\"correo\":\"admin@ejemplo.test\",\"nombre\":\"Admin\",\"clave\":\"" + CLAVE + "\"}")).andExpect(status().isOk()).andReturn().getResponse().getCookies();
+    }
+    MockHttpServletResponse entrar(String correo, String clave, int esperado) throws Exception {
+        return web.perform(j(post("/api/v1/auth/entrar"), "{\"correo\":\"" + correo + "\",\"clave\":\"" + clave + "\"}")).andExpect(status().is(esperado)).andReturn().getResponse();
+    }
+    Cookie[] usuario(Cookie[] ad, String rol, Long asesor) throws Exception {
+        String correo = rol.toLowerCase() + "@ejemplo.test";
+        web.perform(j(put("/api/v1/usuarios"), "{\"correo\":\"" + correo + "\",\"nombre\":\"" + rol + "\",\"rol\":\"" + rol + "\",\"asesorId\":" + asesor + ",\"activo\":true,\"clave\":\"" + CLAVE + "\"}").cookie(ad)).andExpect(status().isOk());
+        Cookie[] c = entrar(correo, CLAVE, 200).getCookies();
+        web.perform(get("/api/v1/leads").cookie(c)).andExpect(status().isForbidden());      // primero debe cambiar la clave temporal
+        return web.perform(j(post("/api/v1/auth/clave"), "{\"actual\":\"" + CLAVE + "\",\"nueva\":\"otra-clave-ficticia\"}").cookie(c)).andExpect(status().isOk()).andReturn().getResponse().getCookies();
+    }
+
+    @Test void primerAdminSoloUnaVez() throws Exception {
+        web.perform(j(post("/api/v1/auth/primer-admin"), "{\"codigo\":\"malo\",\"correo\":\"a@ejemplo.test\",\"nombre\":\"A\",\"clave\":\"" + CLAVE + "\"}")).andExpect(status().isForbidden());
+        Cookie[] c = admin();
+        for (Cookie x : c) if (x.getName().startsWith("jl_")) assertThat(x.isHttpOnly()).isTrue();
+        web.perform(j(post("/api/v1/auth/primer-admin"), "{\"codigo\":\"codigo-de-prueba\",\"correo\":\"b@ejemplo.test\",\"nombre\":\"B\",\"clave\":\"" + CLAVE + "\"}")).andExpect(status().isForbidden());
+        web.perform(get("/api/v1/auth/yo").cookie(c)).andExpect(jsonPath("$.rol").value("ADMIN"));
+    }
+    @Test void sinSesionNiCsrfNoPasaNada() throws Exception {
+        web.perform(get("/api/v1/leads")).andExpect(status().isUnauthorized());
+        web.perform(post("/api/v1/auth/entrar").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+        web.perform(get("/actuator/env")).andExpect(status().is4xxClientError());
+        web.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+    }
+    @Test void refrescoRotaYReusarElViejoCierraTodo() throws Exception {
+        Cookie[] c = admin();
+        Cookie[] n = web.perform(post("/api/v1/auth/refrescar").with(csrf()).cookie(c)).andExpect(status().isNoContent()).andReturn().getResponse().getCookies();
+        web.perform(get("/api/v1/leads").cookie(n)).andExpect(status().isOk());
+        web.perform(post("/api/v1/auth/refrescar").with(csrf()).cookie(c)).andExpect(status().isUnauthorized());
+        web.perform(get("/api/v1/leads").cookie(n)).andExpect(status().isUnauthorized());
+    }
+    @Test void seisIntentosBloquean() throws Exception {
+        admin(); for (int i = 0; i < 6; i++) entrar("admin@ejemplo.test", "incorrecta-xx", 401);
+        entrar("admin@ejemplo.test", CLAVE, 401);
+        reloj.t = reloj.t.plusSeconds(901); entrar("admin@ejemplo.test", CLAVE, 200);
+    }
+    @Test void cadaRolVeYHaceSoloLoSuyo() throws Exception {
+        Cookie[] ad = admin(); Asesor uno = asesor("G1", "7770000001"), dos = asesor("G2", "7770000002");
+        Lead mio = llega("7771110001", "Hola", null), ajeno = llega("7771110002", "Hola", null);
+        jdbc.update("update lead set asesor_id=?, reparto='AVISADO', reloj_en=now(), plazo_min=10 where id=?", uno.id, mio.id); jdbc.update("update lead set asesor_id=?, reparto='AVISADO' where id=?", dos.id, ajeno.id);
+        Cookie[] as = usuario(ad, "ASESOR", uno.id), co = usuario(ad, "CONSULTA", null), of = usuario(ad, "OFICINA", null);
+        web.perform(get("/api/v1/leads").cookie(as)).andExpect(jsonPath("$.length()").value(1));
+        web.perform(get("/api/v1/leads/" + ajeno.id).cookie(as)).andExpect(status().isForbidden());
+        web.perform(j(post("/api/v1/leads/" + mio.id + "/ordenes"), "{\"accion\":\"al_reparto\",\"motivo\":\"prueba\"}").cookie(as)).andExpect(status().isForbidden());
+        web.perform(j(post("/api/v1/leads/" + mio.id + "/mensajes"), "{\"texto\":\"Buenas tardes\"}").cookie(co)).andExpect(status().isForbidden());
+        web.perform(get("/api/v1/usuarios").cookie(of)).andExpect(status().isForbidden());
+        // Lo que escribe la oficina no detiene el reloj; lo que escribe su asesor, sí.
+        web.perform(j(post("/api/v1/leads/" + mio.id + "/mensajes"), "{\"texto\":\"Hola\"}").cookie(of)).andExpect(status().isOk()); assertThat(ver(mio).reparto).isEqualTo("AVISADO");
+        web.perform(j(post("/api/v1/leads/" + mio.id + "/mensajes"), "{\"texto\":\"Hola\"}").cookie(as)).andExpect(status().isOk()); assertThat(ver(mio).reparto).isEqualTo("ATENDIDO"); assertThat(ver(mio).etapa).isEqualTo("CONTACTADO");
+        web.perform(j(post("/api/v1/leads/" + mio.id + "/notas"), "{\"texto\":\"Prefiere tardes\"}").cookie(as)).andExpect(status().isOk());
+        web.perform(j(post("/api/v1/leads/" + mio.id + "/bot/pausar"), "").cookie(as)).andExpect(status().isOk()); assertThat(ver(mio).botPausado).isTrue();
+    }
+    @Test void perderExigeMotivoYNoSePisanCambios() throws Exception {
+        Cookie[] ad = admin(); Lead l = llega("7771110001", "Hola", null); long v = ver(l).version;
+        String f = "{\"etapa\":\"%s\",\"motivo\":%s,\"version\":%d}";
+        web.perform(j(put("/api/v1/leads/" + l.id), f.formatted("PERDIDO", "null", v)).cookie(ad)).andExpect(status().isBadRequest());
+        web.perform(j(put("/api/v1/leads/" + l.id), f.formatted("VISITA", "null", v)).cookie(ad)).andExpect(status().isBadRequest());
+        web.perform(j(put("/api/v1/leads/" + l.id), f.formatted("PROPUESTA", "null", v)).cookie(ad)).andExpect(status().isOk());
+        web.perform(j(put("/api/v1/leads/" + l.id), f.formatted("NEGOCIACION", "null", v)).cookie(ad)).andExpect(status().isConflict());
+        assertThat(ver(l).etapa).isEqualTo("PROPUESTA");
+        for (String u : new String[]{"tablero", "asesores", "propiedades", "integraciones", "ajustes", "prompts", "auditoria", "usuarios", "leads/" + l.id, "citas?desde=2026-12-01&hasta=2026-12-31", "guardias?desde=2026-12-01&hasta=2026-12-31"})
+            web.perform(get("/api/v1/" + u).cookie(ad)).andExpect(status().isOk());
+        assertThat(web.perform(get("/api/v1/usuarios").cookie(ad)).andReturn().getResponse().getContentAsString()).doesNotContain("clave", "$2");
+    }
+    @Test void sinWhatsappNoSeFingeElEnvio() throws Exception {
+        org.mockito.Mockito.doReturn(false).when(wa).listo(); Cookie[] ad = admin(); Lead l = llega("7771110001", "Hola", null); envia();
+        web.perform(j(post("/api/v1/leads/" + l.id + "/mensajes"), "{\"texto\":\"Hola\"}").cookie(ad)).andExpect(status().isBadRequest());
+        assertThat(salidas.findAll()).allMatch(s -> s.estado.equals("SIN_CANAL")); assertThat(enviados).isEmpty();
+    }
+}
