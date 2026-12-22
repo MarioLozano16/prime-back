@@ -212,7 +212,7 @@ class AgenteTest extends Base {
             manda(demo("ADMIN"), p + "1/confirmar", "{}").andExpect(status().isForbidden());
             manda(c, p + "1/confirmar", "{}").andExpect(jsonPath("$.estado").value("HECHA")); manda(c, p + "1/confirmar", "{}").andExpect(status().isConflict()); assertThat(hechas).containsExactly("a");
             manda(c, p + "2/cancelar", "{}").andExpect(jsonPath("$.estado").value("CANCELADA")); manda(c, p + "3/confirmar", "{}").andExpect(jsonPath("$.estado").value("FALLIDA"));
-            jdbc.update("update propuesta set vence_en = creada_en where id = 4"); manda(c, p + "4/confirmar", "{}").andExpect(jsonPath("$.estado").value("VENCIDA")); assertThat(hechas).containsExactly("a", "mal");
+            jdbc.update("update propuesta set vence_en = creada_en - interval '1 second' where id = 4"); manda(c, p + "4/confirmar", "{}").andExpect(jsonPath("$.estado").value("VENCIDA")); assertThat(hechas).containsExactly("a", "mal");
             assertThat(jdbc.queryForList("select accion from auditoria where accion like 'IA_%' order by id", String.class)).containsExactly("IA_PROPUSO", "IA_PROPUSO", "IA_PROPUSO", "IA_PROPUSO", "IA_HECHA", "IA_CANCELADA", "IA_FALLIDA", "IA_VENCIDA");
         } finally { jdbc.update("update ajuste set valor='no' where clave='ia_acciones'"); }
     }
