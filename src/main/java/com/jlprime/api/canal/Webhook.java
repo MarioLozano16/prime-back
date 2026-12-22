@@ -17,6 +17,7 @@ import tools.jackson.databind.*;
 @RestController
 @RequestMapping({"/api/webhooks/whatsapp", "/api/v1/webhooks/whatsapp"})
 public class Webhook {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Webhook.class);
     private final Config.Whatsapp cfg; private final ObjectMapper json; private final JdbcTemplate jdbc; private final Reloj reloj;
     public Webhook(Config cfg, ObjectMapper json, JdbcTemplate jdbc, Reloj reloj) { this.cfg = cfg.whatsapp(); this.json = json; this.jdbc = jdbc; this.reloj = reloj; }
 
@@ -28,11 +29,15 @@ public class Webhook {
     }
     @PostMapping
     public ResponseEntity<Void> recibir(@RequestBody byte[] cuerpo, @RequestHeader(name = "X-Hub-Signature-256", defaultValue = "") String firma) {
-        if (cfg.appSecret().isBlank() || !igual(firma, "sha256=" + hmac(cuerpo, cfg.appSecret()))) return ResponseEntity.status(401).build();
+        if (cfg.appSecret().isBlank() || !igual(firma, "sha256=" + hmac(cuerpo, cfg.appSecret()))) {
+            if (!firma.isBlank()) LOG.warn("Webhook rechazado: la firma no corresponde a META_APP_SECRET");
+            return ResponseEntity.status(401).build();
+        }
         JsonNode raiz = json.readTree(cuerpo);
         for (JsonNode e : raiz.path("entry")) for (JsonNode ch : e.path("changes")) {
             JsonNode v = ch.path("value");
-            if (!ch.path("field").asString("").equals("messages") || !v.at("/metadata/phone_number_id").asString("").equals(cfg.phoneId())) continue;   // otro número no es nuestro
+            if (!ch.path("field").asString("").equals("messages") || !v.at("/metadata/phone_number_id").asString("").equals(cfg.phoneId())) { LOG.warn("Webhook de otro número o campo ({}): no se procesa", ch.path("field").asString("").replaceAll("\\W", "")); continue; }
+            LOG.info("Webhook: {} mensajes, {} estados", v.path("messages").size(), v.path("statuses").size());
             for (JsonNode m : v.path("messages")) {
                 String nombre = "";
                 for (JsonNode c : v.path("contacts")) if (c.path("wa_id").asString("").equals(m.path("from").asString(""))) nombre = c.at("/profile/name").asString("");
