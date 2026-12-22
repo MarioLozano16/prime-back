@@ -71,7 +71,7 @@ public class Seguridad {
     static class Filtro extends OncePerRequestFilter {
         private final JwtDecoder jwt; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Reloj reloj; private final boolean demo;
         /** Lo único que la demostración puede escribir; cada ruta comprueba además que el cliente sea ficticio. */
-        private static final java.util.regex.Pattern DEMO = java.util.regex.Pattern.compile("/api/v1/(auth/.*|leads/\\d+(/.*)?|pruebas(/.*)?|citas(/.*)?|alertas/\\d+/resolver|en-vivo/pase)");
+        private static final java.util.regex.Pattern DEMO = java.util.regex.Pattern.compile("/api/v1/(auth/.*|leads/\\d+(/.*)?|pruebas(/.*)?|citas(/.*)?|alertas/\\d+/resolver|inteligencia/consultas|en-vivo/pase)");
         Filtro(JwtDecoder jwt, Repos.Usuarios usuarios, Repos.Sesiones sesiones, Reloj reloj, boolean demo) { this.demo = demo; this.jwt = jwt; this.usuarios = usuarios; this.sesiones = sesiones; this.reloj = reloj; }
         @Override protected void doFilterInternal(HttpServletRequest q, HttpServletResponse p, FilterChain f) throws ServletException, IOException {
             String c = cookie(q, SESION);

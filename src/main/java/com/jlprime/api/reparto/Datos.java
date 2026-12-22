@@ -30,6 +30,8 @@ public class Datos {
     public boolean turnoReciente(Long lead) {
         return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from turno where lead_id = ? and estado = 'PENDIENTE' and creado_en > ?)", Boolean.class, lead, java.sql.Timestamp.from(reloj.ahora().minusSeconds(90))));
     }
+    /** El saludo que escribió dirección, si dejó uno. */
+    public java.util.Optional<String> saludo() { return java.util.Optional.of(ajuste("saludo").strip()).filter(s -> !s.equals("-")); }
     public boolean botActivo() { return ajuste("bot_activo").equals("si"); }
 
     public void evento(Lead l, String tipo, String detalle, String autor) {

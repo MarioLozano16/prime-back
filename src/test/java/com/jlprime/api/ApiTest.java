@@ -90,4 +90,17 @@ class ApiTest extends Base {
         web.perform(j(post("/api/v1/leads/" + l.id + "/mensajes"), "{\"texto\":\"Hola\"}").cookie(ad)).andExpect(status().isBadRequest());
         assertThat(salidas.findAll()).allMatch(s -> s.estado.equals("SIN_CANAL")); assertThat(enviados).isEmpty();
     }
+    @Test void resumenCuentaPorDiaYRespetaAlAsesor() throws Exception {
+        Asesor uno = asesor("G1", "7770000001"), dos = asesor("G2", "7770000002"); guardia(uno, "2026-12-16");
+        a("2026-12-15T23:30"); llega("7771110001", "Hola", null); a("2026-12-16T10:00"); Lead l = llega("7771110002", "Hola", null); llega("7771110002", "¿Siguen ahí?", null);
+        for (Lead x : leads.findAll()) { x.asesorId = x.id.equals(l.id) ? uno.id : dos.id; leads.save(x); }
+        reloj.t = java.time.Instant.now(); Cookie[] ad = admin(), as = usuario(ad, "ASESOR", uno.id); String q = "/api/v1/resumen?desde=2026-12-16&hasta=2026-12-16";
+        web.perform(get(q).cookie(ad)).andExpect(status().isOk()).andExpect(jsonPath("$.nuevos.total").value(1)).andExpect(jsonPath("$.nuevos.anterior").value(1)).andExpect(jsonPath("$.dias[0].fecha").value("2026-12-16")).andExpect(jsonPath("$.cierres.total").value(0));
+        web.perform(get(q).cookie(as)).andExpect(jsonPath("$.nuevos.total").value(1)).andExpect(jsonPath("$.nuevos.anterior").value(0));
+        web.perform(get("/api/v1/resumen?desde=2026-01-01&hasta=2026-12-16").cookie(ad)).andExpect(status().isBadRequest());
+        web.perform(get("/api/v1/leads").cookie(as)).andExpect(jsonPath("$[0].sinResponder").isNumber()).andExpect(jsonPath("$[0].ultimoEn").isNotEmpty());
+        web.perform(j(put("/api/v1/propiedades"), "{\"clave\":\"P-1\",\"titulo\":\"Casa\",\"operacion\":\"VENTA\",\"tipo\":\"Casa\",\"zona\":\"Burgos\",\"precio\":100000,\"estado\":\"ACTIVA\",\"recamaras\":3,\"banos\":2.5,\"superficieM2\":280,\"fotoUrl\":\"http://x.test/a.jpg\"}").cookie(ad)).andExpect(status().isBadRequest());
+        web.perform(j(put("/api/v1/propiedades"), "{\"clave\":\"P-1\",\"titulo\":\"Casa\",\"operacion\":\"VENTA\",\"tipo\":\"Casa\",\"zona\":\"Burgos\",\"precio\":100000,\"estado\":\"ACTIVA\",\"recamaras\":3,\"banos\":2.5,\"superficieM2\":280,\"fotoUrl\":\"https://x.test/a.jpg\"}").cookie(ad)).andExpect(status().isOk());
+        web.perform(get("/api/v1/propiedades").cookie(ad)).andExpect(jsonPath("$[0].banos").value(2.5)).andExpect(jsonPath("$[0].superficieM2").value(280)).andExpect(jsonPath("$[0].fotoUrl").value("https://x.test/a.jpg"));
+    }
 }

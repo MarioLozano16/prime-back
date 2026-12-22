@@ -42,7 +42,8 @@ public class Api {
 
     // ---------- Vistas ----------
     public record Fila(Long id, Long clienteId, String cliente, String telefono, String canal, String tipo, boolean colega, String etapa, Instant etapaEn, boolean detenido, String reparto, String nivel, Long asesorId, String asesor,
-                       String propiedad, String zona, BigDecimal presupuesto, String formaPago, String plazo, Instant llegoEn, Instant relojEn, Integer quedan, Instant atendidoEn, boolean baja, boolean botPausado, long version, boolean prueba, String temperatura) { }
+                       String propiedad, String zona, BigDecimal presupuesto, String formaPago, String plazo, Instant llegoEn, Instant relojEn, Integer quedan, Instant atendidoEn, boolean baja, boolean botPausado, long version, boolean prueba, String temperatura,
+                       Long propiedadId, String ultimoTexto, Instant ultimoEn, String ultimoAutor, long sinResponder) { }
     private static boolean esAsesor(Usuario u) { return u.rol.equals("ASESOR"); }
     Lead mio(Long id, Usuario u) {
         Lead l = leads.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
@@ -55,13 +56,16 @@ public class Api {
         Map<Long, Asesor> as = asesores.findAll().stream().collect(Collectors.toMap(a -> a.id, Function.identity()));
         Map<Long, Propiedad> ps = propiedades.findAllById(ls.stream().map(l -> l.propiedadId).filter(Objects::nonNull).toList()).stream().collect(Collectors.toMap(p -> p.id, Function.identity()));
         Map<String, Integer> topes = Map.of("VISITA", d.numero("dias_visita"), "PROPUESTA", d.numero("dias_propuesta"), "NEGOCIACION", d.numero("dias_negociacion"));
+        Map<Long, Repos.Mensajes.Ultimo> us = ls.isEmpty() ? Map.of() : mensajes.ultimos(ls.stream().map(l -> l.id).toList()).stream().collect(Collectors.toMap(Repos.Mensajes.Ultimo::getLead, Function.identity()));
         Instant ahora = d.reloj.ahora();
         return ls.stream().map(l -> {
             Cliente c = cs.get(l.clienteId); Asesor a = l.asesorId == null ? null : as.get(l.asesorId); Propiedad p = l.propiedadId == null ? null : ps.get(l.propiedadId);
+            Repos.Mensajes.Ultimo ult = us.get(l.id);
             boolean corre = List.of("AVISADO", "ACEPTADO").contains(l.reparto) && l.relojEn != null;
             return new Fila(l.id, c.id, c.nombre, c.telefono, l.canal, l.tipo, l.colega, l.etapa, l.etapaEn, topes.containsKey(l.etapa) && l.etapaEn.isBefore(ahora.minus(Duration.ofDays(topes.get(l.etapa)))),
                     l.reparto, l.nivel, l.asesorId, a == null ? null : a.nombre, p == null ? null : p.clave + " · " + p.titulo, l.zona, l.presupuesto, l.formaPago, l.plazo, l.llegoEn, l.relojEn,
-                    corre ? (int) Math.max(0, l.plazoMin - Horario.minutos(l.relojEn, ahora)) : null, l.atendidoEn, c.baja, l.botPausado, l.version, c.prueba, l.temperatura);
+                    corre ? (int) Math.max(0, l.plazoMin - Horario.minutos(l.relojEn, ahora)) : null, l.atendidoEn, c.baja, l.botPausado, l.version, c.prueba, l.temperatura, l.propiedadId,
+                    ult == null ? null : ult.getTexto().substring(0, Math.min(160, ult.getTexto().length())), ult == null ? null : ult.getEn(), ult == null ? null : ult.getAutor(), ult == null ? 0 : ult.getPendientes());
         }).toList();
     }
     @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u) {
@@ -211,7 +215,8 @@ public class Api {
     @GetMapping("/propiedades") public List<Propiedad> propiedades(@AuthenticationPrincipal Usuario u) { return propiedades.findAll(org.springframework.data.domain.Sort.by("clave")).stream().filter(p -> p.prueba == u.prueba).toList(); }
     public record PropiedadDatos(@NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9-]+") String clave, @NotBlank @Size(max = 200) String titulo, @NotNull @Pattern(regexp = "VENTA|RENTA") String operacion, @NotBlank @Size(max = 60) String tipo,
                                  @NotBlank @Size(max = 120) String zona, @NotNull @Positive BigDecimal precio, @NotNull @Pattern(regexp = "BORRADOR|ACTIVA|EN_CONTRATO|PENDIENTE|CERRADA|CANCELADA") String estado,
-                                 @Size(max = 600) String caracteristicas, @Size(max = 500) @Pattern(regexp = "|https://.+") String fichaUrl, Long captadorId) { }
+                                 @Size(max = 600) String caracteristicas, @Size(max = 500) @Pattern(regexp = "|https://.+") String fichaUrl, Long captadorId,
+                                 @Min(0) @Max(99) Integer recamaras, @DecimalMin("0") @DecimalMax("99") @Digits(integer = 2, fraction = 1) BigDecimal banos, @Positive @Digits(integer = 10, fraction = 2) BigDecimal superficieM2, @Size(max = 500) @Pattern(regexp = "|https://.+") String fotoUrl) { }
     @PreAuthorize(MANDA) @PutMapping("/propiedades") public void propiedad(@Valid @RequestBody PropiedadDatos x, @AuthenticationPrincipal Usuario u) { guardar(x); d.auditar(u, "PROPIEDAD", x.clave, x.estado); }
     @PreAuthorize(MANDA) @PostMapping("/propiedades/importar") public Map<String, Integer> importar(@Valid @RequestBody @Size(min = 1, max = 1000) List<@Valid PropiedadDatos> xs, @AuthenticationPrincipal Usuario u) {
         xs.forEach(this::guardar); d.auditar(u, "INVENTARIO", "propiedades", xs.size() + " registros"); return Map.of("total", xs.size());
@@ -220,7 +225,7 @@ public class Api {
         Propiedad p = propiedades.findByClaveIgnoreCase(x.clave.strip()).orElseGet(Propiedad::new);
         if (x.captadorId != null && !asesores.existsById(x.captadorId)) throw new IllegalArgumentException("El captador de " + x.clave + " no existe");
         p.clave = p.clave == null ? x.clave.strip() : p.clave; p.titulo = x.titulo.strip(); p.operacion = x.operacion; p.tipo = x.tipo.strip(); p.zona = x.zona.strip(); p.precio = x.precio; p.estado = x.estado;
-        p.caracteristicas = x.caracteristicas == null ? "" : x.caracteristicas.strip(); p.fichaUrl = vacio(x.fichaUrl); p.captadorId = x.captadorId; p.actualizadaEn = d.reloj.ahora();
+        p.caracteristicas = x.caracteristicas == null ? "" : x.caracteristicas.strip(); p.fichaUrl = vacio(x.fichaUrl); p.captadorId = x.captadorId; p.recamaras = x.recamaras; p.banos = x.banos; p.superficieM2 = x.superficieM2; p.fotoUrl = vacio(x.fotoUrl); p.actualizadaEn = d.reloj.ahora();
         propiedades.saveAndFlush(p);
     }
 
@@ -253,10 +258,10 @@ public class Api {
         return f;
     }
     @PreAuthorize(MANDA) @GetMapping("/ajustes") public List<Ajuste> ajustes() { return ajustes.findAll(org.springframework.data.domain.Sort.by("clave")); }
-    public record Valor(@NotBlank @Size(max = 200) String valor) { }
+    public record Valor(@NotBlank @Size(max = 320) String valor) { }
     @PreAuthorize(DIRIGE) @PutMapping("/ajustes/{clave}") public void ajuste(@PathVariable String clave, @Valid @RequestBody Valor x, @AuthenticationPrincipal Usuario u) {
         Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
-        boolean ok = clave.equals("bot_activo") ? v.matches("si|no") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : List.of("organizacion", "oficina", "moneda").contains(clave) || v.matches("[1-9]\\d{0,2}");
+        boolean ok = clave.equals("bot_activo") ? v.matches("si|no") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
         d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
     }

@@ -153,7 +153,7 @@ public class Coordinador {
     private void contestar(Lead l, Cliente c, Lectura r, Propiedad p, boolean hablaPersona) {
         if (hablaPersona || !puedeHablar(l, c)) return;
         List<String> partes = new ArrayList<>();
-        if (!l.saludado) partes.add("¡Hola! 🏡✨ Gracias por escribir a CENTURY 21 JL Prime.");
+        if (!l.saludado) partes.add(d.saludo().orElse("¡Hola! 🏡✨ Gracias por escribir a CENTURY 21 JL Prime."));
         if (r.humano() && !l.colega) {
             d.alerta(l, "PIDE_ASESOR", c.nombre + " pide hablar con un asesor", false);
             partes.add("Claro, ya avisamos a su asesor para que le escriba por este medio.");

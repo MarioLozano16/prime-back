@@ -3,7 +3,7 @@ databases:
   - name: jlprime-db
     databaseName: jlprime
     user: jlprime
-    plan: free
+    plan: 0.1c-256mb
     region: oregon
     postgresMajorVersion: "17"
     ipAllowList: []
@@ -12,7 +12,7 @@ services:
     name: jlprime-api
     runtime: docker
     region: oregon
-    plan: free
+    plan: 0.5c-512mb
     repo: https://github.com/MarioLozano16/prime-back
     branch: main
     autoDeployTrigger: commit

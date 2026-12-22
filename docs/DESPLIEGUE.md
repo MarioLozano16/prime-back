@@ -2,8 +2,8 @@
 
 `render.yaml` describe todo; el Blueprint `jlprime` lo aplica en cada push a `main`.
 
-- `jlprime-db`: gratis, Oregon, PostgreSQL 17, sin acceso desde internet. **Se borra el 21 de enero de 2027** si no se sube de plan.
-- `jlprime-api`: Docker, gratis, 512 MB. El plan gratis se duerme sin tráfico: los relojes del reparto se detienen y el primer mensaje tarda. **No sirve como producción definitiva.**
+- `jlprime-db`: plan `0.1c-256mb`, Oregon, PostgreSQL 17, 1 GB, sin acceso desde internet.
+- `jlprime-api`: Docker, plan `0.5c-512mb`; no se duerme.
 - Costos vistos en Render el 22 dic 2026: API sin dormir $7 al mes; base desde $7.50 con 5 GB.
 - Front: Vercel, proyecto `prime-front`, variable `JLPRIME_API_URL`.
 

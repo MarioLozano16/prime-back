@@ -59,6 +59,10 @@ public interface Repos {
         List<Mensaje> findByClienteIdOrderByEnAscIdAsc(Long c);
         boolean existsByLeadIdAndAutorAndEnAfter(Long lead, String autor, Instant en);
         boolean existsByLeadIdAndAutor(Long lead, String autor);
+        interface Ultimo { Long getLead(); String getTexto(); String getAutor(); Instant getEn(); long getPendientes(); }
+        /** El último mensaje de cada caso y cuántos del cliente siguen sin respuesta. */
+        @Query(value = "select m.lead_id lead, m.texto texto, m.autor autor, m.en en, (select count(*) from mensaje x where x.lead_id = m.lead_id and x.autor = 'CLIENTE' and x.id > coalesce((select max(y.id) from mensaje y where y.lead_id = m.lead_id and y.autor <> 'CLIENTE'), 0)) pendientes from mensaje m where m.id in (select max(z.id) from mensaje z where z.lead_id in (?1) group by z.lead_id)", nativeQuery = true)
+        List<Ultimo> ultimos(Collection<Long> leads);
     }
     interface Entradas extends JpaRepository<Entrada, Long> {
         boolean existsByExterno(String e);

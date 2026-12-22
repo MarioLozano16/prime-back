@@ -23,3 +23,10 @@ La IA es el centro de la atención: entiende, conversa, decide qué herramienta 
 - **Reportes:** 9:00 y 20:30. Las cifras salen de la base; la IA solo las explica.
 - **Prompts:** `AGENTE` y uno por tipo de cliente, editables con versiones. Las reglas de seguridad están en el código.
 - **Oficina ficticia:** clientes, asesores y propiedades con `prueba = true`. No se mezclan con los reales y nada sale a WhatsApp.
+
+## Centro de Inteligencia (diseño Salvia)
+
+- `GET /resumen`: prospectos, contactados, visitas y cierres por día, contra el periodo anterior de igual duración. El asesor ve solo lo suyo.
+- `GET /inteligencia` y `/inteligencia/actividad`: estado del agente, consumo medido del mes y acciones auditadas, sin argumentos ni razonamiento interno.
+- `POST /inteligencia/consultas`: asistente de Dirección. Con `tema` responde el sistema sin IA; sin él, la IA recibe una copia de solo lectura. No tiene herramientas: no puede asignar, confirmar ni enviar. Las referencias que cita se comprueban contra los datos entregados.
+- El ajuste `saludo` cambia el primer mensaje; un guion deja el normal.

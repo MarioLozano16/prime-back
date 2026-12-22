@@ -153,4 +153,27 @@ class AgenteTest extends Base {
         assertThat(turno().estado).isEqualTo("HECHO"); assertThat(de(l)).isIn("Bruno Prueba", "Carla Prueba"); assertThat(enviados).isEmpty(); Long id = l.id;
         assertThat(salidas.findAll().stream().filter(s -> id.equals(s.leadId))).isNotEmpty().allMatch(s -> s.estado.equals("SIMULADA")); assertThat(ver(l).relojEn).isNotNull();
     }
+    org.springframework.test.web.servlet.ResultActions consulta(Cookie[] c, String cuerpo) throws Exception { return web.perform(post("/api/v1/inteligencia/consultas").contentType(MediaType.APPLICATION_JSON).content(cuerpo).with(csrf()).cookie(c)); }
+    @Test void centroDeInteligenciaSoloLeeYNoMezclaLoReal() throws Exception {
+        Lead real = cliente("Hola, soy real"); Cookie[] c = demo("DIRECCION"); reloj.t = java.time.Instant.now(); c = demo("DIRECCION");
+        ficticios.cliente(1, "Nora Prueba"); Lead l = bot.llega(new Coordinador.Llegada("WHATSAPP", null, Ficticios.telefono(1), null, "Hola", null, null));
+        ia(usa("buscar_propiedades", Map.of("operacion", "VENTA"), "borrar_todo", Map.of()), dice("¿En qué le ayudo?")); piensa();
+        l = ver(l); l.asesorId = null; leads.save(l);
+        String todo = web.perform(get("/api/v1/inteligencia").cookie(c)).andExpect(status().isOk()).andExpect(jsonPath("$.agente.sinAsesor").value(1)).andExpect(jsonPath("$.consumo.topeDia").value(0.5)).andReturn().getResponse().getContentAsString()
+                + web.perform(get("/api/v1/inteligencia/actividad").cookie(c)).andExpect(status().isOk()).andExpect(jsonPath("$[0].titulo").value("Acción no permitida")).andExpect(jsonPath("$[0].ok").value(false)).andExpect(jsonPath("$[1].resultado").value("4 propiedades encontradas".replace("4", "3")))
+                    .andReturn().getResponse().getContentAsString()
+                + consulta(c, "{\"texto\":\"¿Quién no tiene asesor?\",\"tema\":\"SIN_ASESOR\"}").andExpect(status().isOk()).andExpect(jsonPath("$.origen").value("SISTEMA")).andExpect(jsonPath("$.registros[0].leadId").value(l.id)).andReturn().getResponse().getContentAsString();
+        for (String t : List.of("ATENCION", "VISITAS", "CONSUMO")) todo += consulta(c, "{\"texto\":\"x\",\"tema\":\"" + t + "\"}").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        ia(dice("Nora Prueba [L" + l.id + "] sigue sin asesor. También [L" + real.id + "] y [C999].")); long antes = acciones.count();
+        todo += consulta(c, "{\"texto\":\"Asigna a Nora\",\"previo\":[{\"pregunta\":\"Hola\",\"respuesta\":\"Buenas\"}]}").andExpect(status().isOk()).andExpect(jsonPath("$.origen").value("IA")).andExpect(jsonPath("$.registros.length()").value(1))
+                .andExpect(jsonPath("$.texto").value("Nora Prueba sigue sin asesor. También y.")).andReturn().getResponse().getContentAsString();
+        assertThat(todo + vistos.getLast()).doesNotContain("Cliente 0001", "7771110001"); assertThat(ver(l).asesorId).isNull(); assertThat(acciones.count()).isEqualTo(antes);
+        doReturn(false).when(ia).listo(); consulta(c, "{\"texto\":\"¿Cómo vamos?\"}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").isNotEmpty());
+        for (String r : List.of("OFICINA", "ASESOR", "CONSULTA")) { Cookie[] o = demo(r); web.perform(get("/api/v1/inteligencia").cookie(o)).andExpect(status().isForbidden()); web.perform(get("/api/v1/inteligencia/actividad").cookie(o)).andExpect(status().isForbidden()); consulta(o, "{\"texto\":\"x\",\"tema\":\"CONSUMO\"}").andExpect(status().isForbidden()); }
+    }
+    @Test void elSaludoDeDireccionSeUsa() {
+        jdbc.update("update ajuste set valor='Hola, soy el asistente virtual.' where clave='saludo'");
+        try { doReturn(false).when(ia).listo(); cliente("Hola"); assertThat(ultimo()).startsWith("Hola, soy el asistente virtual.").contains("Aviso de privacidad"); }
+        finally { jdbc.update("update ajuste set valor='-' where clave='saludo'"); }
+    }
 }

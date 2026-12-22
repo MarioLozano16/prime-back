@@ -136,7 +136,7 @@ public class Herramientas {
         m.put("clave", p.clave); m.put("disponible", p.estado.equals("ACTIVA"));
         if (!p.estado.equals("ACTIVA")) return m;                // de lo no disponible no se da precio ni ficha
         m.put("titulo", p.titulo); m.put("operacion", p.operacion); m.put("tipo", p.tipo); m.put("zona", p.zona); m.put("precio", p.precio.stripTrailingZeros().toPlainString()); m.put("moneda", p.moneda);
-        m.put("caracteristicas", p.caracteristicas); m.put("enlace", p.fichaUrl);
+        m.put("caracteristicas", p.caracteristicas); m.put("enlace", p.fichaUrl); m.put("recamaras", p.recamaras); m.put("banos", p.banos); m.put("superficie_m2", p.superficieM2);
         return m;
     }
     private Propiedad vigente(Cliente c, String clave) {
