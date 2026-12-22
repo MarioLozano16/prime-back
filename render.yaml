@@ -40,4 +40,5 @@ services:
       - { key: OPENAI_ENABLED, value: "true" } # sin la llave contestan las reglas fijas
       - { key: OPENAI_API_KEY, sync: false }
       - { key: OPENAI_MODEL, value: gpt-6-luna }
+      - { key: OPENAI_MODEL_AVANZADO, value: gpt-6.2-sol } # el sistema elige entre los dos
       - { key: OPENAI_REASONING_EFFORT, value: low }

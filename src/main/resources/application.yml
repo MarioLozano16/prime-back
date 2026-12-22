@@ -51,5 +51,7 @@ jlprime:
     enabled: ${OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}
     modelo: ${OPENAI_MODEL:gpt-6-luna}
+    modelo-avanzado: ${OPENAI_MODEL_AVANZADO:gpt-6.2-sol}
+    url: https://api.openai.com/v1
     esfuerzo: ${OPENAI_REASONING_EFFORT:low}
     modelo-voz: ${OPENAI_MODEL_VOZ:gpt-transcribe}

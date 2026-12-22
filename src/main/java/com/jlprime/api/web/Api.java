@@ -261,7 +261,7 @@ public class Api {
     public record Valor(@NotBlank @Size(max = 320) String valor) { }
     @PreAuthorize(DIRIGE) @PutMapping("/ajustes/{clave}") public void ajuste(@PathVariable String clave, @Valid @RequestBody Valor x, @AuthenticationPrincipal Usuario u) {
         Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
-        boolean ok = clave.equals("bot_activo") ? v.matches("si|no") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
+        boolean ok = List.of("bot_activo", "ia_acciones").contains(clave) ? v.matches("si|no") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
         d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
     }

@@ -66,7 +66,7 @@ public class Coordinador {
         if (x.texto != null && !x.texto.isBlank()) guardar(l, "CLIENTE", x.texto, x.canal, null, null);
         if (p != null) ligar(l, p);
         if (r.baja()) { baja(l, c); return l; }
-        if (porWhatsapp && ia.listo() && puedeHablar(l, c)) {      // conversa la IA; si no puede, el turno acaba en las reglas fijas
+        if (porWhatsapp && ia.listo() && (!c.prueba || c.pruebaIa) && puedeHablar(l, c)) {      // conversa la IA; si no puede, el turno acaba en las reglas fijas
             if (!nuevo && l.reparto.equals("ATENDIDO")) motor.volvio(l);
             turno(l);
             return l;

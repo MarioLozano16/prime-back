@@ -28,19 +28,19 @@ public class AgenteApi {
     }
     @PreAuthorize(Api.MANDA) @GetMapping("/agente/estado") public Map<String, Object> estado() {
         var hoy = java.sql.Timestamp.from(d.reloj.hoy()); Map<String, Object> r = new LinkedHashMap<>();
-        r.put("listo", ia.listo()); r.put("faltan", api.faltaOpenai()); r.put("modelo", ia.modelo()); r.put("gastoHoy", ia.gastoHoy()); r.put("topeDia", d.numero("ia_tope_dia_usd"));
+        r.put("listo", ia.listo()); r.put("faltan", api.faltaOpenai()); r.put("modelo", ia.modelo()); r.put("gastoHoy", ia.gastoHoy()); r.put("topeDia", ia.topeDia()); r.put("modeloAvanzado", ia.avanzado()); r.put("gastoMes", ia.gastoMes()); r.put("topeMes", ia.topeMes());
         for (var x : Map.of("turnosHoy", "HECHO", "respaldosHoy", "RESPALDO").entrySet()) r.put(x.getKey(), jdbc.queryForObject("select count(*) from turno where creado_en >= ? and estado = ?", Long.class, hoy, x.getValue()));
         r.put("fallosHoy", jdbc.queryForObject("select coalesce(sum(fallos), 0) from turno where creado_en >= ?", Long.class, hoy));
         r.put("ultimoError", jdbc.queryForList("select error from turno where error is not null and creado_en >= ? order by id desc limit 1", String.class, hoy).stream().findFirst().orElse(null));
         return r;
     }
-    public record TurnoVista(Long id, String estado, String modelo, BigDecimal costoUsd, long tokensEntrada, long tokensSalida, String error, Instant creadoEn, Instant terminadoEn, List<Accion> acciones) { }
+    public record TurnoVista(Long id, String estado, String modelo, String motivoModelo, BigDecimal costoUsd, long tokensEntrada, long tokensSalida, String error, Instant creadoEn, Instant terminadoEn, List<Accion> acciones) { }
     @Transactional(readOnly = true) @GetMapping("/leads/{id}/agente") public Map<String, Object> deLead(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
         Lead l = api.mio(id, u); List<Turno> ts = turnos.findTop50ByLeadIdOrderByIdDesc(id);
         Map<Long, List<Accion>> as = acciones.findByTurnoIdInOrderByIdAsc(ts.stream().map(t -> t.id).toList()).stream().collect(Collectors.groupingBy(a -> a.turnoId));
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("resumen", l.resumen); r.put("necesidades", l.necesidades); r.put("temperatura", l.temperatura);
-        r.put("turnos", ts.stream().map(t -> new TurnoVista(t.id, t.estado, t.modelo, t.costoUsd, t.tokensEntrada, t.tokensSalida, t.error, t.creadoEn, t.terminadoEn, as.getOrDefault(t.id, List.of()))).toList());
+        r.put("turnos", ts.stream().map(t -> new TurnoVista(t.id, t.estado, t.modelo, t.motivoModelo, t.costoUsd, t.tokensEntrada, t.tokensSalida, t.error, t.creadoEn, t.terminadoEn, as.getOrDefault(t.id, List.of()))).toList());
         r.put("seguimientos", seguimientos.findByLeadIdOrderByParaElAsc(id));
         return r;
     }
@@ -57,9 +57,9 @@ public class AgenteApi {
     }
     @PreAuthorize(Api.DIRIGE) @PostMapping("/pruebas/preparar") public void preparar() { ficticios.preparar(); }
     public record Dicho(@Min(1) @Max(9) int conversacion, @NotBlank @Size(max = 1000) String texto) { }
-    @Transactional @PreAuthorize(Api.DIRIGE) @PostMapping("/pruebas/mensajes") public Map<String, Long> decir(@Valid @RequestBody Dicho x) {
+    @Transactional @PreAuthorize(Api.DIRIGE) @PostMapping("/pruebas/mensajes") public Map<String, Long> decir(@Valid @RequestBody Dicho x, @AuthenticationPrincipal Usuario u) {
         ficticios.preparar();
-        ficticios.cliente(x.conversacion, "Sin nombre");
+        ficticios.cliente(x.conversacion, "Sin nombre").pruebaIa = !u.prueba;      // la demostración pública nunca gasta en OpenAI
         return Map.of("leadId", bot.llega(new Coordinador.Llegada("WHATSAPP", null, Ficticios.telefono(x.conversacion), null, x.texto.strip(), null, null)).id);
     }
     @Transactional @PreAuthorize(Api.DIRIGE) @PostMapping("/pruebas/leads/{id}/aceptar") public void aceptar(@PathVariable Long id) {

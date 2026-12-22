@@ -9,7 +9,7 @@ public record Config(String jwtSecret, String frontendUrl, String[] allowedOrigi
         /** Listo solo con todo puesto: nunca se finge un envío. */
         public boolean listo() { return enabled && !vacio(token) && !vacio(phoneId) && !vacio(appSecret) && !vacio(version); }
     }
-    public record Openai(boolean enabled, String apiKey, String modelo, String esfuerzo, String modeloVoz) {
+    public record Openai(boolean enabled, String apiKey, String modelo, String modeloAvanzado, String esfuerzo, String modeloVoz, String url) {
         public boolean listo() { return enabled && !vacio(apiKey) && !vacio(modelo); }
     }
     public static boolean vacio(String s) { return s == null || s.isBlank(); }

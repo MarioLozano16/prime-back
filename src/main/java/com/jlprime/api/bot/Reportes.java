@@ -53,7 +53,7 @@ public class Reportes {
     private String redactar(Map<String, Object> cifras) {
         if (!ia.disponible() || cifras.values().stream().allMatch(v -> v.equals(0L))) return null;
         try {
-            var r = ia.responder("Escribes un reporte breve para la dirección de una inmobiliaria: de tres a cinco frases claras en español de México, sin Markdown. Di primero lo que requiere atención. Usa solo las cifras que recibes, con dígitos; no calcules otras ni supongas causas.",
+            var r = ia.responder(ia.modelo(), "Escribes un reporte breve para la dirección de una inmobiliaria: de tres a cinco frases claras en español de México, sin Markdown. Di primero lo que requiere atención. Usa solo las cifras que recibes, con dígitos; no calcules otras ni supongas causas.",
                     List.of(Map.of("role", "user", "content", json.writeValueAsString(cifras))), List.of(), false, null, "reporte");
             StringBuilder t = new StringBuilder();
             for (JsonNode x : r.salida()) for (JsonNode y : x.path("content")) if (y.path("type").asString("").equals("output_text")) t.append(y.path("text").asString(""));
