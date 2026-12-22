@@ -52,6 +52,19 @@ public class Cloudinary {
         } catch (RuntimeException e) { LOG.warn("Cloudinary: {}", e.getClass().getSimpleName()); jdbc.update("update foto set intentos = intentos + 1 where id = ?", f.id); }
         LOG.info("Cloudinary: {} fotos guardadas, faltan {}", bien, jdbc.queryForObject("select count(*) from foto where url is null", Long.class));
     }
+    /** Una foto elegida en el CRM. Solo imágenes de verdad: se revisa el contenido, no el nombre. */
+    public String agregar(Long propiedad, byte[] b) {
+        if (!listo()) throw new IllegalArgumentException("Falta conectar Cloudinary");
+        String h = HexFormat.of().formatHex(b, 0, Math.min(12, b.length)), tipo = h.startsWith("ffd8ff") ? "jpeg" : h.startsWith("89504e47") ? "png" : h.startsWith("52494646") && h.endsWith("57454250") ? "webp" : null;
+        if (tipo == null) throw new IllegalArgumentException("Solo se aceptan fotos JPG, PNG o WebP");
+        if (jdbc.queryForObject("select count(*) from foto where propiedad_id = ?", Integer.class, propiedad) >= 40) throw new IllegalArgumentException("Esa propiedad ya tiene 40 fotos");
+        String datos = Base64.getEncoder().encodeToString(b), huella = sha("SHA-256", datos), u;
+        try { u = subir("data:image/" + tipo + ";base64," + datos, "jlprime/propiedades/" + propiedad + "/" + huella.substring(0, 20)); }
+        catch (RestClientException e) { LOG.warn("Cloudinary no guardó una foto: {}", e instanceof RestClientResponseException r ? r.getStatusCode().value() : e.getClass().getSimpleName()); throw new IllegalArgumentException("Cloudinary no aceptó la foto. Intente otra vez"); }
+        jdbc.update("insert into foto(propiedad_id, orden, origen, url) values (?, (select coalesce(max(orden), -1) + 1 from foto where propiedad_id = ?), ?, ?) on conflict (propiedad_id, origen) do nothing", propiedad, propiedad, "crm:" + huella, u);
+        jdbc.update("update propiedad set foto_url = ? where id = ? and foto_url is null", u, propiedad);
+        return u;
+    }
     private String subir(String origen, String id) {
         String cuando = String.valueOf(Instant.now().getEpochSecond()); var m = new LinkedMultiValueMap<String, String>();
         m.add("file", origen); m.add("public_id", id); m.add("timestamp", cuando); m.add("api_key", llave); m.add("signature", sha("SHA-1", "public_id=" + id + "&timestamp=" + cuando + secreto));

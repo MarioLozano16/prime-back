@@ -27,26 +27,30 @@ public class Portal {
     public record Ficha(Propiedad p, List<String> fotos) { }
 
     private final String sitio; private final Repos.Propiedades propiedades; private final Importador importador; private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Reloj reloj; private final RestClient http;
-    private final ObjectMapper json = new ObjectMapper(); private long pausa = 1000;
+    private final ObjectMapper json = new ObjectMapper(); private Instant proxima = Instant.EPOCH; private Map<String, String> publicadas = Map.of();
     public Portal(Config cfg, Repos.Propiedades propiedades, Importador importador, JdbcTemplate jdbc, TransactionTemplate tx, Reloj reloj) {
         this.sitio = Config.vacio(cfg.sitio()) ? "" : cfg.sitio().replaceAll("/+$", ""); this.propiedades = propiedades; this.importador = importador; this.jdbc = jdbc; this.tx = tx; this.reloj = reloj;
         var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()); f.setReadTimeout(Duration.ofSeconds(30));
         this.http = RestClient.builder().requestFactory(f).defaultHeader("User-Agent", "JLPrimeCRM/1.0").build();
     }
     public void vuelta() {
-        if (sitio.isEmpty() || importador.ultima("SITIO").filter(u -> u.cuando().isAfter(reloj.ahora().minus(CADA))).isPresent()) return;
-        sincronizar(sitio, pausa);
+        if (sitio.isEmpty()) return;
+        if (!reloj.ahora().isBefore(proxima)) { proxima = reloj.ahora().plus(CADA); sincronizar(sitio, 1000); }
+        enlazar();
     }
     public void sincronizar(String base, long pausa) {
         Instant inicio = reloj.ahora(); int nuevas = 0, cambian = 0, iguales = 0, fallan = 0; Map<String, Integer> fuera = new TreeMap<>();
         try {
             Map<String, String> fichas = new LinkedHashMap<>(); for (Matcher m = LOC.matcher(bajar(base + "/sitemap.xml")); m.find(); ) if (m.group(1).startsWith(base + "/")) fichas.put(m.group(2), m.group(1));
             if (fichas.isEmpty() || fichas.size() > MAXIMO) throw new Cliente21.Error("El sitio trae " + fichas.size() + " fichas");
+            publicadas = Map.copyOf(fichas);
             for (var e : fichas.entrySet()) {
                 try {
                     Ficha f = leer(bajar(e.getValue()), e.getKey(), e.getValue());
                     String r = tx.execute(t -> guardar(f)); if (r.equals("NUEVA")) nuevas++; else if (r.equals("CAMBIA")) cambian++; else iguales++;
                 } catch (IllegalArgumentException x) { fuera.merge(x.getMessage(), 1, Integer::sum);
+                } catch (HttpClientErrorException.Forbidden | HttpClientErrorException.TooManyRequests x) {       // el sitio no lo permite: se respeta y no se insiste
+                    throw new Cliente21.Error("El sitio no permite que un servidor lea sus fichas; hay que pedir el permiso a 21Online. Solo se usan los enlaces");
                 } catch (RuntimeException x) { fallan++; LOG.warn("Ficha {}: {}", e.getKey(), x.getClass().getSimpleName()); }
                 Thread.sleep(pausa);
             }
@@ -58,6 +62,12 @@ public class Portal {
         } catch (RuntimeException e) {
             String m = e instanceof Cliente21.Error ? e.getMessage() : e.getClass().getSimpleName(); LOG.error("Sitio de la oficina: {}", m); importador.anotar("SITIO", inicio, false, m);
         }
+    }
+    /** A las importadas del Excel les pone el enlace a su ficha pública, donde están las fotos. */
+    public int enlazar() {
+        List<Propiedad> ps = propiedades.findAll().stream().filter(p -> !p.prueba && p.fichaUrl == null && publicadas.containsKey(p.clave.replaceAll("--\\d+$", ""))).toList();
+        ps.forEach(p -> p.fichaUrl = publicadas.get(p.clave.replaceAll("--\\d+$", ""))); propiedades.saveAll(ps); if (!ps.isEmpty()) LOG.info("Sitio de la oficina: {} propiedades enlazadas a su ficha", ps.size());
+        return ps.size();
     }
     private String bajar(String url) { String s = http.get().uri(java.net.URI.create(url)).retrieve().body(String.class); return s == null ? "" : s; }
 
@@ -119,7 +129,7 @@ public class Portal {
         }
         Long id = p.id; propiedades.flush();
         for (int i = 0; i < f.fotos.size(); i++) jdbc.update("insert into foto(propiedad_id, orden, origen) values (?,?,?) on conflict (propiedad_id, origen) do update set orden = excluded.orden", id, i, f.fotos.get(i));
-        jdbc.update("delete from foto where propiedad_id = ? and not (origen = any(?))", ps -> { ps.setLong(1, id); ps.setArray(2, ps.getConnection().createArrayOf("text", f.fotos.toArray())); });
+        jdbc.update("delete from foto where propiedad_id = ? and origen like 'https://%' and not (origen = any(?))", ps -> { ps.setLong(1, id); ps.setArray(2, ps.getConnection().createArrayOf("text", f.fotos.toArray())); });
         p.fotoUrl = jdbc.queryForObject("select coalesce(url, origen) from foto where propiedad_id = ? order by orden limit 1", String.class, id); propiedades.save(p);
         return r;
     }

@@ -15,14 +15,14 @@ import tools.jackson.databind.ObjectMapper;
 /** El sitio de la oficina y Cloudinary, con un servidor inventado. */
 class PortalTest extends Base {
     @Autowired Portal portal; @Autowired Importador importador; @Autowired Herramientas manos;
-    final Map<String, String> paginas = new LinkedHashMap<>(); final List<String> subidas = Collections.synchronizedList(new ArrayList<>()); HttpServer s; String base; int respuesta = 200;
+    final Map<String, String> paginas = new LinkedHashMap<>(); final List<String> subidas = Collections.synchronizedList(new ArrayList<>()); HttpServer s; String base; int respuesta = 200, visitas; boolean prohibido;
     @BeforeEach void abre() throws Exception {
         s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0); base = "http://127.0.0.1:" + s.getAddress().getPort();
         s.createContext("/", x -> {
             String ruta = x.getRequestURI().getPath(), r; int c = 200;
             if (ruta.startsWith("/v1_1/")) { subidas.add(ruta + " " + java.net.URLDecoder.decode(new String(x.getRequestBody().readAllBytes()), java.nio.charset.StandardCharsets.UTF_8)); c = respuesta; r = "{\"secure_url\":\"https://res.example/" + subidas.size() + ".jpg\"}"; }
             else if (ruta.equals("/sitemap.xml")) r = String.join("", paginas.keySet().stream().map(k -> "<loc>" + base + "/propiedad/" + k + "</loc>").toList()) + "<loc>" + base + "/blog/x</loc><loc>https://otro.example/propiedad/Z-1</loc>";
-            else r = paginas.get(ruta.substring(ruta.lastIndexOf('/') + 1));
+            else if (prohibido) { c = 403; r = "no"; visitas++; } else r = paginas.get(ruta.substring(ruta.lastIndexOf('/') + 1));
             byte[] b = r.getBytes(); x.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8"); x.sendResponseHeaders(c, b.length); x.getResponseBody().write(b); x.close();
         }); s.start();
     }
@@ -50,6 +50,17 @@ class PortalTest extends Base {
     @Test void loQueSeQuitaDelSitioDejaDeOfrecerse() {
         paginas.put("GI-1", ficha(1, "3000000", "Activo")); paginas.put("GI-2", ficha(2, "3000000", "Activo")); portal.sincronizar(base, 0); paginas.remove("GI-2"); portal.sincronizar(base, 0);
         assertThat(propiedades.findByClaveIgnoreCase("GI-2").orElseThrow().estado).isEqualTo("PENDIENTE"); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().estado).isEqualTo("ACTIVA");
+    }
+    @Test void siElSitioLoProhibeNoInsisteYSoloEnlaza() {
+        prohibido = true; paginas.put("GI-1", ""); paginas.put("555", ""); importador.aplicar(List.of(C21Test.fila("555", "3000000", "Activo")), null, "EXCEL", reloj.t, null);
+        portal.sincronizar(base, 0); assertThat(visitas).isEqualTo(1); assertThat(portal.enlazar()).isEqualTo(1);
+        assertThat(propiedades.findByClaveIgnoreCase("555--656").orElseThrow().fichaUrl).isEqualTo(base + "/propiedad/555"); assertThat(importador.ultima("SITIO")).isEmpty();
+    }
+    @Test void seSubenFotosDesdeElCrm() {
+        importador.aplicar(List.of(C21Test.fila("555", "3000000", "Activo")), null, "EXCEL", reloj.t, null); Long id = propiedades.findByClaveIgnoreCase("555--656").orElseThrow().id;
+        Cloudinary c = new Cloudinary("cloudinary://123:falso@nube", jdbc, base); byte[] jpg = HexFormat.of().parseHex("ffd8ffe000104a46494600010100");
+        c.agregar(id, jpg); c.agregar(id, jpg); assertThat(c.de(id)).hasSize(1); assertThat(propiedades.findById(id).orElseThrow().fotoUrl).startsWith("https://res.example/");
+        assertThatThrownBy(() -> c.agregar(id, "<svg onload=x>".getBytes())).hasMessageContaining("JPG"); assertThatThrownBy(() -> new Cloudinary("", jdbc, base).agregar(id, jpg)).hasMessageContaining("Falta conectar");
     }
     @Test void lasFotosSeGuardanEnCloudinaryYNoSeRepiten() {
         paginas.put("GI-1", ficha(1, "3000000", "Activo")); portal.sincronizar(base, 0);

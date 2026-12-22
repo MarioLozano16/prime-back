@@ -216,6 +216,10 @@ public class Api {
 
     // ---------- Propiedades ----------
     @GetMapping("/propiedades") public List<Propiedad> propiedades(@AuthenticationPrincipal Usuario u) { return propiedades.findAll(org.springframework.data.domain.Sort.by("clave")).stream().filter(p -> p.prueba == u.prueba).toList(); }
+    @PreAuthorize(MANDA) @PostMapping("/propiedades/{id}/fotos") public Map<String, String> subirFoto(@PathVariable Long id, @RequestParam org.springframework.web.multipart.MultipartFile archivo, @AuthenticationPrincipal Usuario u) throws java.io.IOException {
+        Propiedad p = propiedades.findById(id).filter(x -> x.prueba == u.prueba).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no existe"));
+        String url = fotos.agregar(id, archivo.getBytes()); d.auditar(u, "FOTO", p.clave, "Subió una foto"); return Map.of("url", url);
+    }
     /** Todas las fotos de una propiedad: las guardadas en Cloudinary y, mientras tanto, las del sitio. */
     @GetMapping("/propiedades/{id}/fotos") public List<String> fotos(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
         return propiedades.findById(id).filter(p -> p.prueba == u.prueba).map(p -> fotos.de(id)).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no existe"));
