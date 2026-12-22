@@ -78,19 +78,31 @@ public class Whatsapp {
         } catch (RestClientResponseException e) { LOG.warn("No se marcó como leído: Meta respondió {}{}", e.getStatusCode().value(), codigo(e));
         } catch (RuntimeException e) { LOG.warn("No se marcó como leído: {}", e.getClass().getSimpleName()); }
     }
-    /** Al arrancar: si el token sirve y si la cuenta entrega sus mensajes a esta app. Solo consulta. */
+    /** Al arrancar: si el token sirve y si la cuenta entrega sus mensajes a esta app; si no, la suscribe (no quita otras). */
     public void revisar() {
         if (!listo()) { LOG.warn("WhatsApp sin configurar"); return; }
-        for (String ruta : List.of(cfg.phoneId(), cfg.wabaId() + "/subscribed_apps")) {
-            String que = ruta.equals(cfg.phoneId()) ? "token y número" : "cuenta suscrita a la app";
-            try {
-                JsonNode r = json(http.get().uri("/" + cfg.version() + "/" + ruta).header("Authorization", "Bearer " + cfg.token()).retrieve());
-                boolean bien = (ruta.equals(cfg.phoneId()) ? !r.path("id").asString("").isEmpty() : !r.path("data").isEmpty());
-                if (bien) LOG.info("WhatsApp, {}: bien", que); else LOG.warn("WhatsApp, {}: NO", que);
-            } catch (RestClientResponseException e) { LOG.warn("WhatsApp, {}: Meta respondió {}{}", que, e.getStatusCode().value(), codigo(e));
-            } catch (RuntimeException e) { LOG.warn("WhatsApp, {}: {}", que, e.getClass().getSimpleName()); }
-        }
+        String paso = "token y número";
+        try {
+            ver(cfg.phoneId(), cfg.token()); LOG.info("WhatsApp, {}: bien", paso);
+            paso = "app del token"; JsonNode app = ver("app", cfg.token()); String id = app.path("id").asString(""); LOG.info("WhatsApp, {}: {} ({})", paso, app.path("name").asString("?"), id);
+            paso = "webhook de esa app";       // Solo contesta si META_APP_SECRET es de la misma app que el token.
+            for (JsonNode w : ver(id + "/subscriptions", id + "|" + cfg.appSecret()).path("data")) {
+                List<String> campos = new java.util.ArrayList<>(); w.path("fields").forEach(f -> campos.add(f.path("name").asString("")));
+                LOG.info("WhatsApp, {}: {} activo={} messages={} → {}", paso, w.path("object").asString(""), w.path("active").asBoolean(false), campos.contains("messages"), w.path("callback_url").asString(""));
+            }
+            paso = "cuenta suscrita a la app"; boolean esta = false;
+            for (JsonNode a : ver(cfg.wabaId() + "/subscribed_apps", cfg.token()).path("data")) {
+                JsonNode d = a.path("whatsapp_business_api_data"); esta |= id.equals(d.path("id").asString(""));
+                LOG.info("WhatsApp, {}: {} ({}){}", paso, d.path("name").asString("?"), d.path("id").asString(""), a.has("override_callback_uri") ? " con otra dirección: " + a.path("override_callback_uri").asString("") : "");
+            }
+            if (esta || id.isEmpty()) return;
+            paso = "suscribir la cuenta a la app"; LOG.warn("WhatsApp: la cuenta no estaba suscrita a esta app, por eso no llegaban mensajes");
+            boolean bien = json(http.post().uri("/" + cfg.version() + "/" + cfg.wabaId() + "/subscribed_apps").header("Authorization", "Bearer " + cfg.token()).retrieve()).path("success").asBoolean(false);
+            if (bien) LOG.info("WhatsApp, {}: bien", paso); else LOG.warn("WhatsApp, {}: NO", paso);
+        } catch (RestClientResponseException e) { LOG.warn("WhatsApp, {}: Meta respondió {}{}", paso, e.getStatusCode().value(), codigo(e));
+        } catch (RuntimeException e) { LOG.warn("WhatsApp, {}: {}", paso, e.getClass().getSimpleName()); }
     }
+    private JsonNode ver(String ruta, String token) { return json(http.get().uri("/" + cfg.version() + "/" + ruta).header("Authorization", "Bearer " + token).retrieve()); }
     public String enviar(Salida s) {
         try {
             JsonNode r = json(http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(cuerpo(s)).retrieve());
