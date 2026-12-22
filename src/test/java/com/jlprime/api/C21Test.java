@@ -52,7 +52,7 @@ class C21Test extends Base {
         Deque<Integer> r = new ArrayDeque<>(List.of(429, 200, 401)); List<String> vistos = new ArrayList<>(); HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         s.createContext("/", x -> { vistos.add(x.getRequestMethod() + " " + x.getRequestURI() + " " + x.getRequestHeaders().getFirst("Authorization")); byte[] b = "{\"ok\":true}".getBytes(); x.getResponseHeaders().add("Retry-After", "1"); x.sendResponseHeaders(r.poll(), b.length); x.getResponseBody().write(b); x.close(); }); s.start();
         try {
-            Cliente21 c = new Cliente21(new Config(null, null, null, false, null, null, false, null, null, new Config.C21(true, "http://127.0.0.1:" + s.getAddress().getPort() + "/", "llave-falsa", "656")));
+            Cliente21 c = new Cliente21(new Config(null, null, null, false, null, null, false, null, null, new Config.C21(true, "http://127.0.0.1:" + s.getAddress().getPort() + "/", "llave-falsa", "656"), null, null));
             assertThat(c.leer("/x", Map.of("q", "á b")).path("ok").asBoolean()).isTrue(); assertThat(vistos).hasSize(2).allMatch(v -> v.equals("GET /x?q=%C3%A1+b Bearer llave-falsa"));
             assertThatThrownBy(() -> c.leer("/x", Map.of())).hasMessageContaining("401").hasMessageNotContaining("llave-falsa"); assertThat(vistos).hasSize(3);
         } finally { s.stop(0); }

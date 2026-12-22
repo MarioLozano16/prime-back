@@ -1,0 +1,63 @@
+package com.jlprime.api;
+
+import static org.assertj.core.api.Assertions.*;
+
+import com.jlprime.api.bot.Herramientas;
+import com.jlprime.api.c21.*;
+import com.jlprime.api.modelo.*;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.ObjectMapper;
+
+/** El sitio de la oficina y Cloudinary, con un servidor inventado. */
+class PortalTest extends Base {
+    @Autowired Portal portal; @Autowired Importador importador; @Autowired Herramientas manos;
+    final Map<String, String> paginas = new LinkedHashMap<>(); final List<String> subidas = Collections.synchronizedList(new ArrayList<>()); HttpServer s; String base; int respuesta = 200;
+    @BeforeEach void abre() throws Exception {
+        s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0); base = "http://127.0.0.1:" + s.getAddress().getPort();
+        s.createContext("/", x -> {
+            String ruta = x.getRequestURI().getPath(), r; int c = 200;
+            if (ruta.startsWith("/v1_1/")) { subidas.add(ruta + " " + java.net.URLDecoder.decode(new String(x.getRequestBody().readAllBytes()), java.nio.charset.StandardCharsets.UTF_8)); c = respuesta; r = "{\"secure_url\":\"https://res.example/" + subidas.size() + ".jpg\"}"; }
+            else if (ruta.equals("/sitemap.xml")) r = String.join("", paginas.keySet().stream().map(k -> "<loc>" + base + "/propiedad/" + k + "</loc>").toList()) + "<loc>" + base + "/blog/x</loc><loc>https://otro.example/propiedad/Z-1</loc>";
+            else r = paginas.get(ruta.substring(ruta.lastIndexOf('/') + 1));
+            byte[] b = r.getBytes(); x.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8"); x.sendResponseHeaders(c, b.length); x.getResponseBody().write(b); x.close();
+        }); s.start();
+    }
+    @AfterEach void cierra() { s.stop(0); }
+    static String id(int n) { return "00000000-0000-0000-0000-00000000000" + n; }
+    static String ficha(int n, String precio, String estado) {
+        String f = "https://fotos.example/properties/" + id(n) + "/";
+        return "<script>x</script><script type=\"application/ld+json\">{\"@graph\":[{\"@id\":\"u#listing\",\"name\":\"Casa con alberca en Burgos\",\"description\":\"Jardín amplio. Informes 777 123 4567 o a@b.mx\",\"image\":[\"" + f + "a.jpg\",\"" + f + "b.jpg\"]},"
+                + "{\"@id\":\"u#place\",\"address\":{\"streetAddress\":\"Calle Secreta 5\",\"addressLocality\":\"Temixco\",\"addressRegion\":\"Morelos\"},\"floorSize\":{\"value\":200},\"numberOfBedrooms\":3,\"numberOfFullBathrooms\":2,\"numberOfPartialBathrooms\":1,\"additionalProperty\":[{\"propertyID\":\"lotSize\",\"value\":350}]},"
+                + "{\"@id\":\"u#offer\",\"price\":" + precio + ",\"priceCurrency\":\"MXN\",\"businessFunction\":\"http://x#Sell\"}]}</script><p>" + estado + "</p> <b>Casa</b> <i>Venta</i>";
+    }
+    @Test void cargaElSitioSinDuplicarNiGuardarDatosPersonales() {
+        paginas.put("GI-1", ficha(1, "3000000", "Activo")); paginas.put("GI-2", ficha(2, "100", "Activo")); paginas.put("GI-3", ficha(3, "2000000", "Apartada"));
+        portal.sincronizar(base, 0); assertThat(propiedades.count()).isEqualTo(2);
+        Propiedad p = propiedades.findByClaveIgnoreCase("GI-1").orElseThrow();
+        assertThat(p.origenId).isEqualTo(id(1)); assertThat(p.precio).isEqualByComparingTo("3000000"); assertThat(p.tipo).isEqualTo("Casa"); assertThat(p.zona).isEqualTo("Temixco, Morelos"); assertThat(p.recamaras).isEqualTo(3); assertThat(p.banos).isEqualByComparingTo("2.5"); assertThat(p.fotoUrl).endsWith("a.jpg");
+        assertThat(p.descripcion).contains("Jardín amplio").doesNotContain("4567", "@"); assertThat(p.caracteristicas).isEqualTo("Construcción: 200 m². Terreno: 350 m²."); assertThat(propiedades.findByClaveIgnoreCase("GI-3").orElseThrow().estado).isEqualTo("EN_CONTRATO");
+        assertThat(importador.ultima("SITIO").orElseThrow().resultado()).contains("2 nuevas", "Precio fuera de lo normal=1");
+        assertThat(manos.ejecutar("buscar_propiedades", new ObjectMapper().valueToTree(Map.of("operacion", "VENTA", "zona", "Burgos")), llega("7771110009", "Busco casa", null)).toString()).contains("GI-1", "Jardín amplio", "/propiedad/GI-1");
+
+        paginas.remove("GI-3"); paginas.put("GI-1", ficha(1, "2900000", "Activo")); paginas.remove("GI-2"); portal.sincronizar(base, 0);
+        assertThat(propiedades.count()).isEqualTo(2); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().precio).isEqualByComparingTo("2900000"); assertThat(jdbc.queryForObject("select count(*) from foto", Integer.class)).isEqualTo(4);
+        paginas.clear(); portal.sincronizar(base, 0); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().estado).isEqualTo("ACTIVA");      // un sitio vacío es una falla, no un inventario vacío
+    }
+    @Test void loQueSeQuitaDelSitioDejaDeOfrecerse() {
+        paginas.put("GI-1", ficha(1, "3000000", "Activo")); paginas.put("GI-2", ficha(2, "3000000", "Activo")); portal.sincronizar(base, 0); paginas.remove("GI-2"); portal.sincronizar(base, 0);
+        assertThat(propiedades.findByClaveIgnoreCase("GI-2").orElseThrow().estado).isEqualTo("PENDIENTE"); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().estado).isEqualTo("ACTIVA");
+    }
+    @Test void lasFotosSeGuardanEnCloudinaryYNoSeRepiten() {
+        paginas.put("GI-1", ficha(1, "3000000", "Activo")); portal.sincronizar(base, 0);
+        new Cloudinary("", jdbc, base).vuelta(); assertThat(subidas).isEmpty();
+        Cloudinary c = new Cloudinary("CLOUDINARY_URL=cloudinary://123:falso@nube", jdbc, base); respuesta = 401; c.vuelta(); assertThat(subidas).hasSize(1); subidas.clear(); respuesta = 200;      // con la llave mala no insiste
+        c = new Cloudinary("cloudinary://123:falso@nube", jdbc, base); c.vuelta(); c.vuelta();
+        assertThat(subidas).hasSize(2); assertThat(subidas.getFirst()).startsWith("/v1_1/nube/image/upload").contains("a.jpg", "api_key=123", "signature=").doesNotContain("falso");
+        assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().fotoUrl).isEqualTo("https://res.example/1.jpg"); assertThat(c.estado(true)).containsEntry("guardadas", 2L);
+        portal.sincronizar(base, 0); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().fotoUrl).isEqualTo("https://res.example/1.jpg");
+    }
+}

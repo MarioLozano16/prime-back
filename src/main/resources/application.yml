@@ -56,6 +56,9 @@ jlprime:
     url: https://api.openai.com/v1
     esfuerzo: ${OPENAI_REASONING_EFFORT:low}
     modelo-voz: ${OPENAI_MODEL_VOZ:gpt-transcribe}
+  # Sitio público de la oficina: de ahí salen las fichas y fotos. Vacío = no se lee.
+  sitio: ${SITIO_URL:}
+  cloudinary-url: ${CLOUDINARY_URL:}
   c21:
     enabled: ${C21_ENABLED:false}
     base-url: ${C21_API_BASE_URL:}

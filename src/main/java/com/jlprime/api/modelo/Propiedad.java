@@ -7,7 +7,7 @@ import java.util.UUID;
 
 @Entity public class Propiedad {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
-    public String clave, titulo, operacion, tipo, zona, moneda = "MXN", estado = "ACTIVA", caracteristicas = "", fichaUrl, fotoUrl, origenId;
+    public String clave, titulo, operacion, tipo, zona, moneda = "MXN", estado = "ACTIVA", caracteristicas = "", descripcion = "", fichaUrl, fotoUrl, origenId;
     public BigDecimal precio, banos;
     @Column(name = "superficie_m2") public BigDecimal superficieM2;
     public Integer recamaras;

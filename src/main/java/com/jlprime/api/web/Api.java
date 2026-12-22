@@ -32,9 +32,11 @@ public class Api {
     private final Repos.Ajustes ajustes; private final Repos.Prompts prompts; private final Repos.Auditorias auditorias; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Repos.Salidas salidas;
     private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final PasswordEncoder claves; private final Config cfg; private final com.jlprime.api.c21.Sincronizador c21;
 
+    private final com.jlprime.api.c21.Cloudinary fotos;
     public Api(Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Eventos eventos,
                Repos.Faltas faltas, Repos.Citas citasRepo, Repos.Alertas alertas, Repos.Ajustes ajustes, Repos.Prompts prompts, Repos.Auditorias auditorias, Repos.Usuarios usuarios, Repos.Sesiones sesiones,
-               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21) {
+               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21, com.jlprime.api.c21.Cloudinary fotos) {
+        this.fotos = fotos;
         this.c21 = c21;
         this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades; this.mensajes = mensajes; this.eventos = eventos; this.faltas = faltas;
         this.citasRepo = citasRepo; this.alertas = alertas; this.ajustes = ajustes; this.prompts = prompts; this.auditorias = auditorias; this.usuarios = usuarios; this.sesiones = sesiones; this.salidas = salidas;
@@ -214,6 +216,10 @@ public class Api {
 
     // ---------- Propiedades ----------
     @GetMapping("/propiedades") public List<Propiedad> propiedades(@AuthenticationPrincipal Usuario u) { return propiedades.findAll(org.springframework.data.domain.Sort.by("clave")).stream().filter(p -> p.prueba == u.prueba).toList(); }
+    /** Todas las fotos de una propiedad: las guardadas en Cloudinary y, mientras tanto, las del sitio. */
+    @GetMapping("/propiedades/{id}/fotos") public List<String> fotos(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
+        return propiedades.findById(id).filter(p -> p.prueba == u.prueba).map(p -> fotos.de(id)).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no existe"));
+    }
     public record PropiedadDatos(@NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9-]+") String clave, @NotBlank @Size(max = 200) String titulo, @NotNull @Pattern(regexp = "VENTA|RENTA") String operacion, @NotBlank @Size(max = 60) String tipo,
                                  @NotBlank @Size(max = 120) String zona, @NotNull @Positive BigDecimal precio, @NotNull @Pattern(regexp = "BORRADOR|ACTIVA|EN_CONTRATO|PENDIENTE|CERRADA|CANCELADA") String estado,
                                  @Size(max = 600) String caracteristicas, @Size(max = 500) @Pattern(regexp = "|https://.+") String fichaUrl, Long captadorId,
@@ -251,7 +257,7 @@ public class Api {
         if (!w.enabled()) faltan.add("WHATSAPP_ENABLED");
         if (w.token().isBlank()) faltan.add("WHATSAPP_ACCESS_TOKEN"); if (w.phoneId().isBlank()) faltan.add("WHATSAPP_PHONE_NUMBER_ID"); if (w.verifyToken().isBlank()) faltan.add("WHATSAPP_VERIFY_TOKEN");
         if (w.appSecret().isBlank()) faltan.add("META_APP_SECRET"); if (w.version().isBlank()) faltan.add("META_GRAPH_API_VERSION");
-        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()), "c21", c21.estado(!u.prueba));
+        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()), "cloudinary", fotos.estado(!u.prueba), "c21", c21.estado(!u.prueba));
     }
     List<String> faltaOpenai() {
         List<String> f = new ArrayList<>(); Config.Openai o = cfg.openai();

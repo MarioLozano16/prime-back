@@ -1,0 +1,62 @@
+package com.jlprime.api.c21;
+
+import com.jlprime.api.Config;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.*;
+import java.util.*;
+import java.util.regex.*;
+import org.slf4j.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.*;
+import tools.jackson.databind.ObjectMapper;
+
+/** Guarda en Cloudinary las fotos de las propiedades. Mientras no esté conectado se ven desde el sitio de la oficina. */
+@Component
+public class Cloudinary {
+    private static final Logger LOG = LoggerFactory.getLogger(Cloudinary.class); private static final int INTENTOS = 5;
+    private final String nube, llave, secreto; private final JdbcTemplate jdbc; private final RestClient http; private Instant hasta = Instant.EPOCH;
+    @Autowired public Cloudinary(Config cfg, JdbcTemplate jdbc) { this(cfg.cloudinaryUrl(), jdbc, "https://api.cloudinary.com"); }
+    public Cloudinary(String url, JdbcTemplate jdbc, String api) {
+        Matcher m = Pattern.compile("(?:CLOUDINARY_URL=)?cloudinary://([^:]+):([^@]+)@([A-Za-z0-9_-]+).*").matcher(url == null ? "" : url.strip()); boolean ok = m.matches() && !m.group(1).startsWith("<") && !m.group(2).startsWith("<");
+        if (!ok && !Config.vacio(url)) LOG.warn("CLOUDINARY_URL no tiene la forma cloudinary://llave:secreto@nube");
+        this.llave = ok ? m.group(1) : ""; this.secreto = ok ? m.group(2) : ""; this.nube = ok ? m.group(3) : ""; this.jdbc = jdbc;
+        var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()); f.setReadTimeout(Duration.ofSeconds(40));
+        this.http = RestClient.builder().requestFactory(f).baseUrl(api).build();
+    }
+    public boolean listo() { return !nube.isEmpty(); }
+    public List<String> de(Long propiedad) { return jdbc.queryForList("select coalesce(url, origen) from foto where propiedad_id = ? order by orden", String.class, propiedad); }
+    public Map<String, Object> estado(boolean conDatos) {
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", listo()); m.put("faltan", listo() ? List.of() : List.of("CLOUDINARY_URL"));
+        if (conDatos) jdbc.query("select count(*), count(url) from foto", rs -> { m.put("fotos", rs.getLong(1)); m.put("guardadas", rs.getLong(2)); });
+        return m;
+    }
+    /** Primero las portadas. */
+    public void vuelta() {
+        if (!listo() || Instant.now().isBefore(hasta)) return;
+        record F(long id, long propiedad, String origen) { }
+        List<F> fs = jdbc.query("select id, propiedad_id, origen from foto where url is null and intentos < ? order by orden, id limit 20", (rs, i) -> new F(rs.getLong(1), rs.getLong(2), rs.getString(3)), INTENTOS); if (fs.isEmpty()) return;
+        int bien = 0;
+        for (F f : fs) try {
+            String u = subir(f.origen, "jlprime/propiedades/" + f.propiedad + "/" + sha("SHA-256", f.origen).substring(0, 20)); bien++;
+            jdbc.update("update foto set url = ? where id = ?", u, f.id);
+            jdbc.update("update propiedad set foto_url = ? where id = ? and foto_url = ?", u, f.propiedad, f.origen);
+        } catch (RestClientResponseException e) {
+            int c = e.getStatusCode().value(); LOG.warn("Cloudinary respondió {}", c);
+            if (c == 401 || c == 403 || c == 420 || c == 429) { hasta = Instant.now().plus(Duration.ofMinutes(15)); return; }        // llave mala o tope del plan: no es culpa de la foto
+            jdbc.update("update foto set intentos = intentos + 1 where id = ?", f.id);
+        } catch (RuntimeException e) { LOG.warn("Cloudinary: {}", e.getClass().getSimpleName()); jdbc.update("update foto set intentos = intentos + 1 where id = ?", f.id); }
+        LOG.info("Cloudinary: {} fotos guardadas, faltan {}", bien, jdbc.queryForObject("select count(*) from foto where url is null", Long.class));
+    }
+    private String subir(String origen, String id) {
+        String cuando = String.valueOf(Instant.now().getEpochSecond()); var m = new LinkedMultiValueMap<String, String>();
+        m.add("file", origen); m.add("public_id", id); m.add("timestamp", cuando); m.add("api_key", llave); m.add("signature", sha("SHA-1", "public_id=" + id + "&timestamp=" + cuando + secreto));
+        String r = http.post().uri("/v1_1/{n}/image/upload", nube).contentType(org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED).body(m).retrieve().body(String.class);
+        String u = new ObjectMapper().readTree(r == null ? "{}" : r).path("secure_url").asString(""); if (!u.startsWith("https://")) throw new IllegalStateException("Sin dirección"); return u;
+    }
+    private static String sha(String tipo, String s) { try { return HexFormat.of().formatHex(MessageDigest.getInstance(tipo).digest(s.getBytes(StandardCharsets.UTF_8))); } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); } }
+}

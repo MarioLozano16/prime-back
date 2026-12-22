@@ -4,7 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("jlprime")
 public record Config(String jwtSecret, String frontendUrl, String[] allowedOrigins, boolean cookieSecure, String bootstrapToken,
-                     String avisoPrivacidad, boolean demo, Whatsapp whatsapp, Openai openai, C21 c21) {
+                     String avisoPrivacidad, boolean demo, Whatsapp whatsapp, Openai openai, C21 c21, String sitio, String cloudinaryUrl) {
     public record Whatsapp(boolean enabled, String token, String phoneId, String wabaId, String verifyToken, String appSecret, String version, String[] soloNumeros) {
         /** Listo solo con todo puesto: nunca se finge un envío. */
         public boolean listo() { return enabled && !vacio(token) && !vacio(phoneId) && !vacio(appSecret) && !vacio(version); }

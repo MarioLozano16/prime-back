@@ -20,7 +20,7 @@ class WhatsappTest {
             x.getResponseHeaders().add("Content-Type", "text/javascript; charset=UTF-8"); x.sendResponseHeaders(mal ? 400 : 200, b.length); x.getResponseBody().write(b); x.close();
         }); s.start();
         try {
-            Whatsapp w = new Whatsapp(new Config(null, null, null, false, null, null, false, new Config.Whatsapp(true, "falso", "100", "200", "v", "s", "v0", null), null, null), "http://127.0.0.1:" + s.getAddress().getPort());
+            Whatsapp w = new Whatsapp(new Config(null, null, null, false, null, null, false, new Config.Whatsapp(true, "falso", "100", "200", "v", "s", "v0", null), null, null, null, null), "http://127.0.0.1:" + s.getAddress().getPort());
             Salida m = new Salida(); m.telefono = "7770000001"; m.tipo = "TEXTO"; m.cuerpo = "Hola"; assertThat(w.enviar(m)).isEqualTo("wamid.1"); assertThat(pide.getLast()).startsWith("POST /v0/100/messages").contains("527770000001");
             m.telefono = "5550000000"; assertThatThrownBy(() -> w.enviar(m)).hasMessage("Meta respondió 400 (código 131030)");
             w.leido("wamid.x", true); assertThat(pide.getLast()).contains("\"status\":\"read\"", "wamid.x", "typing_indicator"); w.leido("wamid.y", false); assertThat(pide.getLast()).doesNotContain("typing_indicator"); w.revisar(); assertThat(pide).anyMatch(x -> x.startsWith("GET /v0/1/subscriptions")); assertThat(pide.getLast()).startsWith("POST /v0/200/subscribed_apps");

@@ -137,12 +137,13 @@ public class Herramientas {
         boolean pasa = bot.calificar(l, c, "IA");
         return Map.of("temperatura", t, "etapa", l.etapa, "paso_a_calificado", pasa, "datos_minimos_que_faltan", falta(l));
     }
-    private Map<String, Object> ficha(Propiedad p) {
+    private Map<String, Object> ficha(Propiedad p) { return ficha(p, 1800); }
+    private Map<String, Object> ficha(Propiedad p, int largo) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("clave", p.clave); m.put("disponible", p.estado.equals("ACTIVA"));
         if (!p.estado.equals("ACTIVA")) return m;                // de lo no disponible no se da precio ni ficha
         m.put("titulo", p.titulo); m.put("operacion", p.operacion); m.put("tipo", p.tipo); m.put("zona", p.zona); m.put("precio", p.precio.stripTrailingZeros().toPlainString()); m.put("moneda", p.moneda);
-        m.put("caracteristicas", p.caracteristicas); m.put("enlace", p.fichaUrl); m.put("recamaras", p.recamaras); m.put("banos", p.banos); m.put("superficie_m2", p.superficieM2);
+        m.put("caracteristicas", p.caracteristicas); if (!p.descripcion.isBlank()) m.put("descripcion", p.descripcion.substring(0, Math.min(largo, p.descripcion.length()))); m.put("enlace", p.fichaUrl); m.put("recamaras", p.recamaras); m.put("banos", p.banos); m.put("superficie_m2", p.superficieM2);
         if (p.origenId != null) importador.ultima(null).map(u -> Duration.between(u.cuando(), d.reloj.ahora()).toHours()).filter(h -> h >= VIEJO_H).ifPresent(h -> m.put("nota", "Dato de hace " + h / 24 + " día(s): di que su asesor confirma si sigue disponible y el precio."));
         return m;
     }
@@ -156,13 +157,14 @@ public class Herramientas {
         BigDecimal max = n == null ? BigDecimal.valueOf(1_000_000_000_000L) : n.multiply(new BigDecimal("1.1"));
         List<Propiedad> todas = propiedades.opciones(op, BigDecimal.ZERO, max, c.prueba, PageRequest.of(0, 300)).stream()
                 .filter(p -> tipo == null || Lectura.plano(p.tipo).contains(Lectura.plano(tipo).replaceAll("s$", ""))).toList();
-        List<Propiedad> enZona = todas.stream().filter(p -> zona == null || Lectura.plano(p.zona).contains(Lectura.plano(zona))).toList();
+        List<Propiedad> enZona = todas.stream().filter(p -> zona == null || Lectura.plano(p.zona + " " + p.titulo).contains(Lectura.plano(zona))).toList();
+        if (enZona.isEmpty()) enZona = todas.stream().filter(p -> Lectura.plano(p.descripcion).contains(Lectura.plano(zona))).toList();       // la colonia a veces solo viene en la descripción
         List<Propiedad> cerca = enZona.stream().filter(p -> n == null || p.precio.compareTo(n.multiply(new BigDecimal("0.9"))) >= 0).limit(3).toList();
         String nota = "Van con lo que busca (hasta 10 % arriba o abajo del presupuesto).";
         if (cerca.isEmpty() && !enZona.isEmpty()) { cerca = enZona.stream().sorted(Comparator.comparing((Propiedad p) -> p.precio).reversed()).limit(3).toList(); nota = "En esa zona solo hay opciones más económicas."; }
         else if (cerca.isEmpty() && !todas.isEmpty()) { cerca = todas.stream().sorted(Comparator.comparing((Propiedad p) -> p.precio).reversed()).limit(3).toList(); nota = "En esa zona no hay; estas están en otras zonas. Dilo con claridad."; }
         else if (cerca.isEmpty()) nota = "No hay nada compatible en el inventario. No inventes: ofrece que su asesor busque más opciones.";
-        return Map.of("propiedades", cerca.stream().map(this::ficha).toList(), "nota", nota);
+        return Map.of("propiedades", cerca.stream().map(p -> ficha(p, 350)).toList(), "nota", nota);
     }
     private Object disponibles(Cliente c) {
         ZonedDateTime t = d.reloj.mx();

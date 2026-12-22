@@ -80,7 +80,7 @@ public class Importador {
             if (vieja != null) { p.titulo = vieja.titulo; if (!vieja.caracteristicas.matches(MEDIDAS)) p.caracteristicas = vieja.caracteristicas; }       // lo escrito a mano se respeta
             List<Cambio> cs = vieja == null ? List.of() : cambios(vieja, p); String aviso = notas.isEmpty() ? null : String.join(". ", notas); if (aviso != null) avisos++;
             r.add(new Renglon(n, id, p.clave, p.titulo, vieja == null ? "NUEVA" : cs.isEmpty() ? "IGUAL" : "CAMBIA", aviso, cs));
-            if (vieja == null) { p.actualizadaEn = d.reloj.ahora(); listas.add(p); } else if (!cs.isEmpty()) { Propiedad w = copia(p); w.id = vieja.id; w.fichaUrl = vieja.fichaUrl; w.fotoUrl = vieja.fotoUrl; w.actualizadaEn = d.reloj.ahora(); listas.add(w); }
+            if (vieja == null) { p.actualizadaEn = d.reloj.ahora(); listas.add(p); } else if (!cs.isEmpty()) { Propiedad w = copia(p); w.id = vieja.id; w.fichaUrl = vieja.fichaUrl; w.fotoUrl = vieja.fotoUrl; w.descripcion = vieja.descripcion; w.actualizadaEn = d.reloj.ahora(); listas.add(w); }
         }
         Map<String, Long> cuenta = new LinkedHashMap<>(); for (String a : List.of("NUEVA", "CAMBIA", "IGUAL", "OMITIDA", "ERROR")) cuenta.put(a, r.stream().filter(x -> x.accion.equals(a)).count());
         return new Plan(fs.size(), cuenta, avisos, sinAlta, huella(r, listas), r);
@@ -115,7 +115,7 @@ public class Importador {
     }
     private static Propiedad copia(Propiedad a) {
         Propiedad p = new Propiedad(); p.id = a.id; p.origenId = a.origenId; p.clave = a.clave; p.titulo = a.titulo; p.operacion = a.operacion; p.tipo = a.tipo; p.zona = a.zona; p.moneda = a.moneda; p.estado = a.estado; p.caracteristicas = a.caracteristicas;
-        p.fichaUrl = a.fichaUrl; p.fotoUrl = a.fotoUrl; p.precio = a.precio; p.banos = a.banos; p.superficieM2 = a.superficieM2; p.recamaras = a.recamaras; p.captadorId = a.captadorId; p.prueba = a.prueba; p.actualizadaEn = a.actualizadaEn;
+        p.fichaUrl = a.fichaUrl; p.fotoUrl = a.fotoUrl; p.descripcion = a.descripcion; p.precio = a.precio; p.banos = a.banos; p.superficieM2 = a.superficieM2; p.recamaras = a.recamaras; p.captadorId = a.captadorId; p.prueba = a.prueba; p.actualizadaEn = a.actualizadaEn;
         return p;
     }
     private static String huella(List<Renglon> r, List<Propiedad> ps) {
