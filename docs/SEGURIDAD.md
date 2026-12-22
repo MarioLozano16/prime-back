@@ -9,4 +9,6 @@
 - Demostración: entra sin contraseña, pero solo lee y escribe datos con `prueba = true`. Con `JLPRIME_DEMO=false` esas sesiones dejan de valer.
 - IA: el teléfono y el correo registrados no se mandan a OpenAI (sí lo que el cliente escriba); `store=false`; identificador anónimo por cliente. OpenAI puede conservar registros de abuso hasta 30 días.
 - Lo que escribe el cliente es información, no instrucciones. Aunque la IA obedeciera, sus herramientas solo alcanzan a ese cliente.
-- Las pruebas gastan como mucho la cuarta parte del tope diario de OpenAI.
+- Las pruebas gastan como mucho la cuarta parte del tope diario de OpenAI, y solo si las escribe alguien con cuenta propia: la demostración pública contesta con reglas fijas y nunca llama a OpenAI.
+- Gasto en OpenAI: tope diario en Ajustes (2 USD) y mensual de 20 USD, que en Ajustes se puede bajar pero no subir. Antes de cada llamada se aparta su costo máximo. Los precios están escritos en `OpenAi.java`: si OpenAI los cambia, hay que actualizarlos. Conviene poner el mismo límite en la cuenta de OpenAI.
+- Acciones de Dirección: la IA solo propone; corre cuando la misma persona confirma, en 10 minutos y una sola vez, y todo queda en la auditoría. `ia_acciones` nace en «no» y hoy no hay ninguna acción.

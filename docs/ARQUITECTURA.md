@@ -28,5 +28,14 @@ La IA es el centro de la atención: entiende, conversa, decide qué herramienta 
 
 - `GET /resumen`: prospectos, contactados, visitas y cierres por día, contra el periodo anterior de igual duración. El asesor ve solo lo suyo.
 - `GET /inteligencia` y `/inteligencia/actividad`: estado del agente, consumo medido del mes y acciones auditadas, sin argumentos ni razonamiento interno.
-- `POST /inteligencia/consultas`: asistente de Dirección. Con `tema` responde el sistema sin IA; sin él, la IA recibe una copia de solo lectura. No tiene herramientas: no puede asignar, confirmar ni enviar. Las referencias que cita se comprueban contra los datos entregados.
+- `POST /inteligencia/consultas`: asistente de Dirección. Con `tema` responde el sistema sin IA; sin él, la IA recibe una copia de solo lectura. Hoy no tiene herramientas: no puede asignar, confirmar ni enviar. Las referencias que cita se comprueban contra los datos entregados.
 - El ajuste `saludo` cambia el primer mensaje; un guion deja el normal.
+- Para darle una acción: un componente que implemente `AccionDireccion` y el ajuste `ia_acciones` en «si». `Propuestas` guarda, confirma y audita.
+
+## Dos modelos
+
+`Modelos` elige con reglas fijas, sin preguntarle a la IA, y el motivo queda en el turno.
+
+- `gpt-6-luna`: conversación habitual, consultas directas y reportes.
+- `gpt-6.2-sol`: temas delicados (quejas, legales, fiscales), mensajes largos o con varias preguntas, inversionistas, consultas de análisis y corrección de una respuesta descartada.
+- Si el avanzado falla, el segundo intento va con el económico. Con el 80 % del presupuesto gastado se usa solo el económico.
