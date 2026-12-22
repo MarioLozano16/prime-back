@@ -14,7 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /** El sitio de la oficina y Cloudinary, con un servidor inventado. */
 class PortalTest extends Base {
-    @Autowired Portal portal; @Autowired Importador importador; @Autowired Herramientas manos;
+    @Autowired Portal portal; @Autowired Anterior anterior; @Autowired Importador importador; @Autowired Herramientas manos;
     final Map<String, String> paginas = new LinkedHashMap<>(); final List<String> subidas = Collections.synchronizedList(new ArrayList<>()); HttpServer s; String base; int respuesta = 200, visitas; boolean prohibido;
     @BeforeEach void abre() throws Exception {
         s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0); base = "http://127.0.0.1:" + s.getAddress().getPort();
@@ -50,6 +50,25 @@ class PortalTest extends Base {
     @Test void loQueSeQuitaDelSitioDejaDeOfrecerse() {
         paginas.put("GI-1", ficha(1, "3000000", "Activo")); paginas.put("GI-2", ficha(2, "3000000", "Activo")); portal.sincronizar(base, 0); paginas.remove("GI-2"); portal.sincronizar(base, 0);
         assertThat(propiedades.findByClaveIgnoreCase("GI-2").orElseThrow().estado).isEqualTo("PENDIENTE"); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().estado).isEqualTo("ACTIVA");
+    }
+    @Test void laApiAnteriorSoloCompletaLoQueYaTenemos() {
+        importador.aplicar(List.of(C21Test.fila("555555", "3000000", "Activo")), null, "EXCEL", reloj.t, null); List<Map<String, String>> pedido = new ArrayList<>();
+        Cliente21 api = new Cliente21(new Config(null, null, null, false, null, null, false, null, null, new Config.C21(true, "https://x", "k", "656"), null, null)) {
+            @Override public tools.jackson.databind.JsonNode leer(String ruta, Map<String, String> q) {
+                pedido.add(q); return new ObjectMapper().readTree("""
+                    [{"clave":"555555--656","precioVenta":"1.00","status":"cancelada","descripcion":"<p>Casa con roof garden. 777 123 4567</p>","alberca":true,"ocultarPrecioInternet":true,"calle":"Calle Secreta",
+                      "fotos":[{"orden":2,"path":"https://f.example/2.jpg"},{"orden":1,"path":"https://f.example/1.jpg"},{"orden":3,"path":"uploads/656/x.jpg"}]},{"clave":"999999--656","descripcion":"No pedida"}]""");
+            }
+        };
+        anterior.completar(api); anterior.completar(api); assertThat(pedido).containsExactly(Map.of("id[0]", "555555")); assertThat(propiedades.count()).isEqualTo(1);
+        Propiedad p = propiedades.findByClaveIgnoreCase("555555--656").orElseThrow(); assertThat(p.precio).isEqualByComparingTo("3000000"); assertThat(p.estado).isEqualTo("ACTIVA"); assertThat(p.fotoUrl).isEqualTo("https://f.example/1.jpg");
+        assertThat(p.descripcion).contains("roof garden", "Con alberca").doesNotContain("4567", "Secreta"); assertThat(importador.ultima(null).orElseThrow().fuente()).isEqualTo("EXCEL");
+        Lead l = llega("7771110009", "Busco casa", null); assertThat(manos.ejecutar("consultar_propiedad", new ObjectMapper().valueToTree(Map.of("clave", "555555--656")), l).toString()).contains("roof garden", "precio no se publica").doesNotContain("3000000");
+
+        assertThat(manos.ejecutar("enviar_fotos", new ObjectMapper().valueToTree(Map.of("clave", "555555--656")), l).toString()).contains("enviadas=0");
+        jdbc.update("update foto set url = 'https://res.cloudinary.com/n/image/upload/v1/' || orden || '.jpg'"); enviados.clear();
+        assertThat(manos.ejecutar("enviar_fotos", new ObjectMapper().valueToTree(Map.of("clave", "555555--656")), l).toString()).contains("enviadas=2"); assertThat(manos.ejecutar("enviar_fotos", new ObjectMapper().valueToTree(Map.of("clave", "555555--656")), l).toString()).contains("enviadas=0");
+        envia(); assertThat(enviados.stream().filter(x -> x.tipo.equals("IMAGEN")).map(x -> x.extra.get("url"))).hasSize(2).allMatch(u -> u.toString().contains("/upload/c_limit,w_1600,q_auto,f_jpg/v1/"));
     }
     @Test void siElSitioLoProhibeNoInsisteYSoloEnlaza() {
         prohibido = true; paginas.put("GI-1", ""); paginas.put("555", ""); importador.aplicar(List.of(C21Test.fila("555", "3000000", "Activo")), null, "EXCEL", reloj.t, null);

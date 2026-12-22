@@ -26,9 +26,10 @@ public class Portal {
     /** Una ficha ya leída. */
     public record Ficha(Propiedad p, List<String> fotos) { }
 
-    private final String sitio; private final Repos.Propiedades propiedades; private final Importador importador; private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Reloj reloj; private final RestClient http;
+    private final Cloudinary fotos; private final String sitio; private final Repos.Propiedades propiedades; private final Importador importador; private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Reloj reloj; private final RestClient http;
     private final ObjectMapper json = new ObjectMapper(); private Instant proxima = Instant.EPOCH; private Map<String, String> publicadas = Map.of();
-    public Portal(Config cfg, Repos.Propiedades propiedades, Importador importador, JdbcTemplate jdbc, TransactionTemplate tx, Reloj reloj) {
+    public Portal(Config cfg, Repos.Propiedades propiedades, Importador importador, JdbcTemplate jdbc, TransactionTemplate tx, Reloj reloj, Cloudinary fotos) {
+        this.fotos = fotos;
         this.sitio = Config.vacio(cfg.sitio()) ? "" : cfg.sitio().replaceAll("/+$", ""); this.propiedades = propiedades; this.importador = importador; this.jdbc = jdbc; this.tx = tx; this.reloj = reloj;
         var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()); f.setReadTimeout(Duration.ofSeconds(30));
         this.http = RestClient.builder().requestFactory(f).defaultHeader("User-Agent", "JLPrimeCRM/1.0").build();
@@ -127,10 +128,8 @@ public class Portal {
             if (!p.zona.toLowerCase().contains(n.zona.split(",")[0].toLowerCase())) p.zona = n.zona;       // la del Excel trae la colonia: se conserva
             if (!antes.equals(huella(p))) { p.actualizadaEn = reloj.ahora(); r = "CAMBIA"; }
         }
-        Long id = p.id; propiedades.flush();
-        for (int i = 0; i < f.fotos.size(); i++) jdbc.update("insert into foto(propiedad_id, orden, origen) values (?,?,?) on conflict (propiedad_id, origen) do update set orden = excluded.orden", id, i, f.fotos.get(i));
-        jdbc.update("delete from foto where propiedad_id = ? and origen like 'https://%' and not (origen = any(?))", ps -> { ps.setLong(1, id); ps.setArray(2, ps.getConnection().createArrayOf("text", f.fotos.toArray())); });
-        p.fotoUrl = jdbc.queryForObject("select coalesce(url, origen) from foto where propiedad_id = ? order by orden limit 1", String.class, id); propiedades.save(p);
+        Long id = p.id;
+        propiedades.saveAndFlush(p); fotos.registrar(id, f.fotos);
         return r;
     }
     private static String huella(Propiedad p) { return String.join("|", p.titulo, p.descripcion, p.operacion, p.tipo, p.zona, p.estado, p.precio.toPlainString(), p.caracteristicas, String.valueOf(p.fichaUrl), String.valueOf(p.recamaras), p.banos == null ? "" : llano(p.banos), p.superficieM2 == null ? "" : llano(p.superficieM2)); }

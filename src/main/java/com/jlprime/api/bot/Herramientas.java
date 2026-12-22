@@ -1,6 +1,6 @@
 package com.jlprime.api.bot;
 
-import com.jlprime.api.c21.Importador;
+import com.jlprime.api.c21.*;
 import com.jlprime.api.modelo.*;
 import com.jlprime.api.reparto.*;
 import java.math.BigDecimal;
@@ -20,9 +20,10 @@ public class Herramientas {
     /** Pasado este tiempo sin actualizar, el inventario importado se ofrece «por confirmar». */
     private static final int VIEJO_H = 24;
     private final Repos.Clientes clientes; private final Repos.Propiedades propiedades; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Repos.Mensajes mensajes;
-    private final Repos.Citas citas; private final Repos.Seguimientos seguimientos; private final Repos.Salidas salidas; private final Motor motor; private final Coordinador bot; private final Datos d; private final com.jlprime.api.reparto.Citas agenda; private final Importador importador;
+    private final Repos.Citas citas; private final Repos.Seguimientos seguimientos; private final Repos.Salidas salidas; private final Motor motor; private final Coordinador bot; private final Datos d; private final com.jlprime.api.reparto.Citas agenda; private final Importador importador; private final Cloudinary fotos; private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     public Herramientas(Repos.Clientes clientes, Repos.Propiedades propiedades, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Mensajes mensajes, Repos.Citas citas,
-                        Repos.Seguimientos seguimientos, Repos.Salidas salidas, Motor motor, Coordinador bot, Datos d, com.jlprime.api.reparto.Citas agenda, Importador importador) {
+                        Repos.Seguimientos seguimientos, Repos.Salidas salidas, Motor motor, Coordinador bot, Datos d, com.jlprime.api.reparto.Citas agenda, Importador importador, Cloudinary fotos, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.fotos = fotos; this.jdbc = jdbc;
         this.agenda = agenda; this.importador = importador;
         this.clientes = clientes; this.propiedades = propiedades; this.asesores = asesores; this.guardias = guardias; this.mensajes = mensajes; this.citas = citas;
         this.seguimientos = seguimientos; this.salidas = salidas; this.motor = motor; this.bot = bot; this.d = d;
@@ -49,6 +50,7 @@ public class Herramientas {
         f("calificar_lead", "Califica el interés. Pasa el caso a Calificado solo si ya están los datos mínimos.", "temperatura", una("Qué tan cerca está de decidir", "CALIENTE", "TIBIO", "FRIO"), "motivo", exige("Por qué, en una frase")),
         f("buscar_propiedades", "Busca en el inventario autorizado. Es la única fuente de propiedades y precios.", "operacion", una("Qué busca el cliente", "VENTA", "RENTA"), "tipo", texto("Casa, Departamento, Terreno…"), "zona", texto("Zona o colonia"), "presupuesto", numero("Máximo en pesos")),
         f("consultar_propiedad", "Ficha vigente de una propiedad por su clave.", "clave", exige("Clave")),
+        f("enviar_fotos", "Manda por WhatsApp hasta 3 fotos de una propiedad disponible. Úsala si el cliente pide fotos o acepta verlas.", "clave", exige("Clave")),
         f("consultar_asesores_disponibles", "Si la oficina está abierta y si hay asesores que puedan recibir al cliente ahora."),
         f("ejecutar_reparto", "Pide al motor de reparto que asigne al cliente según las reglas de la oficina. Úsala en cuanto sepas qué busca; no esperes a tener todos los datos. No elige asesor."),
         f("consultar_asignacion", "Si ya tiene asesor y en qué va la atención."),
@@ -72,6 +74,7 @@ public class Herramientas {
             case "calificar_lead" -> calificar(l, c, a);
             case "buscar_propiedades" -> buscar(c, a);
             case "consultar_propiedad" -> propiedad(c, s(a, "clave", 40));
+            case "enviar_fotos" -> mandarFotos(l, c, vigente(c, pide(a, "clave", 40)));
             case "consultar_asesores_disponibles" -> disponibles(c);
             case "ejecutar_reparto" -> repartir(l);
             case "consultar_asignacion" -> asignacion(l);
@@ -142,8 +145,8 @@ public class Herramientas {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("clave", p.clave); m.put("disponible", p.estado.equals("ACTIVA"));
         if (!p.estado.equals("ACTIVA")) return m;                // de lo no disponible no se da precio ni ficha
-        m.put("titulo", p.titulo); m.put("operacion", p.operacion); m.put("tipo", p.tipo); m.put("zona", p.zona); m.put("precio", p.precio.stripTrailingZeros().toPlainString()); m.put("moneda", p.moneda);
-        m.put("caracteristicas", p.caracteristicas); if (!p.descripcion.isBlank()) m.put("descripcion", p.descripcion.substring(0, Math.min(largo, p.descripcion.length()))); m.put("enlace", p.fichaUrl); m.put("recamaras", p.recamaras); m.put("banos", p.banos); m.put("superficie_m2", p.superficieM2);
+        m.put("titulo", p.titulo); m.put("operacion", p.operacion); m.put("tipo", p.tipo); m.put("zona", p.zona); if (p.precioOculto) m.put("precio", "El precio no se publica: di que su asesor se lo comparte."); else { m.put("precio", p.precio.stripTrailingZeros().toPlainString()); m.put("moneda", p.moneda); }
+        m.put("caracteristicas", p.caracteristicas); if (!p.descripcion.isBlank()) m.put("descripcion", p.descripcion.substring(0, Math.min(largo, p.descripcion.length()))); m.put("enlace", p.fichaUrl); m.put("recamaras", p.recamaras); m.put("banos", p.banos); m.put("superficie_m2", p.superficieM2); m.put("tiene_fotos", !fotos.paraEnviar(p.id, 1).isEmpty());
         if (p.origenId != null) importador.ultima(null).map(u -> Duration.between(u.cuando(), d.reloj.ahora()).toHours()).filter(h -> h >= VIEJO_H).ifPresent(h -> m.put("nota", "Dato de hace " + h / 24 + " día(s): di que su asesor confirma si sigue disponible y el precio."));
         return m;
     }
@@ -151,6 +154,14 @@ public class Herramientas {
         return propiedades.findByClaveIgnoreCase(clave).filter(p -> p.prueba == c.prueba && !p.estado.equals("BORRADOR")).orElseThrow(() -> new IllegalArgumentException("Esa clave no está en el inventario"));
     }
     private Object propiedad(Cliente c, String clave) { if (clave == null) throw new IllegalArgumentException("Falta la clave"); return ficha(vigente(c, clave)); }
+    private Object mandarFotos(Lead l, Cliente c, Propiedad p) {
+        if (!p.estado.equals("ACTIVA")) throw new IllegalArgumentException("Esa propiedad ya no está disponible");
+        List<String> us = fotos.paraEnviar(p.id, 3); if (us.isEmpty()) return Map.of("enviadas", 0, "nota", "No hay fotos para enviar: comparte el enlace de la ficha si lo tiene, o di que su asesor se las manda.");
+        if (jdbc.queryForObject("select count(*) from salida where lead_id = ? and tipo = 'IMAGEN' and extra->>'clave' = ? and creada_en > ?", Long.class, l.id, p.clave, java.sql.Timestamp.from(d.reloj.ahora().minus(Duration.ofHours(1)))) > 0) return Map.of("enviadas", 0, "nota", "Ya se le mandaron hace un momento; no las repitas.");
+        Salida s = null; for (String u : us) { Salida x = d.alCliente(l, c, "IMAGEN", s == null ? p.titulo + " · " + p.clave : "", "BOT", Map.of("url", u, "clave", p.clave), true); if (s == null) s = x; }
+        bot.guardar(l, "BOT", "📷 " + us.size() + " foto(s) de " + p.clave, "WHATSAPP", null, s.id); salidas.flush();
+        return Map.of("enviadas", us.size(), "nota", "Le llegan antes que tu mensaje.");
+    }
     private Object buscar(Cliente c, JsonNode a) {
         String op = pide(a, "operacion", 10), tipo = s(a, "tipo", 40), zona = s(a, "zona", 80);
         BigDecimal n = a.path("presupuesto").isNumber() ? a.path("presupuesto").decimalValue() : null;

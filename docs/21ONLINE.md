@@ -1,6 +1,6 @@
 # 21Online: qué se puede obtener hoy
 
-Revisado el 22 de diciembre de 2026 con la sesión de Dirección abierta en Chrome, solo lectura. **No hay conexión entre 21Online y este sistema.**
+Revisado el 22 de diciembre de 2026 con la sesión de Dirección abierta en Chrome, solo lectura. La plataforma nueva no ofrece API; la anterior sí.
 
 ## Hoy, a mano y con una persona dentro de su sesión
 
@@ -34,23 +34,40 @@ En Integraciones existe «Fuentes de leads», con una dirección y una clave pro
 Revisado el 22 de diciembre de 2026 con la cuenta de Dirección (Broker / Director Local).
 - **Integraciones y todo «Configuración y Sistema»**: no hay sección de API Externa, desarrolladores ni llaves. El catálogo ofrece 7 proveedores (OpenAI, Anthropic, Google Calendar, Outlook, MercadoLibre, Inmuebles24, Lamudi): todos conectan servicios *hacia* 21Online; ninguno entrega sus datos.
 - **Manual oficial, «Quién ve qué»**: cada organización decide qué integraciones ofrece y puede habilitarlas a personas concretas; lo que no aparece se pide al administrador de la organización.
-- **Plataforma anterior** (`plus.21onlinemx.com`): pide otra sesión. No se revisó por dentro.
+- **Plataforma anterior** (`plus.21onlinemx.com`): **sí ofrece API oficial**. Mi Perfil › API Keys › Generar Token Nuevo; documentación en `/api/docs`. Ver abajo.
 - **Internet**: no se encontró documentación pública para desarrolladores.
 
-Por eso **no se pudo generar una llave**: hay que pedirla. Canal: 21Online › ícono «?» › Reportar problema. El texto está en `TICKET-21ONLINE.md`; no se ha enviado.
+En la plataforma nueva hay que pedir la llave. Canal: 21Online › ícono «?» › Reportar problema. El texto está en `TICKET-21ONLINE.md`; no se ha enviado.
 
 La API interna de la página (`api.21online.lat`) responde 401 sin sesión. No se usa la sesión de una persona como si fuera una conexión.
+
+## API de la plataforma anterior
+
+Token JWT personal con vencimiento, en `Authorization`. Tiene los permisos de su dueño, también de escritura: este sistema solo hace GET.
+Recursos: propiedades (con descripción y fotos), clientes, prospectos, seguimientos, embudos, usuarios y medios. Solo usamos propiedades.
+
+Comparación del 22 de diciembre de 2026 (misma clave en ambas):
+
+| | Anterior | Nueva |
+|---|---|---|
+| Activas | 241 | 121 |
+| Activas en las dos | 104 | 104 |
+| Solo activas ahí | 137: la nueva tiene 133 canceladas, 3 apartadas y 1 en borrador | 17, de ellas 14 capturadas ya en la nueva (`GI-`) |
+
+Entre las 104, 6 tienen otro precio. El sitio público coincide con la nueva. Por eso **precio y estado salen de la nueva (Excel)** y de la API anterior **solo descripción y fotos** (`Anterior`), pidiendo únicamente las claves activas ya importadas.
+El sitio público responde 403 a servidores: se respeta y solo se usan los enlaces de su mapa.
 
 ## Qué está listo de nuestro lado
 
 | Pieza | Estado |
 |---|---|
-| Variables `C21_ENABLED`, `C21_API_BASE_URL`, `C21_API_KEY`, `C21_OFFICE_ID` | Listas; apagada de fábrica |
+| Variables `C21_ENABLED`, `C21_API_BASE_URL`, `C21_API_KEY`, `C21_OFFICE_ID` | Falta solo `C21_API_KEY` |
 | `Cliente21`: solo lectura, pausa entre consultas, respeta `Retry-After`, 3 intentos | Probado contra un servidor inventado |
 | `Sincronizador`: cada 15 minutos, solo lo que cambió, por páginas; si falla no aplica nada y retoma | Probado con una fuente inventada |
 | `Importador`: une por ID, sin duplicados, el mismo para Excel y API | Probado también con el Excel real, en local |
 | `sincronizacion`: fecha, origen y resultado de cada actualización | Listo; se ve en Ajustes › Integraciones |
-| `Fuente21`: traduce sus rutas y campos a los nuestros | **Falta**: depende de la documentación oficial. También hay que confirmar cómo se manda la credencial |
+| `Fuente21`: precio y estado automáticos | **Falta**: necesita API de la plataforma nueva |
+| `Anterior`: descripción y fotos | Probado con respuestas inventadas; falta probar con el token real |
 | Leads, asesores, guardias y agenda de 21Online | **Falta**: igual, depende de la documentación |
 
 Real, importado o simulado: `prueba = true` es simulado; con `origen_id` viene de 21Online; sin ninguno se capturó a mano. La demostración solo ve lo simulado.

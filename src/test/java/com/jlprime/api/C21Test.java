@@ -35,7 +35,7 @@ class C21Test extends Base {
     }
     @Test void apagadaDeFabricaYDiceQueFalta() {
         c21.vuelta(); assertThat(importador.ultima(null)).isEmpty();
-        assertThat(c21.estado(true).toString()).contains("listo=false", "C21_ENABLED", "C21_API_KEY", "Documentación oficial");
+        assertThat(c21.estado(true).toString()).contains("listo=false", "C21_ENABLED", "C21_API_KEY");
     }
     @Test void laIaAvisaCuandoElInventarioEsViejoYOfreceHorasLibres() {
         Asesor uno = asesor("Asesora Uno", "7770000001"); guardia(uno, "2026-12-16"); c21.sincronizar((d, p) -> new Fuente21.Pagina(List.of(fila("a", "3000000", "Activo")), null));

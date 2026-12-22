@@ -16,7 +16,7 @@ public class Sincronizador {
     public Sincronizador(Config cfg, Importador importador, Reloj reloj, ObjectProvider<Fuente21> fuente) { this.cfg = cfg.c21(); this.importador = importador; this.reloj = reloj; this.fuente = fuente.getIfAvailable(); }
 
     public Map<String, Object> estado(boolean conDatos) {
-        List<String> faltan = new ArrayList<>(cfg.faltan()); if (fuente == null) faltan.add("Documentación oficial de la API Externa");
+        List<String> faltan = new ArrayList<>(cfg.faltan());
         Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", faltan.isEmpty()); m.put("faltan", faltan); m.put("ultima", conDatos ? importador.ultima(null).orElse(null) : null);
         return m;
     }

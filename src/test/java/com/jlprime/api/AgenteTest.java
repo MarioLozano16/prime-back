@@ -20,7 +20,7 @@ import org.springframework.http.MediaType;
 import tools.jackson.databind.*;
 
 /** OpenAI se sustituye por un guion: aquí se prueba lo que hace el sistema con lo que la IA pida, no el criterio del modelo. */
-class AgenteTest extends Base {
+@SuppressWarnings("unchecked") class AgenteTest extends Base {
     @Autowired Agente agente; @Autowired ObjectMapper json; @Autowired Repos.Turnos turnos; @Autowired Repos.Acciones acciones; @Autowired Repos.Seguimientos seguimientos; @Autowired Reportes reportes; @Autowired Ficticios ficticios; @Autowired Repos.Usuarios usuarios; @Autowired org.springframework.security.crypto.password.PasswordEncoder claves;
     final Deque<Supplier<Object>> guion = new ArrayDeque<>(); final List<List<Object>> vistos = new ArrayList<>(); final List<String> pedidos = new ArrayList<>();
     Asesor g1;
@@ -62,6 +62,12 @@ class AgenteTest extends Base {
         l = cliente("en enero, con infonavit");
         assertThat(l.etapa).isEqualTo("CALIFICADO"); assertThat(ultimo()).doesNotContain("Aviso de privacidad"); assertThat(leads.count()).isEqualTo(1);
         assertThat(vistos.getLast().toString()).contains("ando viendo algo", "Ya se le saludó").doesNotContain("7771110001");       // recuerda, y el teléfono no viaja a OpenAI
+    }
+    @Test void siSoloRegistraContestaEnLaMismaVuelta() {
+        List<Object> junto = new ArrayList<>((List<Object>) usa("actualizar_lead", Map.of("tipo", "COMPRADOR", "zona", "Burgos"), "ejecutar_reparto", Map.of())); junto.addAll((List<Object>) dice("Con gusto. ¿Qué presupuesto tiene?")); ia(junto);
+        Lead l = cliente("busco casa en Burgos"); assertThat(vistos).hasSize(1); assertThat(ultimo()).contains("¿Qué presupuesto tiene?"); assertThat(l.zona).isEqualTo("Burgos"); assertThat(l.reparto).isEqualTo("AVISADO");
+        List<Object> mal = new ArrayList<>((List<Object>) usa("actualizar_lead", Map.of("presupuesto", 5))); mal.addAll((List<Object>) dice("Listo, lo anoté.")); ia(mal, dice("¿Me confirma su presupuesto completo?"));
+        cliente("tengo 5"); assertThat(vistos).hasSize(3); assertThat(ultimo()).contains("¿Me confirma");       // si el registro falla, no se da por hecho
     }
     @Test void aunqueLaIaNoPidaRepartoSeReparte() { ia(dice("Buenas tardes, ¿en qué le ayudo?")); assertThat(de(cliente("Hola"))).isEqualTo("G1"); }
     @Test void mensajesSeguidosSeContestanJuntos() {

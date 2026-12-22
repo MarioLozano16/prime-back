@@ -29,6 +29,14 @@ public class Cloudinary {
         this.http = RestClient.builder().requestFactory(f).baseUrl(api).build();
     }
     public boolean listo() { return !nube.isEmpty(); }
+    /** Deja exactamente estas fotos, en este orden; las subidas a mano se conservan. */
+    void registrar(Long id, List<String> origenes) {
+        for (int i = 0; i < origenes.size(); i++) jdbc.update("insert into foto(propiedad_id, orden, origen) values (?,?,?) on conflict (propiedad_id, origen) do update set orden = excluded.orden", id, i, origenes.get(i));
+        jdbc.update("delete from foto where propiedad_id = ? and origen like 'https://%' and not (origen = any(?))", ps -> { ps.setLong(1, id); ps.setArray(2, ps.getConnection().createArrayOf("text", origenes.toArray())); });
+        jdbc.update("update propiedad set foto_url = (select coalesce(url, origen) from foto where propiedad_id = ? order by orden, id limit 1) where id = ?", id, id);
+    }
+    /** Las que ya están en Cloudinary, en JPG y de un tamaño que WhatsApp acepta. */
+    public List<String> paraEnviar(Long propiedad, int n) { return jdbc.queryForList("select url from foto where propiedad_id = ? and url is not null order by orden, id limit ?", String.class, propiedad, n).stream().map(u -> u.replace("/image/upload/", "/image/upload/c_limit,w_1600,q_auto,f_jpg/")).toList(); }
     public List<String> de(Long propiedad) { return jdbc.queryForList("select coalesce(url, origen) from foto where propiedad_id = ? order by orden", String.class, propiedad); }
     public Map<String, Object> estado(boolean conDatos) {
         Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", listo()); m.put("faltan", listo() ? List.of() : List.of("CLOUDINARY_URL"));

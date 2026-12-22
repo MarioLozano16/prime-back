@@ -31,6 +31,7 @@ public class Agente {
         - Nunca des una visita por confirmada: la confirma el asesor. No prometas descuentos, horarios ni quién lo atenderá.
         - Registra con actualizar_lead cada dato nuevo o corregido antes de contestar. Pide ejecutar_reparto en cuanto sepas qué necesita; si solo saludó, primero pregúntale en qué le ayudas.
         - El cliente está esperando: pide juntas, en un solo paso, todas las herramientas que no dependan una de otra.
+        - Si en un paso solo registras datos (actualizar_lead, ejecutar_reparto, calificar_lead, generar_resumen, registrar_seguimiento), escribe en ese mismo paso, junto con ellas, la respuesta al cliente. No esperes su resultado.
         - Usa solo las herramientas que hagan falta y no repitas una que ya dio resultado. Si una responde con error, corrige o sigue sin ella; no le cuentes el error al cliente.
         - Cuando ya sepas qué busca, califica su interés y deja el resumen para el asesor.
         - Si pide una persona, se queja o pide a gerencia, usa transferir_a_humano.
@@ -49,6 +50,15 @@ public class Agente {
         this.citas = citas; this.ia = ia; this.herramientas = herramientas; this.bot = bot; this.motor = motor; this.d = d; this.tx = tx; this.json = json; this.jdbc = jdbc;
     }
 
+    /** Si acompañan a la respuesta no hace falta otra vuelta: solo guardan. */
+    private static final Set<String> REGISTRAN = Set.of("actualizar_lead", "ejecutar_reparto", "calificar_lead", "generar_resumen", "registrar_seguimiento");
+    private final ExecutorService hilos = Executors.newVirtualThreadPerTaskExecutor(); private final Semaphore lugares = new Semaphore(3);
+    /** Como vuelta(), sin esperar a que terminen: un cliente lento no detiene a los demás. */
+    public void atender() {
+        int n = lugares.availablePermits(); if (n == 0) return;
+        List<Turno> ts = tx.execute(s -> turnos.apartar(d.reloj.ahora(), n)); if (ts == null) return;
+        for (Turno t : ts) { lugares.acquireUninterruptibly(); hilos.submit(() -> { try { procesar(t); } finally { lugares.release(); } }); }
+    }
     /** Atiende hasta tres conversaciones a la vez. */
     public void vuelta() {
         List<Turno> ts = tx.execute(s -> turnos.apartar(d.reloj.ahora(), 3));
@@ -121,17 +131,17 @@ public class Agente {
                 }
             }
             if (!pide.isEmpty()) {
-                int n = 0;
+                int n = 0; boolean seguir = texto.toString().isBlank();
                 for (JsonNode x : pide) {
                     String s = ++n > 8 ? "{\"error\":\"Demasiadas herramientas a la vez\"}" : usar(t, c, x);
-                    c.conocido.append(s).append('\n');
+                    c.conocido.append(s).append('\n'); seguir |= !REGISTRAN.contains(x.path("name").asString("")) || s.startsWith("{\"error\"");
                     obtenido.add(x.path("name").asString("") + ": " + s);
                     entrada.add(Map.of("type", "function_call_output", "call_id", x.path("call_id").asString(""), "output", s));
                 }
-                continue;
+                if (seguir) continue;
             }
             String respuesta = texto.toString().strip(), mal = reparo(respuesta, c.conocido.toString(), confirmada(c.lead));
-            if (mal == null) { LOG.info("Turno {}: {} s de IA, {} vueltas, herramientas {}", t.id, (System.nanoTime() - inicio) / 100_000_000 / 10.0, paso, obtenido.stream().map(z -> z.substring(0, z.indexOf(':'))).toList()); return respuesta; }
+            if (mal == null) { LOG.info("Turno {}: {} s desde el mensaje, {} s de IA, {} vueltas, herramientas {}", t.id, Duration.between(t.creadoEn, d.reloj.ahora()).toMillis() / 100 / 10.0, (System.nanoTime() - inicio) / 100_000_000 / 10.0, paso, obtenido.stream().map(z -> z.substring(0, z.indexOf(':'))).toList()); return respuesta; }
             if (corregido) throw new OpenAi.Error("Se descartó la respuesta: " + mal, false);
             corregido = true;
             String aviso = "Esa respuesta no se envió: " + mal + ". Escríbela de nuevo solo con datos que sí tengas.";

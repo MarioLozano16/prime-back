@@ -12,6 +12,6 @@ import java.util.UUID;
     @Column(name = "superficie_m2") public BigDecimal superficieM2;
     public Integer recamaras;
     public Long captadorId;
-    public boolean prueba;
+    public boolean prueba, precioOculto;
     public Instant actualizadaEn = Instant.now();
 }

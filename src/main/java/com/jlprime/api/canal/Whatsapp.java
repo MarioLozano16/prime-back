@@ -38,6 +38,7 @@ public class Whatsapp {
         switch (s.tipo) {
             case "TEXTO" -> { m.put("type", "text"); m.put("text", Map.of("body", s.cuerpo, "preview_url", false)); }
             case "DOCUMENTO" -> { m.put("type", "document"); m.put("document", Map.of("link", x.get("url"), "caption", s.cuerpo, "filename", x.getOrDefault("nombre", "ficha.pdf"))); }
+            case "IMAGEN" -> { m.put("type", "image"); m.put("image", s.cuerpo.isBlank() ? Map.of("link", x.get("url")) : Map.of("link", x.get("url"), "caption", s.cuerpo)); }
             case "BOTONES" -> {
                 m.put("type", "interactive");
                 m.put("interactive", Map.of("type", "button", "body", Map.of("text", s.cuerpo), "action", Map.of("buttons",
