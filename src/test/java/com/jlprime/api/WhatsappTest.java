@@ -1,0 +1,28 @@
+package com.jlprime.api;
+
+import static org.assertj.core.api.Assertions.*;
+
+import com.jlprime.api.canal.Whatsapp;
+import com.jlprime.api.modelo.Salida;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+
+/** El envío contra un servidor que contesta como Meta. */
+class WhatsappTest {
+    @Test void leeElJsonDeMetaAunqueVengaComoTextoYExplicaElError() throws Exception {
+        List<String> pide = Collections.synchronizedList(new ArrayList<>()); HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/", x -> {
+            String q = new String(x.getRequestBody().readAllBytes()); pide.add(x.getRequestMethod() + " " + x.getRequestURI() + " " + q); boolean mal = q.contains("5550000000");
+            byte[] b = (mal ? "{\"error\":{\"code\":131030,\"message\":\"5550000000 no\"}}" : "{\"id\":\"1\",\"data\":[{}],\"messages\":[{\"id\":\"wamid.1\"}]}").getBytes();
+            x.getResponseHeaders().add("Content-Type", "text/javascript; charset=UTF-8"); x.sendResponseHeaders(mal ? 400 : 200, b.length); x.getResponseBody().write(b); x.close();
+        }); s.start();
+        try {
+            Whatsapp w = new Whatsapp(new Config(null, null, null, false, null, null, false, new Config.Whatsapp(true, "falso", "100", "200", "v", "s", "v0", null), null, null), "http://127.0.0.1:" + s.getAddress().getPort());
+            Salida m = new Salida(); m.telefono = "7770000001"; m.tipo = "TEXTO"; m.cuerpo = "Hola"; assertThat(w.enviar(m)).isEqualTo("wamid.1"); assertThat(pide.getLast()).startsWith("POST /v0/100/messages").contains("527770000001");
+            m.telefono = "5550000000"; assertThatThrownBy(() -> w.enviar(m)).hasMessage("Meta respondió 400 (código 131030)");
+            w.leido("wamid.x"); assertThat(pide.getLast()).contains("\"status\":\"read\"", "wamid.x"); w.revisar(); assertThat(pide.getLast()).startsWith("GET /v0/200/subscribed_apps");
+        } finally { s.stop(0); }
+    }
+}

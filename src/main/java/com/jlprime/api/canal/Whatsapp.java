@@ -13,17 +13,21 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class Whatsapp {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Whatsapp.class);
+    private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
     /** seguro=true: Meta lo rechazó y no llegó. false: no se sabe si salió, así que no se repite. */
     public static class Error extends RuntimeException {
         public final boolean seguro, reintentar;
         Error(String m, boolean seguro, boolean reintentar) { super(m); this.seguro = seguro; this.reintentar = reintentar; }
     }
     private final Config.Whatsapp cfg; private final RestClient http;
-    public Whatsapp(Config cfg) {
+    @org.springframework.beans.factory.annotation.Autowired public Whatsapp(Config cfg) { this(cfg, "https://graph.facebook.com"); }
+    public Whatsapp(Config cfg, String url) {
         this.cfg = cfg.whatsapp();
         var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()); f.setReadTimeout(Duration.ofSeconds(20));
-        this.http = RestClient.builder().requestFactory(f).baseUrl("https://graph.facebook.com").build();
+        this.http = RestClient.builder().requestFactory(f).baseUrl(url).build();
     }
+    /** Meta a veces manda su JSON como text/javascript: se lee como texto y se interpreta aquí. */
+    private static JsonNode json(RestClient.ResponseSpec r) { String t = r.body(String.class); return JSON.readTree(t == null || t.isBlank() ? "{}" : t); }
     public boolean listo() { return cfg.listo(); }
 
     static Map<String, Object> cuerpo(Salida s) {
@@ -57,7 +61,7 @@ public class Whatsapp {
     /** Baja una nota de voz. El token solo viaja a servidores de Meta. */
     public byte[] audio(String id) {
         if (!id.matches("\\d{1,40}")) throw new IllegalArgumentException("Identificador de audio no válido");
-        JsonNode m = http.get().uri("/{v}/{id}", cfg.version(), id).header("Authorization", "Bearer " + cfg.token()).retrieve().body(JsonNode.class);
+        JsonNode m = json(http.get().uri("/{v}/{id}", cfg.version(), id).header("Authorization", "Bearer " + cfg.token()).retrieve());
         java.net.URI u = java.net.URI.create(m.path("url").asString(""));
         if (!"https".equals(u.getScheme()) || u.getHost() == null || !u.getHost().matches("(.+\\.)?(facebook\\.com|fbsbx\\.com|whatsapp\\.net)")) throw new IllegalStateException("La dirección del audio no es de Meta");
         if (Long.parseLong(m.path("file_size").asString("0")) > 6_000_000) throw new IllegalStateException("La nota de voz es demasiado larga");
@@ -65,7 +69,7 @@ public class Whatsapp {
     }
     /** El código de error de Meta dice la causa (190 token vencido, 131030 destinatario no autorizado…); su texto puede traer teléfonos. */
     private static String codigo(RestClientResponseException e) {
-        try { String c = new tools.jackson.databind.ObjectMapper().readTree(e.getResponseBodyAsString()).at("/error/code").asString(""); return c.matches("\\d{1,9}") ? " (código " + c + ")" : ""; } catch (RuntimeException x) { return ""; }
+        try { String c = JSON.readTree(e.getResponseBodyAsString()).at("/error/code").asString(""); return c.matches("\\d{1,9}") ? " (código " + c + ")" : ""; } catch (RuntimeException x) { return ""; }
     }
     /** Las dos palomitas azules. Es un detalle: si falla se anota y nada más. */
     public void leido(String waId) {
@@ -80,8 +84,8 @@ public class Whatsapp {
         for (String ruta : List.of(cfg.phoneId(), cfg.wabaId() + "/subscribed_apps")) {
             String que = ruta.equals(cfg.phoneId()) ? "token y número" : "cuenta suscrita a la app";
             try {
-                JsonNode r = http.get().uri("/" + cfg.version() + "/" + ruta).header("Authorization", "Bearer " + cfg.token()).retrieve().body(JsonNode.class);
-                boolean bien = r != null && (ruta.equals(cfg.phoneId()) ? !r.path("id").asString("").isEmpty() : !r.path("data").isEmpty());
+                JsonNode r = json(http.get().uri("/" + cfg.version() + "/" + ruta).header("Authorization", "Bearer " + cfg.token()).retrieve());
+                boolean bien = (ruta.equals(cfg.phoneId()) ? !r.path("id").asString("").isEmpty() : !r.path("data").isEmpty());
                 if (bien) LOG.info("WhatsApp, {}: bien", que); else LOG.warn("WhatsApp, {}: NO", que);
             } catch (RestClientResponseException e) { LOG.warn("WhatsApp, {}: Meta respondió {}{}", que, e.getStatusCode().value(), codigo(e));
             } catch (RuntimeException e) { LOG.warn("WhatsApp, {}: {}", que, e.getClass().getSimpleName()); }
@@ -89,8 +93,8 @@ public class Whatsapp {
     }
     public String enviar(Salida s) {
         try {
-            JsonNode r = http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(cuerpo(s)).retrieve().body(JsonNode.class);
-            String id = r == null ? "" : r.at("/messages/0/id").asString("");
+            JsonNode r = json(http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(cuerpo(s)).retrieve());
+            String id = r.at("/messages/0/id").asString("");
             if (id.isEmpty()) throw new Error("Meta no confirmó el mensaje", false, false);
             return id;
         } catch (RestClientResponseException e) {
