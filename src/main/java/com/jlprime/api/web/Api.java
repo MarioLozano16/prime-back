@@ -47,7 +47,7 @@ public class Api {
     // ---------- Vistas ----------
     public record Fila(Long id, Long clienteId, String cliente, String telefono, String canal, String tipo, boolean colega, String etapa, Instant etapaEn, boolean detenido, String reparto, String nivel, Long asesorId, String asesor,
                        String propiedad, String zona, BigDecimal presupuesto, String formaPago, String plazo, Instant llegoEn, Instant relojEn, Integer quedan, Instant atendidoEn, boolean baja, boolean botPausado, long version, boolean prueba, String temperatura,
-                       Long propiedadId, String ultimoTexto, Instant ultimoEn, String ultimoAutor, long sinResponder, String origen, String origenUrl) { }
+                       Long propiedadId, String ultimoTexto, Instant ultimoEn, String ultimoAutor, long sinResponder, String origen, String origenUrl, boolean de21) { }
     private static boolean esAsesor(Usuario u) { return u.rol.equals("ASESOR"); }
     Lead mio(Long id, Usuario u) {
         Lead l = leads.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
@@ -67,14 +67,15 @@ public class Api {
             Repos.Mensajes.Ultimo ult = us.get(l.id);
             boolean corre = List.of("AVISADO", "ACEPTADO").contains(l.reparto) && l.relojEn != null;
             return new Fila(l.id, c.id, c.nombre, c.telefono, l.canal, l.tipo, l.colega, l.etapa, l.etapaEn, topes.containsKey(l.etapa) && l.etapaEn.isBefore(ahora.minus(Duration.ofDays(topes.get(l.etapa)))),
-                    l.reparto, l.nivel, l.asesorId, a == null ? null : a.nombre, p == null ? null : p.clave + " · " + p.titulo, l.zona, l.presupuesto, l.formaPago, l.plazo, l.llegoEn, l.relojEn,
+                    l.reparto, l.nivel, l.asesorId, a == null ? l.asesorExterno : a.nombre, p == null ? null : p.clave + " · " + p.titulo, l.zona, l.presupuesto, l.formaPago, l.plazo, l.llegoEn, l.relojEn,
                     corre ? (int) Math.max(0, l.plazoMin - Horario.minutos(l.relojEn, ahora)) : null, l.atendidoEn, c.baja, l.botPausado, l.version, c.prueba, l.temperatura, l.propiedadId,
-                    ult == null ? null : ult.getTexto().substring(0, Math.min(160, ult.getTexto().length())), ult == null ? null : ult.getEn(), ult == null ? null : ult.getAutor(), ult == null ? 0 : ult.getPendientes(), l.origen, l.origenUrl);
+                    ult == null ? null : ult.getTexto().substring(0, Math.min(160, ult.getTexto().length())), ult == null ? l.seguimientoEn : ult.getEn(), ult == null ? null : ult.getAutor(), ult == null ? 0 : ult.getPendientes(), l.origen, l.origenUrl, l.importadoEn != null);
         }).toList();
     }
-    @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u) {
-        PageRequest p = PageRequest.of(0, 500);
-        return filas(!esAsesor(u) ? leads.recientes(u.prueba, p) : u.asesorId == null ? List.of() : leads.findByAsesorIdOrderByLlegoEnDesc(u.asesorId, p));
+    /** Sin «todos», lo que se mueve aquí; con «todos», también el historial traído de 21Online. */
+    @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u, @RequestParam(defaultValue = "false") boolean todos) {
+        PageRequest p = PageRequest.of(0, todos ? 5000 : 500);
+        return filas(!esAsesor(u) ? todos ? leads.recientes(u.prueba, p) : leads.vivos(u.prueba, p) : u.asesorId == null ? List.of() : leads.findByAsesorIdOrderByLlegoEnDesc(u.asesorId, p));
     }
     public record MensajeVista(Long id, String autor, String quien, String canal, String texto, Instant en, String estado, String error) { }
     public record Detalle(Fila lead, List<MensajeVista> mensajes, List<LeadEvento> historia, List<Cita> citas, boolean puedeEscribir, String porQueNo) { }
@@ -166,14 +167,16 @@ public class Api {
 
     // ---------- Tablero ----------
     @GetMapping("/tablero") public Map<String, Object> tablero(@AuthenticationPrincipal Usuario u) {
-        List<Fila> todos = leads(u); Instant hoy = d.reloj.hoy();
+        List<Fila> todos = leads(u, false); Instant hoy = d.reloj.hoy();
         List<Fila> deHoy = todos.stream().filter(l -> !l.llegoEn.isBefore(hoy)).toList();
         OptionalDouble min = deHoy.stream().filter(l -> l.atendidoEn != null).mapToLong(l -> Horario.minutos(l.llegoEn, l.atendidoEn)).average();
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("llegaron", deHoy.size()); r.put("atendidos", deHoy.stream().filter(l -> l.atendidoEn != null).count());
         r.put("esperan", todos.stream().filter(l -> !l.reparto.equals("ATENDIDO") && !List.of("GANADO", "PERDIDO").contains(l.etapa)).count());
         r.put("minutos", min.isPresent() ? Math.round(min.getAsDouble()) : null);
-        r.put("etapas", ETAPAS.stream().map(e -> Map.of("etapa", e, "total", todos.stream().filter(l -> l.etapa.equals(e)).count(), "detenidos", todos.stream().filter(l -> l.etapa.equals(e) && l.detenido).count())).toList());
+        Map<String, Long> cuantos = new HashMap<>();
+        if (esAsesor(u)) todos.forEach(l -> cuantos.merge(l.etapa, 1L, Long::sum)); else leads.porEtapa(u.prueba).forEach(x -> cuantos.put((String) x[0], (Long) x[1]));
+        r.put("etapas", ETAPAS.stream().map(e -> Map.of("etapa", e, "total", cuantos.getOrDefault(e, 0L), "detenidos", todos.stream().filter(l -> l.etapa.equals(e) && l.detenido).count())).toList());
         r.put("alertas", alertas.findByResueltaFalseOrderByUrgenteDescEnDesc().stream().filter(a -> a.leadId == null ? !u.prueba && List.of("ADMIN", "DIRECCION").contains(u.rol) : todos.stream().anyMatch(l -> l.id.equals(a.leadId))).limit(50).toList());
         r.put("abierto", Horario.abierto(d.reloj.mx())); r.put("whatsapp", wa.listo()); r.put("bot", d.botActivo());
         return r;

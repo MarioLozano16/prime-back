@@ -56,11 +56,11 @@ class PortalTest extends Base {
         Cliente21 api = new Cliente21(new Config(null, null, null, false, null, null, false, null, null, new Config.C21(true, "https://x", "k", "656"), null, null)) {
             @Override public tools.jackson.databind.JsonNode leer(String ruta, Map<String, String> q) {
                 pedido.add(q); if (q.get("page").equals("1")) return new ObjectMapper().readTree("[{\"id\":7,\"clave\":\"999998--656\"}]"); return new ObjectMapper().readTree("""
-                    [{"clave":"555555","precioVenta":"1.00","status":"cancelada","descripcion":"<p>Casa con roof garden. 777 123 4567. Precio de oferta $2,500,000. También se renta amueblada. Ya está apartada.</p>","alberca":true,"ocultarPrecioInternet":true,"calle":"Calle Secreta",
+                    [{"id":555555,"clave":"","precioVenta":"1.00","status":"cancelada","descripcion":"<p>Casa con roof garden. 777 123 4567. Precio de oferta $2,500,000. También se renta amueblada. Ya está apartada.</p>","alberca":true,"ocultarPrecioInternet":true,"calle":"Calle Secreta",
                       "fotos":[{"orden":2,"path":"https://f.example/2.jpg"},{"orden":1,"path":"https://f.example/1.jpg"},{"orden":3,"path":"uploads/656/x.jpg"}]},{"clave":"999999--656","descripcion":"No pedida"}]""");
             }
         };
-        anterior.completar(api); anterior.completar(api); assertThat(pedido).containsExactly(Map.of("page", "1", "status", "enPromocion", "idAfiliados", ""), Map.of("page", "2", "status", "enPromocion", "idAfiliados", "")); assertThat(propiedades.count()).isEqualTo(1);
+        anterior.completar(api); anterior.completar(api); assertThat(pedido).containsExactly(Map.of("page", "1", "status", "enPromocion", "idAfiliados", ""), Map.of("page", "2", "status", "enPromocion", "idAfiliados", ""), Map.of("page", "3", "status", "enPromocion", "idAfiliados", "")); assertThat(propiedades.count()).isEqualTo(1);
         Propiedad p = propiedades.findByClaveIgnoreCase("555555--656").orElseThrow(); assertThat(p.precio).isEqualByComparingTo("3000000"); assertThat(p.estado).isEqualTo("ACTIVA"); assertThat(p.fotoUrl).isEqualTo("https://f.example/1.jpg");
         assertThat(p.descripcion).contains("roof garden", "Con alberca").doesNotContain("4567", "Secreta", "2,500,000", "renta", "apartada"); assertThat(importador.ultima(null).orElseThrow().fuente()).isEqualTo("EXCEL");
         importador.aplicar(List.of(C21Test.fila("555555", "3000000", "Activo")), null, "EXCEL", reloj.t, null); p = propiedades.findByClaveIgnoreCase("555555--656").orElseThrow(); assertThat(propiedades.count()).isEqualTo(1); assertThat(p.descripcion).contains("roof garden"); assertThat(p.fotoUrl).isNotNull();

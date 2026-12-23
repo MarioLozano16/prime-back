@@ -130,7 +130,7 @@ public class Reportes {
         List<Caso> cs = jdbc.query("""
                 select l.id, c.nombre, l.canal, l.etapa in ('GANADO','PERDIDO') cerrado, s.nombre asesor, l.llego_en, (select min(e.en) from lead_evento e where e.lead_id = l.id and e.tipo = 'ATENDIDO' and e.en >= l.llego_en and e.en < ?) atendido,
                   (select count(distinct e.asesor_id) from lead_evento e where e.lead_id = l.id and e.tipo = 'ASIGNADO' and e.en < ?) asesores
-                from lead l join cliente c on c.id = l.cliente_id and not c.prueba left join asesor s on s.id = l.asesor_id where l.llego_en >= ? and l.llego_en < ? and l.etapa <> 'OTRO' order by l.llego_en, l.id""",
+                from lead l join cliente c on c.id = l.cliente_id and not c.prueba left join asesor s on s.id = l.asesor_id where l.llego_en >= ? and l.llego_en < ? and l.externo_id is null and l.etapa <> 'OTRO' order by l.llego_en, l.id""",
                 (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8)), ts(a), ts(a), ts(de), ts(a));
         return new Jornada(cs, n("select count(*) from falta f join asesor s on s.id = f.asesor_id and not s.prueba where f.cuenta and not f.quitada and f.en >= ? and f.en < ?", ts(de), ts(a)));
     }
@@ -167,7 +167,7 @@ public class Reportes {
         var x = java.sql.Timestamp.from(de); var y = java.sql.Timestamp.from(a);
         String real = " l join cliente c on c.id = l.cliente_id and not c.prueba ", ev = "select count(*) from lead_evento e join lead l on l.id = e.lead_id join cliente c on c.id = l.cliente_id and not c.prueba where e.en >= ? and e.en < ? and e.tipo = ";
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("Clientes que llegaron", n("select count(*) from lead" + real + "where llego_en >= ? and llego_en < ?", x, y));
+        m.put("Clientes que llegaron", n("select count(*) from lead" + real + "where externo_id is null and llego_en >= ? and llego_en < ?", x, y));
         m.put("Atendidos por su asesor", n("select count(*) from lead" + real + "where atendido_en >= ? and atendido_en < ?", x, y));
         m.put("Minutos promedio del aviso al primer mensaje", n("select coalesce(round(avg(extract(epoch from atendido_en - coalesce(aviso_en, asignado_en)) / 60)), 0)::bigint from lead" + real + "where atendido_en >= ? and atendido_en < ? and atendido_en >= coalesce(aviso_en, asignado_en)", x, y));
         m.put("Pasaron a otro asesor", n(ev + "'PASA'", x, y));

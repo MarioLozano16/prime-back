@@ -10,9 +10,9 @@ import java.util.UUID;
     public Long clienteId, propiedadId, asesorId;
     public String canal, tipo = "SIN_TIPO", etapa = "NUEVO", motivoCierre, reparto = "PENDIENTE", nivel;
     public boolean colega, saludado, botPausado;
-    public Instant etapaEn, llegoEn, asignadoEn, avisoEn, relojEn, aceptadoEn, atendidoEn;
+    public Instant etapaEn, llegoEn, asignadoEn, avisoEn, relojEn, aceptadoEn, atendidoEn, seguimientoEn, importadoEn;
     public int plazoMin, recordatorios;
-    public String zona, formaPago, plazo, pregunta, necesidades, resumen, temperatura, origen, origenUrl;
+    public String zona, formaPago, plazo, pregunta, necesidades, resumen, temperatura, origen, origenUrl, externoId, asesorExterno;
     public BigDecimal presupuesto;
     @Version public long version;
 

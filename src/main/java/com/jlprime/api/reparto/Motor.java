@@ -58,11 +58,7 @@ public class Motor {
             if (suyo != null) { dar(l, suyo, "SU_ASESOR", d.numero("guardia_minutos")); avisar(l, suyo, ""); return; }
             Asesor de21 = d.cartera(clientes.findById(l.clienteId).orElseThrow().telefono).flatMap(asesores::findById).filter(a -> a.prueba == prueba(l)).orElse(null);
             if (de21 != null && de21.recibe && !de21.estado.equals("APAGADO")) { dar(l, de21, "SU_ASESOR", d.numero("guardia_minutos")); avisar(l, de21, " Ya es tu cliente en 21Online"); return; }
-            if (de21 != null) {                                  // tiene dueño pero no recibe aquí: decide una persona, no se le da a otro
-                l.reparto = "MANUAL"; l.nivel = "MANUAL"; l.asesorId = null; l.relojEn = d.reloj.ahora(); l.recordatorios = 0;
-                d.evento(l, "A_LA_OFICINA", "En 21Online ya lo atiende " + de21.nombre + ", que no recibe clientes aquí", "sistema");
-                d.alerta(l, "YA_EN_21ONLINE", "En 21Online este cliente ya es de " + de21.nombre + ", que aquí no recibe clientes: asígnenlo a mano", true); return;
-            }
+            if (de21 != null) { deOtro(l, de21); return; }
         }
         Propiedad p = l.propiedadId == null ? null : propiedades.findById(l.propiedadId).orElseThrow();
         boolean ofrece = l.tipo.equals("VENDEDOR") || l.tipo.equals("ARRENDADOR");
@@ -104,6 +100,13 @@ public class Motor {
         if (listas != null && l.llegoEn.isBefore(t.toLocalDate().atTime(Horario.ABRE).atZone(Horario.ZONA).toInstant()))
             listas.computeIfAbsent(g.id, k -> new ArrayList<>()).add(l);
         else avisar(l, g, "");
+    }
+
+    /** Tiene dueño pero no recibe aquí: decide una persona, no se le da a otro. */
+    private void deOtro(Lead l, Asesor a) {
+        l.reparto = "MANUAL"; l.nivel = "MANUAL"; l.asesorId = null; l.relojEn = d.reloj.ahora(); l.recordatorios = 0;
+        d.evento(l, "A_LA_OFICINA", "En 21Online ya lo atiende " + a.nombre + ", que no recibe clientes aquí", "sistema");
+        d.alerta(l, "YA_EN_21ONLINE", "En 21Online este cliente ya es de " + a.nombre + ", que aquí no recibe clientes: asígnenlo a mano", true);
     }
 
     /** Lo que llegó de noche: un solo mensaje por asesor y 10 minutos por cada cliente, desde las 9:10. */
@@ -288,6 +291,7 @@ public class Motor {
         if (l.etapa.equals("OTRO")) return;                       // no es cliente: que vuelva a escribir no molesta a nadie
         Asesor a = l.asesorId == null ? null : asesores.findById(l.asesorId).orElse(null);
         if (a == null) { l.reparto = "PENDIENTE"; return; }
+        if (l.externoId != null && (!a.recibe || a.estado.equals("APAGADO"))) { deOtro(l, a); return; }
         if (!Horario.abierto(d.reloj.mx())) {                    // de noche no se molesta al asesor: al abrir se le avisa primero a él
             l.reparto = "PENDIENTE"; l.relojEn = null; d.evento(l, "EN_ESPERA", "Volvió a escribir con la oficina cerrada; " + a.nombre + " recibe el aviso al abrir", "sistema"); return;
         }

@@ -38,7 +38,10 @@ public interface Repos {
         List<Lead> enReparto();
         @Query("select count(l) from Lead l where l.asesorId = ?1 and l.etapa not in ('GANADO','PERDIDO')") long abiertosDe(Long asesor);
         @Query("select l from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 order by l.llegoEn desc") List<Lead> recientes(boolean prueba, Pageable p);
+        /** Lo que se mueve aquí: lo traído de 21Online cuenta cuando escribe o espera a alguien. */
+        @Query("select l from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 and (l.externoId is null or l.reparto <> 'ATENDIDO' or exists (select 1 from Mensaje m where m.leadId = l.id)) order by l.llegoEn desc") List<Lead> vivos(boolean prueba, Pageable p);
         List<Lead> findByAsesorIdOrderByLlegoEnDesc(Long a, Pageable p);
+        @Query("select l.etapa, count(l) from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 group by l.etapa") List<Object[]> porEtapa(boolean prueba);
         List<Lead> findByEtapaIn(Collection<String> etapas);
     }
     interface Eventos extends JpaRepository<LeadEvento, Long> {

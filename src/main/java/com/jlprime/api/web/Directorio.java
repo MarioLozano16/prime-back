@@ -22,8 +22,8 @@ import tools.jackson.databind.*;
 public class Directorio {
     public record Renglon(String nombre, String accion, String motivo) { }
     public record Plan(String que, int total, Map<String, Long> cuenta, String huella, List<Renglon> filas) { }
-    private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Datos d; private final ObjectMapper json; private final org.springframework.jdbc.core.JdbcTemplate jdbc;
-    public Directorio(Repos.Asesores asesores, Repos.Guardias guardias, Datos d, ObjectMapper json, org.springframework.jdbc.core.JdbcTemplate jdbc) { this.jdbc = jdbc; this.asesores = asesores; this.guardias = guardias; this.d = d; this.json = json; }
+    private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Datos d; private final ObjectMapper json; private final org.springframework.jdbc.core.JdbcTemplate jdbc; private final Prospectos21 prospectos;
+    public Directorio(Repos.Asesores asesores, Repos.Guardias guardias, Datos d, ObjectMapper json, org.springframework.jdbc.core.JdbcTemplate jdbc, Prospectos21 prospectos) { this.prospectos = prospectos; this.jdbc = jdbc; this.asesores = asesores; this.guardias = guardias; this.d = d; this.json = json; }
 
     @Transactional(readOnly = true) @PostMapping public Plan revisar(@RequestParam MultipartFile archivo) { return plan(leer(archivo), false); }
     @Transactional @PostMapping("/aplicar") public Plan aplicar(@RequestParam MultipartFile archivo, @RequestParam String huella, @AuthenticationPrincipal Usuario u) {
@@ -34,13 +34,17 @@ public class Directorio {
 
     private Plan plan(List<Map<String, String>> fs, boolean guarda) {
         if (fs.isEmpty()) throw new IllegalArgumentException("El archivo no trae personas ni guardias");
+        if (Prospectos21.es(fs.getFirst())) return plan("PROSPECTOS", fs, prospectos.plan(fs, asesores.findAll().stream().filter(a -> !a.prueba).toList(), guarda));
         boolean esGuardias = fs.getFirst().containsKey("fecha") && fs.getFirst().containsKey("asesor");
         boolean esCartera = !esGuardias && fs.getFirst().containsKey("asesor") && (fs.getFirst().containsKey("teléfono") || fs.getFirst().containsKey("telefono"));
         if (!esGuardias && !esCartera && !fs.getFirst().containsKey("nombre")) throw new IllegalArgumentException("Faltan columnas. Directorio: nombre, teléfono, correo, puesto, recibe. Guardias: fecha, asesor, inicio, fin. Clientes de 21Online: teléfono, asesor.");
         List<Asesor> gente = new ArrayList<>(asesores.findAll().stream().filter(a -> !a.prueba).toList()); List<Renglon> r = new ArrayList<>(); Set<String> vistos = new HashSet<>();
         for (Map<String, String> f : fs) r.add(esGuardias ? guardia(f, gente, vistos, guarda) : esCartera ? cartera(f, gente, vistos, guarda) : persona(f, gente, vistos, guarda));
+        return plan(esGuardias ? "GUARDIAS" : esCartera ? "CARTERA" : "DIRECTORIO", fs, r);
+    }
+    private static Plan plan(String que, List<Map<String, String>> fs, List<Renglon> r) {
         Map<String, Long> cuenta = new LinkedHashMap<>(); for (String a : List.of("NUEVA", "CAMBIA", "IGUAL", "OMITIDA", "ERROR")) cuenta.put(a, r.stream().filter(x -> x.accion.equals(a)).count());
-        return new Plan(esGuardias ? "GUARDIAS" : esCartera ? "CARTERA" : "DIRECTORIO", fs.size(), cuenta, Integer.toHexString((r.toString() + fs).hashCode()), r);
+        return new Plan(que, fs.size(), cuenta, Integer.toHexString((r.toString() + fs).hashCode()), r);
     }
     /** La misma persona se reconoce por teléfono o correo; por nombre solo si es idéntico y sus datos no se contradicen. */
     private Renglon persona(Map<String, String> f, List<Asesor> gente, Set<String> vistos, boolean guarda) {
@@ -95,6 +99,7 @@ public class Directorio {
     private List<Map<String, String>> leer(MultipartFile archivo) {
         byte[] b; try { b = archivo.getBytes(); } catch (IOException e) { throw new IllegalArgumentException("No se pudo leer el archivo"); }
         if (b.length < 2 || b[0] == 'P') return Excel.leer(b);
+        String t = new String(b, java.nio.charset.StandardCharsets.UTF_8).replaceFirst("^\uFEFF", ""); if (t.regionMatches(true, 0, "id,", 0, 3) || t.regionMatches(true, 0, "\"id\",", 0, 5)) return Prospectos21.csv(t);
         JsonNode j; try { j = json.readTree(b); } catch (RuntimeException e) { throw new IllegalArgumentException("El archivo no es un Excel ni un .json válido"); }
         List<Map<String, String>> r = new ArrayList<>();
         if (j.has("personas")) j.path("personas").properties().forEach(p -> { JsonNode x = p.getValue(); r.add(Map.of("nombre", p.getKey(), "teléfono", x.path("telefono_21online").asString(""), "correo", x.path("correo").asString(""), "puesto", x.path("puesto").asString(""),
@@ -104,5 +109,5 @@ public class Directorio {
     }
     private static String v(Map<String, String> f, String k) { return f.getOrDefault(k, f.getOrDefault(k.replace("é", "e"), "")).strip(); }
     private static LocalTime hora(String t, LocalTime si) { return t.isEmpty() ? si : t.matches("0?\\.\\d+") ? LocalTime.ofSecondOfDay(Math.round(Double.parseDouble(t) * 1440) * 60) : LocalTime.parse(t.length() == 4 ? "0" + t : t.substring(0, 5)); }
-    private static String llano(String t) { return Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase().replaceAll("\\s+", " ").strip(); }
+    static String llano(String t) { return Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase().replaceAll("\\s+", " ").strip(); }
 }

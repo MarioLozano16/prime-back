@@ -117,6 +117,28 @@ class ReportesTest extends Base {
             directorio.aplicar(f, p.huella(), null); assertThat(jdbc.queryForObject("select count(*) from cartera", Long.class)).isEqualTo(1); assertThat(clientes.count()).isZero(); assertThat(directorio.revisar(f).cuenta()).containsEntry("IGUAL", 1L);
         } finally { SecurityContextHolder.clearContext(); }
     }
+    @Test void losProspectosDe21OnlineEntranUnaVezYSinAvisarANadie() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("x", "x", AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
+        try {
+            a("2026-12-16T11:00"); Asesor ana = asesor("Ana Uno", "7770000001"), beto = asesor("Beto Dos", "7770000002"); beto.estado = "APAGADO"; asesores.save(beto); destino();
+            String cab = "ID,Name,Email,Phone,Stage,Temperature,Lead Type,Estimated Value,Source,Assigned User,Next Follow-Up,Last Follow-Up,Last Stage Moved,Created At,Client Tags\r\n", z = "T10:00:00+00:00";
+            String filas = "a1,\"Uno, S.A.\",uno@x.mx,5217771110001,Contactado,warm,Comprador,2500000.00,Manual,ANA UNO,,2026-12-10" + z + ",,2026-12-01" + z + ",comprador\r\n"
+                    + "a2,Uno viejo,,+527771110001,Nuevo,,,0.00,,Beto Dos,,,,2026-11-01" + z + ",\r\n" + "a3,Uno perdido,,7771110001,Cerrado Perdido,,,0.00,,Beto Dos,,,,2026-10-01" + z + ",\r\n"
+                    + "a4,Dos,,52017771110002,Negociación,,,0.00,mercadolibre,Beto Dos,,,,2026-12-16" + z + ",\r\n" + "a5,Tres,UNO@x.mx,,Visita,,,0.00,instagram,Quien Se Fue,,,,2026-12-02" + z + ",\r\n" + "a6,Cuatro,,17841400000000000,Nuevo,,,0.00,instagram,Quien Se Fue,,,,2026-12-02" + z + ",\r\n";
+            var f = json("\uFEFF" + cab + filas); Directorio.Plan p = directorio.revisar(f); assertThat(leads.count()).isZero();
+            assertThat(p.que()).isEqualTo("PROSPECTOS"); assertThat(p.cuenta()).containsEntry("NUEVA", 4L).containsEntry("OMITIDA", 2L).containsEntry("ERROR", 0L);
+            directorio.aplicar(f, p.huella(), null); assertThat(clientes.count()).isEqualTo(3); assertThat(directorio.revisar(f).cuenta()).containsEntry("NUEVA", 0L).containsEntry("CAMBIA", 0L).containsEntry("IGUAL", 4L);
+            motor.vuelta(); reportes.alertas(); envia(); assertThat(enviados).isEmpty(); assertThat(jdbc.queryForObject("select count(*) from alerta", Long.class)).isZero();
+            assertThat(jdbc.queryForObject("select asesor_id from cartera where telefono = '7771110001'", Long.class)).isEqualTo(ana.id);
+
+            Lead uno = llega("7771110001", "Hola, sigo interesado", null); envia();            // vuelve a escribir: mismo expediente y mismo asesor
+            assertThat(uno.externoId).isEqualTo("a1"); assertThat(clientes.count()).isEqualTo(3); assertThat(ver(uno).asesorId).isEqualTo(ana.id); assertThat(enviados.stream().filter(s -> s.para.equals("ASESOR"))).singleElement().satisfies(s -> assertThat(s.asesorId).isEqualTo(ana.id));
+            enviados.clear(); Lead dos = llega("7771110002", "Hola", null); envia();             // su asesor no recibe aquí: decide la oficina
+            assertThat(ver(dos).reparto).isEqualTo("MANUAL"); assertThat(enviados.stream().filter(s -> s.para.equals("ASESOR"))).isEmpty();
+            var g = json(cab + filas.replace("Contactado", "Visita").replace("Quien Se Fue", "Ana Uno")); Directorio.Plan q = directorio.revisar(g);
+            assertThat(q.cuenta()).containsEntry("CAMBIA", 1L).containsEntry("NUEVA", 0L); directorio.aplicar(g, q.huella(), null); assertThat(ver(uno).etapa).isEqualTo("CONTACTADO");      // lo que ya se trabaja aquí no se pisa
+        } finally { SecurityContextHolder.clearContext(); }
+    }
     @SafeVarargs private static MockMultipartFile excel(List<String>... filas) {
         StringBuilder h = new StringBuilder("<worksheet><sheetData>"); int n = 0;
         for (List<String> f : filas) { n++; h.append("<row>"); for (int i = 0; i < f.size(); i++) h.append("<c r=\"").append((char) ('A' + i)).append(n).append("\" t=\"inlineStr\"><is><t>").append(f.get(i)).append("</t></is></c>"); h.append("</row>"); }
