@@ -6,7 +6,7 @@
 - CRM: `https://prime-front-drab.vercel.app`. Entrada de demostración sin contraseña, solo con datos ficticios (`JLPRIME_DEMO`).
 - Base `jlprime-db` en Render, plan `0.1c-256mb`, de pago. `render.yaml` fija los dos planes para que un despliegue no los cambie.
 - OpenAI conectado. `gpt-6-luna` probado de verdad con un cliente ficticio; `gpt-6.2-sol` integrado y probado solo con una IA simulada.
-- WhatsApp de prueba: recibe y contesta con la IA, solo con el número autorizado (`WHATSAPP_SOLO_NUMEROS`). En el piloto tampoco sale nada a otro teléfono, ni a asesores ni a dirección.
+- WhatsApp: número propio del bot, abierto a todos desde el 23-dic-2026 (`WHATSAPP_SOLO_NUMEROS` vacía). Con un número ahí vuelve el piloto: solo se habla con ese teléfono y no sale nada a asesores ni a dirección.
 - Token de Meta permanente (usuario del sistema, sin vencimiento) y las 13 plantillas aprobadas en la cuenta de prueba. Falta una prueba real de ida y vuelta con ese token.
 - Los reportes de las 9:00 y 20:30 se guardan siempre y, en el piloto, van al número autorizado con la marca «piloto».
 - El inventario, el directorio y las guardias reales se importan desde el CRM con cuenta de administrador; todavía no están en producción.
