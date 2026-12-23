@@ -91,4 +91,10 @@ class PortalTest extends Base {
         assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().fotoUrl).isEqualTo("https://res.example/1.jpg"); assertThat(c.estado(true)).containsEntry("guardadas", 2L);
         portal.sincronizar(base, 0); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().fotoUrl).isEqualTo("https://res.example/1.jpg");
     }
+    @Test void cloudinaryAceptaLosDatosPorSeparado() {
+        String k = "123456789012345", x = "abcdefghijklmnopqrstuvwxyz1", todo = k + ":" + x + "@nube";
+        assertThat(Cloudinary.direccion("", k, x, "nube")).isEqualTo(todo); assertThat(Cloudinary.direccion(k, "", x, "nube")).isEqualTo(todo); assertThat(Cloudinary.direccion(" CLOUDINARY_API_SECRET=" + x, k + "\n", "", "nube")).isEqualTo(todo);
+        assertThat(Cloudinary.direccion(x, "", k, "nube")).isEqualTo(todo); assertThat(Cloudinary.direccion("cloudinary://1:2@otra", k, x, "nube")).isEqualTo("cloudinary://1:2@otra");
+        assertThat(Cloudinary.direccion(k, "", "", "nube")).isEmpty(); assertThat(Cloudinary.direccion("", k, k, "nube")).isEmpty(); assertThat(new Cloudinary(todo, jdbc, "http://x").listo()).isTrue();
+    }
 }

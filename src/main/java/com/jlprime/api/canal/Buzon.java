@@ -49,11 +49,31 @@ public class Buzon {
         final String waId = id; final Whatsapp.Error err = error;
         tx.executeWithoutResult(t -> {
             Salida x = salidas.findById(s.id).orElseThrow();
-            if (err == null) { x.estado = "ENVIADA"; x.waId = waId; x.error = null; aviso(x, true); }
+            if (err == null) { x.estado = "ENVIADA"; x.waId = waId; x.error = null; aviso(x, true); d.resolver("WHATSAPP_SIN_LLAVE"); }
+            else if (err.sinLlave) esperar(x);
             else if (err.reintentar && x.intentos < 4) { x.estado = "PENDIENTE"; x.noAntes = d.reloj.ahora().plusSeconds(15L << x.intentos); x.error = err.getMessage(); }
             else fallo(x, err.getMessage() + (err.seguro ? "" : ". No se sabe si llegó"));
         });
         return true;
+    }
+    /** La llave de Meta venció: Meta no lo recibió, así que se guarda y sale solo cuando haya llave nueva. Antes de salir se vuelve a validar. */
+    private void esperar(Salida x) {
+        Instant ahora = d.reloj.ahora(), ultimo = x.clienteId == null ? null : clientes.findById(x.clienteId).map(c -> c.ultimoEntranteEn).orElse(null);
+        x.estado = "PENDIENTE"; x.intentos--; x.noAntes = ahora.plusSeconds(120); x.error = "En espera: la llave de WhatsApp venció";
+        Instant tope = x.creadaEn.plus(Duration.ofHours(x.para.equals("CLIENTE") ? 23 : x.para.equals("ASESOR") ? 12 : 6));
+        if (ultimo != null && ultimo.plus(Duration.ofHours(23)).isBefore(tope)) tope = ultimo.plus(Duration.ofHours(23));
+        if (x.venceEn != null && tope.isAfter(x.venceEn)) x.venceEn = tope;
+        avisarLlave();
+    }
+    private void avisarLlave() { d.alertaDelDia("WHATSAPP_SIN_LLAVE", "WhatsApp no puede enviar: la llave de Meta venció. Los clientes se siguen registrando y los mensajes esperan. Pongan la llave nueva en Render (WHATSAPP_ACCESS_TOKEN)."); }
+    /** Cada hora: si la llave ya no sirve o vence en menos de tres días, dirección se entera antes que los clientes. */
+    public void llave() {
+        if (!wa.listo()) return;
+        wa.revisar();
+        tx.executeWithoutResult(t -> {
+            if (wa.sinLlave()) avisarLlave(); else d.resolver("WHATSAPP_SIN_LLAVE");
+            if (wa.vence() != null && wa.vence().isBefore(d.reloj.ahora().plus(Duration.ofDays(3)))) d.alertaDelDia("WHATSAPP_POR_VENCER", "La llave de WhatsApp vence el " + wa.vence().atZone(Horario.ZONA).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM 'a las' HH:mm")) + ". Hay que poner una que no venza."); else d.resolver("WHATSAPP_POR_VENCER");
+        });
     }
     /** Las personas ficticias nunca reciben nada por WhatsApp. */
     private boolean prueba(Salida s) { return s.para.equals("DIRECCION") ? false : s.para.equals("ASESOR") ? asesores.findById(s.asesorId).orElseThrow().prueba : clientes.findById(s.clienteId).orElseThrow().prueba; }

@@ -16,9 +16,15 @@ public class Whatsapp {
     private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
     /** seguro=true: Meta lo rechazó y no llegó. false: no se sabe si salió, así que no se repite. */
     public static class Error extends RuntimeException {
-        public final boolean seguro, reintentar;
-        Error(String m, boolean seguro, boolean reintentar) { super(m); this.seguro = seguro; this.reintentar = reintentar; }
+        public final boolean seguro, reintentar, sinLlave;
+        Error(String m, boolean seguro, boolean reintentar) { this(m, seguro, reintentar, false); }
+        public Error(String m, boolean seguro, boolean reintentar, boolean sinLlave) { super(m); this.seguro = seguro; this.reintentar = reintentar; this.sinLlave = sinLlave; }
     }
+    /** Meta ya no acepta la llave (venció o la revocaron) y cuándo vence la que hay; null si no vence o no se sabe. */
+    private volatile boolean sinLlave; private volatile java.time.Instant vence;
+    public boolean sinLlave() { return sinLlave; }
+    public java.time.Instant vence() { return vence; }
+    private void anotar(RestClientResponseException e) { if (codigo(e).contains("código 190")) sinLlave = true; }
     private final Config.Whatsapp cfg; private final RestClient http;
     @org.springframework.beans.factory.annotation.Autowired public Whatsapp(Config cfg) { this(cfg, "https://graph.facebook.com"); }
     public Whatsapp(Config cfg, String url) {
@@ -86,7 +92,7 @@ public class Whatsapp {
         if (!listo()) { LOG.warn("WhatsApp sin configurar"); return; }
         String paso = "token y número";
         try {
-            ver(cfg.phoneId(), cfg.token()); LOG.info("WhatsApp, {}: bien", paso);
+            ver(cfg.phoneId(), cfg.token()); sinLlave = false; LOG.info("WhatsApp, {}: bien", paso);
             paso = "app del token"; JsonNode app = ver("app", cfg.token()); String id = app.path("id").asString(""); LOG.info("WhatsApp, {}: {} ({})", paso, app.path("name").asString("?"), id);
             paso = "webhook de esa app";       // Solo contesta si META_APP_SECRET es de la misma app que el token.
             for (JsonNode w : ver(id + "/subscriptions", id + "|" + cfg.appSecret()).path("data")) {
@@ -95,8 +101,8 @@ public class Whatsapp {
             }
             paso = "permisos del token";
             JsonNode t = json(http.get().uri("/" + cfg.version() + "/debug_token?input_token={t}", cfg.token()).header("Authorization", "Bearer " + id + "|" + cfg.appSecret()).retrieve()).path("data");
-            List<String> permisos = new java.util.ArrayList<>(); t.path("scopes").forEach(x -> permisos.add(x.asString(""))); long vence = t.path("expires_at").asLong(0);
-            LOG.info("WhatsApp, {}: {} {} vence={}", paso, t.path("type").asString("?"), permisos, vence == 0 ? "nunca" : java.time.Instant.ofEpochSecond(vence));
+            List<String> permisos = new java.util.ArrayList<>(); t.path("scopes").forEach(x -> permisos.add(x.asString(""))); long fin = t.path("expires_at").asLong(0); vence = fin == 0 ? null : java.time.Instant.ofEpochSecond(fin);
+            LOG.info("WhatsApp, {}: {} {} vence={}", paso, t.path("type").asString("?"), permisos, fin == 0 ? "nunca" : vence);
             t.path("granular_scopes").forEach(g -> LOG.info("WhatsApp, permiso {} limitado a {}", g.path("scope").asString(""), g.path("target_ids")));
             if (!permisos.contains("whatsapp_business_messaging")) LOG.warn("WhatsApp: al token le falta whatsapp_business_messaging, no puede enviar ni marcar como leído");
             paso = "cuenta suscrita a la app"; boolean esta = false;
@@ -108,7 +114,7 @@ public class Whatsapp {
             paso = "suscribir la cuenta a la app"; LOG.warn("WhatsApp: la cuenta no estaba suscrita a esta app, por eso no llegaban mensajes");
             boolean bien = json(http.post().uri("/" + cfg.version() + "/" + cfg.wabaId() + "/subscribed_apps").header("Authorization", "Bearer " + cfg.token()).retrieve()).path("success").asBoolean(false);
             if (bien) LOG.info("WhatsApp, {}: bien", paso); else LOG.warn("WhatsApp, {}: NO", paso);
-        } catch (RestClientResponseException e) { LOG.warn("WhatsApp, {}: Meta respondió {}{}", paso, e.getStatusCode().value(), codigo(e));
+        } catch (RestClientResponseException e) { anotar(e); LOG.warn("WhatsApp, {}: Meta respondió {}{}", paso, e.getStatusCode().value(), codigo(e));
         } catch (RuntimeException e) { LOG.warn("WhatsApp, {}: {}", paso, e.getClass().getSimpleName()); }
     }
     /** Lo que se manda fuera de las 24 horas necesita plantilla aprobada. En la cuenta del piloto crea las que falten y dice cómo va cada una; en la institucional solo mira. */
@@ -131,10 +137,12 @@ public class Whatsapp {
             JsonNode r = json(http.post().uri("/{v}/{id}/messages", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(cuerpo(s)).retrieve());
             String id = r.at("/messages/0/id").asString("");
             if (id.isEmpty()) throw new Error("Meta no confirmó el mensaje", false, false);
+            sinLlave = false;
             return id;
         } catch (RestClientResponseException e) {
             int c = e.getStatusCode().value();
-            throw new Error("Meta respondió " + c + codigo(e), c < 500, c == 429);
+            anotar(e); boolean llave = codigo(e).contains("código 190");
+            throw new Error("Meta respondió " + c + codigo(e), c < 500, c == 429, llave);
         } catch (ResourceAccessException e) {
             throw new Error("Sin respuesta de Meta", false, false);
         }

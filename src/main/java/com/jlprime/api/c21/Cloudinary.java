@@ -7,7 +7,7 @@ import java.time.*;
 import java.util.*;
 import java.util.regex.*;
 import org.slf4j.*;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.*;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -20,7 +20,19 @@ import tools.jackson.databind.ObjectMapper;
 public class Cloudinary {
     private static final Logger LOG = LoggerFactory.getLogger(Cloudinary.class); private static final int INTENTOS = 5;
     private final String nube, llave, secreto; private final JdbcTemplate jdbc; private final RestClient http; private Instant hasta = Instant.EPOCH;
-    @Autowired public Cloudinary(Config cfg, JdbcTemplate jdbc) { this(cfg.cloudinaryUrl(), jdbc, "https://api.cloudinary.com"); }
+    @Autowired public Cloudinary(Config cfg, JdbcTemplate jdbc, @Value("${jlprime.cloudinary-llave:}") String llave, @Value("${jlprime.cloudinary-secreto:}") String secreto, @Value("${jlprime.cloudinary-nube:}") String nube) {
+        this(direccion(cfg.cloudinaryUrl(), llave, secreto, nube), jdbc, "https://api.cloudinary.com");
+    }
+    /** Acepta la dirección completa o la llave y el secreto por separado, aunque uno de los dos haya quedado en CLOUDINARY_URL. */
+    public static String direccion(String url, String llave, String secreto, String nube) {
+        String u = limpio(url), l = limpio(llave), s = limpio(secreto), n = limpio(nube);
+        if (u.contains("@")) return u;
+        for (String x : List.of(u, l, s)) if (x.matches("\\d{12,20}")) l = x; else if (x.matches("[A-Za-z0-9_-]{24,40}")) s = x;
+        if (l.matches("\\d{6,}") && !s.isEmpty() && !s.equals(l) && !n.isEmpty()) return l + ":" + s + "@" + n;
+        if (!u.isEmpty() || !l.isEmpty() || !s.isEmpty()) LOG.warn("Cloudinary incompleto. Llave: {}; secreto: {}; nube: {}", l.matches("\\d{6,}") ? "bien" : "falta", s.isEmpty() || s.equals(l) ? "falta" : "bien", n.isEmpty() ? "falta" : "bien");
+        return "";
+    }
+    private static String limpio(String s) { return s == null ? "" : s.replaceAll("[\\s\"']", "").replaceFirst("^CLOUDINARY_\\w+=", ""); }
     public Cloudinary(String url, JdbcTemplate jdbc, String api) {
         Matcher m = Pattern.compile("(?:CLOUDINARY_URL=)?(?:cloudinary://)?(\\d{6,}):([^@:*<>\\s]+)@([A-Za-z0-9_-]+)/?").matcher(url == null ? "" : url.replaceAll("[\\s\"']", "")); boolean ok = m.matches();
         if (!ok && !Config.vacio(url)) LOG.warn("CLOUDINARY_URL no tiene la forma cloudinary://llave:secreto@nube. Trae cloudinary://: {}; llave numérica: {}; @nube: {}; secreto oculto con asteriscos o <>: {}", url.contains("cloudinary://"), url.matches("(?s).*\\d{6,}:.*"), url.contains("@"), url.matches("(?s).*[*<>].*"));
@@ -41,7 +53,7 @@ public class Cloudinary {
     public List<String> sinFotos() { return jdbc.queryForList("select clave from propiedad p where estado = 'ACTIVA' and not prueba and foto_url is null and not exists (select 1 from foto where propiedad_id = p.id) order by clave", String.class); }
     public List<String> de(Long propiedad) { return jdbc.queryForList("select coalesce(url, origen) from foto where propiedad_id = ? order by orden", String.class, propiedad); }
     public Map<String, Object> estado(boolean conDatos) {
-        Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", listo()); m.put("faltan", listo() ? List.of() : List.of("CLOUDINARY_URL"));
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", listo()); m.put("faltan", listo() ? List.of() : List.of("CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"));
         if (conDatos) jdbc.query("select count(*), count(url) from foto", rs -> { m.put("fotos", rs.getLong(1)); m.put("guardadas", rs.getLong(2)); });
         if (conDatos) m.put("sinFotos", sinFotos());
         return m;

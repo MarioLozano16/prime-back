@@ -130,4 +130,22 @@ class BotTest extends Base {
         assertThat(Lectura.de("https://century21mexico.com/propiedad/650123_casa-en-venta").clave()).isEqualTo("650123");
         assertThat(Lectura.de("https://ejemplo.com/propiedad/650123").clave()).isNull();
     }
+    @Test void siLaLlaveDeMetaVenceNadaSePierdeYSaleSoloAlPonerLaNueva() throws Exception {
+        org.mockito.Mockito.doThrow(new Whatsapp.Error("Meta respondió 401 (código 190)", true, false, true)).when(wa).enviar(org.mockito.ArgumentMatchers.any());
+        dice("m1", "Hola"); corre(45);
+        assertThat(clientes.count()).isEqualTo(1); assertThat(salidas.findAll()).isNotEmpty().allMatch(s -> s.estado.equals("PENDIENTE")); assertThat(faltas.count()).isZero();
+        assertThat(alertas.findAll()).filteredOn(x -> x.tipo.equals("WHATSAPP_SIN_LLAVE")).singleElement().matches(x -> x.urgente && !x.resuelta);
+        org.mockito.Mockito.doAnswer(i -> { enviados.add(i.getArgument(0)); return "wamid." + java.util.UUID.randomUUID(); }).when(wa).enviar(org.mockito.ArgumentMatchers.any());
+        pasan(3); envia();
+        assertThat(alCliente()).isEqualTo(1); assertThat(enviados).anyMatch(s -> s.para.equals("ASESOR") && s.uso.equals("AVISO")); assertThat(alertas.findAll()).filteredOn(x -> x.tipo.equals("WHATSAPP_SIN_LLAVE")).allMatch(x -> x.resuelta);
+    }
+    @Test void siPasanMasDeVeintitresHorasSinLlaveYaNoSeMandaTarde() throws Exception {
+        org.mockito.Mockito.doThrow(new Whatsapp.Error("Meta respondió 401 (código 190)", true, false, true)).when(wa).enviar(org.mockito.ArgumentMatchers.any());
+        dice("m1", "Hola"); pasan(24 * 60); envia(); assertThat(salidas.findAll()).filteredOn(s -> s.para.equals("CLIENTE")).allMatch(s -> s.estado.equals("CANCELADA"));
+    }
+    @Test void laVigilanciaExternaSabeSiHayMensajesAtorados() throws Exception {
+        web.perform(get("/actuator/health/operacion")).andExpect(status().isOk()).andExpect(jsonPath("$.components").doesNotExist());
+        manda(evento("m1", "5217771110001", "Hola"), 200); pasan(6); web.perform(get("/actuator/health/operacion")).andExpect(status().isServiceUnavailable());
+        recepcion.vuelta(); web.perform(get("/actuator/health/operacion")).andExpect(status().isOk());
+    }
 }

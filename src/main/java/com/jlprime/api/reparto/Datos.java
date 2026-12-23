@@ -58,6 +58,8 @@ public class Datos {
         Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.urgente = true; a.en = reloj.ahora();
         alertas.save(a); bus.publishEvent(new Cambio());
     }
+    /** Lo que el sistema avisó y ya se arregló solo. */
+    public void resolver(String tipo) { if (jdbc.update("update alerta set resuelta = true where lead_id is null and tipo = ? and not resuelta", tipo) > 0) bus.publishEvent(new Cambio()); }
     public void auditar(Usuario u, String accion, String objeto, String detalle) {
         Auditoria a = new Auditoria();
         a.usuarioId = u == null ? null : u.id; a.quien = u == null ? "sistema" : u.nombre;

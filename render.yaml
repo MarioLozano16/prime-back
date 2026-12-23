@@ -43,7 +43,10 @@ services:
       - { key: OPENAI_MODEL_AVANZADO, value: gpt-6.2-sol } # el sistema elige entre los dos
       - { key: OPENAI_REASONING_EFFORT, value: low }
       - { key: SITIO_URL, value: "https://century21jlprime.com" } # fichas públicas de la oficina
-      - { key: CLOUDINARY_URL, sync: false } # cloudinary://llave:secreto@nube
+      - { key: CLOUDINARY_URL, sync: false } # cloudinary://llave:secreto@nube, o los dos datos por separado:
+      - { key: CLOUDINARY_API_KEY, sync: false }
+      - { key: CLOUDINARY_API_SECRET, sync: false }
+      - { key: CLOUDINARY_CLOUD_NAME, value: w9bar9q0 }
       - { key: C21_ENABLED, value: "true" } # sin C21_API_KEY no se conecta
       - { key: C21_API_BASE_URL, value: "https://plus.21onlinemx.com" } # API oficial, documentada en /api/docs
       - { key: C21_API_KEY, sync: false }

@@ -267,7 +267,8 @@ public class Api {
         if (!w.enabled()) faltan.add("WHATSAPP_ENABLED");
         if (w.token().isBlank()) faltan.add("WHATSAPP_ACCESS_TOKEN"); if (w.phoneId().isBlank()) faltan.add("WHATSAPP_PHONE_NUMBER_ID"); if (w.verifyToken().isBlank()) faltan.add("WHATSAPP_VERIFY_TOKEN");
         if (w.appSecret().isBlank()) faltan.add("META_APP_SECRET"); if (w.version().isBlank()) faltan.add("META_GRAPH_API_VERSION");
-        return Map.of("whatsapp", Map.of("listo", w.listo(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()), "cloudinary", fotos.estado(!u.prueba), "c21", c21.estado(!u.prueba));
+        if (wa.sinLlave()) faltan.add("WHATSAPP_ACCESS_TOKEN (venció)");
+        return Map.of("whatsapp", Map.of("listo", w.listo() && !wa.sinLlave(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()), "cloudinary", fotos.estado(!u.prueba), "c21", c21.estado(!u.prueba));
     }
     List<String> faltaOpenai() {
         List<String> f = new ArrayList<>(); Config.Openai o = cfg.openai();

@@ -36,6 +36,7 @@ public class Webhook {
         JsonNode raiz = json.readTree(cuerpo);
         for (JsonNode e : raiz.path("entry")) for (JsonNode ch : e.path("changes")) {
             JsonNode v = ch.path("value");
+            if (ch.path("field").asString("").equals("message_template_status_update")) { LOG.info("WhatsApp, plantilla {}: {}", v.path("message_template_name").asString("").replaceAll("\\W", ""), v.path("event").asString("").replaceAll("\\W", "")); continue; }
             if (!ch.path("field").asString("").equals("messages") || !v.at("/metadata/phone_number_id").asString("").equals(cfg.phoneId())) { LOG.warn("Webhook de otro número o campo ({}): no se procesa", ch.path("field").asString("").replaceAll("\\W", "")); continue; }
             LOG.info("Webhook: {} mensajes, {} estados", v.path("messages").size(), v.path("statuses").size());
             for (JsonNode m : v.path("messages")) {
