@@ -49,6 +49,13 @@ jlprime:
     version: ${META_GRAPH_API_VERSION:}
     # Vacío = responde a todos. Con números, el bot solo atiende a esos (cliente QA).
     solo-numeros: ${WHATSAPP_SOLO_NUMEROS:}
+  # Página de Facebook e Instagram. RESPONDE=false: solo registra y reparte, no contesta.
+  redes:
+    enabled: ${REDES_ENABLED:false}
+    responde: ${REDES_RESPONDE:false}
+    token: ${META_PAGINA_TOKEN:}
+    pagina: ${META_PAGINA_ID:}
+    instagram: ${META_INSTAGRAM_ID:}
   openai:
     enabled: ${OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}

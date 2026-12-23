@@ -27,7 +27,7 @@ public interface Repos {
         List<Propiedad> opciones(String operacion, BigDecimal min, BigDecimal max, boolean prueba, Pageable n);
     }
     interface Clientes extends JpaRepository<Cliente, Long> {
-        Optional<Cliente> findByTelefono(String t);
+        Optional<Cliente> findByTelefono(String t); Optional<Cliente> findByFacebookId(String f); Optional<Cliente> findByInstagramId(String i);
         Optional<Cliente> findByCorreoIgnoreCase(String c);
     }
     interface Leads extends JpaRepository<Lead, Long> {
@@ -55,6 +55,8 @@ public interface Repos {
         @Query(value = "select * from salida where estado = 'PENDIENTE' and no_antes <= ?1 order by id limit 1 for update skip locked", nativeQuery = true)
         Optional<Salida> siguiente(Instant ahora);
         Optional<Salida> findByWaId(String w);
+        /** El eco de algo que mandó este sistema. */
+        @Query("select count(s) > 0 from Salida s where s.telefono = ?1 and (s.waId = ?2 or s.creadaEn > ?4 and locate(?3, s.cuerpo) > 0)") boolean nuestra(String destino, String id, String texto, Instant desde);
         List<Salida> findByEstado(String e); List<Salida> findByReporteId(Long r); List<Salida> findByReporteIdIn(java.util.Collection<Long> r);
         @Modifying @Query("update Salida s set s.estado = 'CANCELADA', s.error = ?2 where s.leadId = ?1 and s.para = 'CLIENTE' and s.automatica = true and s.estado = 'PENDIENTE'")
         void cancelarAutomaticas(Long lead, String motivo);
@@ -70,7 +72,7 @@ public interface Repos {
     }
     interface Entradas extends JpaRepository<Entrada, Long> {
         boolean existsByExterno(String e);
-        List<Entrada> findTop20ByEstadoOrderByIdAsc(String e);
+        @Query("select e from Entrada e where e.estado = 'PENDIENTE' and (e.noAntes is null or e.noAntes <= ?1) order by e.id") List<Entrada> siguientes(Instant ahora, Pageable n);
     }
     interface Citas extends JpaRepository<Cita, Long> {
         List<Cita> findByInicioBetweenOrderByInicioAsc(Instant a, Instant b);

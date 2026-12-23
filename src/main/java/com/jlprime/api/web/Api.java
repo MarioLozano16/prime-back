@@ -30,12 +30,13 @@ public class Api {
     private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Repos.Propiedades propiedades;
     private final Repos.Mensajes mensajes; private final Repos.Eventos eventos; private final Repos.Faltas faltas; private final Repos.Citas citasRepo; private final Repos.Alertas alertas;
     private final Repos.Ajustes ajustes; private final Repos.Prompts prompts; private final Repos.Auditorias auditorias; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Repos.Salidas salidas;
-    private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final PasswordEncoder claves; private final Config cfg; private final com.jlprime.api.c21.Sincronizador c21;
+    private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final com.jlprime.api.canal.Redes redes; private final PasswordEncoder claves; private final Config cfg; private final com.jlprime.api.c21.Sincronizador c21;
 
     private final com.jlprime.api.c21.Cloudinary fotos;
     public Api(Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Eventos eventos,
                Repos.Faltas faltas, Repos.Citas citasRepo, Repos.Alertas alertas, Repos.Ajustes ajustes, Repos.Prompts prompts, Repos.Auditorias auditorias, Repos.Usuarios usuarios, Repos.Sesiones sesiones,
-               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21, com.jlprime.api.c21.Cloudinary fotos) {
+               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21, com.jlprime.api.c21.Cloudinary fotos, com.jlprime.api.canal.Redes redes) {
+        this.redes = redes;
         this.fotos = fotos;
         this.c21 = c21;
         this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades; this.mensajes = mensajes; this.eventos = eventos; this.faltas = faltas;
@@ -89,10 +90,11 @@ public class Api {
     }
     private String porQueNo(Lead l, Cliente c, Usuario u) {
         if (u.rol.equals("CONSULTA")) return "Tu usuario es solo de consulta";
-        if (!c.prueba && !wa.listo()) return "WhatsApp todavía no está conectado";
-        if (c.telefono == null) return "El cliente no tiene teléfono";
+        boolean w = c.ultimoCanal.equals("WHATSAPP");
+        if (!c.prueba && !(w ? wa.listo() : redes.listo())) return w ? "WhatsApp todavía no está conectado" : "La página de Facebook e Instagram todavía no está conectada";
+        if (c.destino(c.ultimoCanal) == null) return "El cliente no tiene teléfono";
         if (l.cerrado()) return "El caso está cerrado";
-        if (c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(d.reloj.ahora().minus(Duration.ofHours(24)))) return "Pasaron 24 horas desde su último mensaje: WhatsApp solo permite plantillas";
+        if (c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(d.reloj.ahora().minus(Duration.ofHours(24)))) return "Pasaron 24 horas desde su último mensaje: " + (w ? "WhatsApp solo permite plantillas" : "Meta ya no deja escribirle por aquí" + (c.telefono == null ? "" : "; llámenle o escríbanle a su teléfono"));
         return null;
     }
 
@@ -112,7 +114,7 @@ public class Api {
         String no = porQueNo(l, c, u);
         if (no != null) throw new IllegalArgumentException(no);
         Salida s = d.alCliente(l, c, "TEXTO", x.texto.strip(), "PERSONA", null, false);
-        bot.guardar(l, "PERSONA", x.texto.strip(), "WHATSAPP", u.id, s.id);
+        bot.guardar(l, "PERSONA", x.texto.strip(), s.canal, u.id, s.id);
         // Solo cuenta como atención si escribe el asesor que lo tiene; lo que firma dirección no detiene el reloj.
         if (u.asesorId != null && u.asesorId.equals(l.asesorId)) motor.atendido(l, u.nombre);
         else salidas.cancelarAutomaticas(l.id, "Ya le escribió una persona");
@@ -268,7 +270,7 @@ public class Api {
         if (w.token().isBlank()) faltan.add("WHATSAPP_ACCESS_TOKEN"); if (w.phoneId().isBlank()) faltan.add("WHATSAPP_PHONE_NUMBER_ID"); if (w.verifyToken().isBlank()) faltan.add("WHATSAPP_VERIFY_TOKEN");
         if (w.appSecret().isBlank()) faltan.add("META_APP_SECRET"); if (w.version().isBlank()) faltan.add("META_GRAPH_API_VERSION");
         if (wa.sinLlave()) faltan.add("WHATSAPP_ACCESS_TOKEN (venció)");
-        return Map.of("whatsapp", Map.of("listo", w.listo() && !wa.sinLlave(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()), "cloudinary", fotos.estado(!u.prueba), "c21", c21.estado(!u.prueba));
+        return Map.of("whatsapp", Map.of("listo", w.listo() && !wa.sinLlave(), "faltan", faltan, "soloNumeros", w.soloNumeros() == null ? 0 : w.soloNumeros().length), "redes", Map.of("listo", redes.listo(), "responde", redes.responde(), "faltan", redes.faltan()), "openai", Map.of("listo", cfg.openai().listo(), "faltan", faltaOpenai()), "cloudinary", fotos.estado(!u.prueba), "c21", c21.estado(!u.prueba));
     }
     List<String> faltaOpenai() {
         List<String> f = new ArrayList<>(); Config.Openai o = cfg.openai();

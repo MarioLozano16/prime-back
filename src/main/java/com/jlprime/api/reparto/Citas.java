@@ -123,8 +123,9 @@ public class Citas {
     }
     private void cliente(Lead l, String texto, String plantilla, List<String> parametros, Map<String, String> botones) {
         Cliente c = clientes.findById(l.clienteId).orElseThrow();
-        if (c.telefono == null || c.baja) return;
+        if (c.destino(c.ultimoCanal) == null || c.baja) return;
         boolean ventana = c.ultimoEntranteEn != null && c.ultimoEntranteEn.isAfter(d.reloj.ahora().minus(Duration.ofHours(23)));
+        if (!ventana && c.telefono == null) { d.alerta(l, "SIN_CANAL", "No se le pudo escribir por la visita: solo tenemos su red social y ya pasaron 24 horas", true); return; }
         Map<String, Object> x = Map.of("plantilla", plantilla, "parametros", parametros, "botones", botones);
         d.alCliente(l, c, !ventana ? "PLANTILLA" : botones.isEmpty() ? "TEXTO" : "BOTONES", texto + "\n\nCENTURY 21 JL Prime", "CITA", x, true);
     }

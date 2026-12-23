@@ -15,29 +15,32 @@ import tools.jackson.databind.*;
 public class Recepcion {
     private static final Set<String> TIPOS = Set.of("audio", "image", "document", "video", "location", "contacts", "sticker");
     private final Repos.Entradas entradas; private final Repos.Asesores asesores; private final Repos.Salidas salidas; private final Repos.Leads leads;
-    private final Coordinador bot; private final Motor motor; private final Citas citas; private final OpenAi ia; private final Whatsapp wa; private final Datos d;
+    private final Coordinador bot; private final Motor motor; private final Citas citas; private final OpenAi ia; private final Whatsapp wa; private final Redes redes; private final Repos.Clientes clientes; private final Datos d;
     private final TransactionTemplate tx; private final ObjectMapper json; private final Set<String> solo = new HashSet<>(); private final String front;
 
     public Recepcion(Repos.Entradas entradas, Repos.Asesores asesores, Repos.Salidas salidas, Repos.Leads leads, Coordinador bot, Motor motor, Citas citas,
-                     OpenAi ia, Whatsapp wa, Datos d, TransactionTemplate tx, ObjectMapper json, Config cfg) {
+                     OpenAi ia, Whatsapp wa, Datos d, TransactionTemplate tx, ObjectMapper json, Config cfg, Redes redes, Repos.Clientes clientes) {
+        this.redes = redes; this.clientes = clientes;
         this.entradas = entradas; this.asesores = asesores; this.salidas = salidas; this.leads = leads; this.bot = bot; this.motor = motor;
         this.citas = citas; this.ia = ia; this.wa = wa; this.d = d; this.tx = tx; this.json = json; this.front = Config.vacio(cfg.frontendUrl()) ? "" : cfg.frontendUrl().replaceAll("/+$", "");
         if (cfg.whatsapp().soloNumeros() != null) for (String s : cfg.whatsapp().soloNumeros()) if (Coordinador.telefono(s) != null) solo.add(Coordinador.telefono(s));
     }
 
     public void vuelta() {
-        for (Entrada e : entradas.findTop20ByEstadoOrderByIdAsc("PENDIENTE")) {
+        for (Entrada e : entradas.siguientes(d.reloj.ahora(), org.springframework.data.domain.PageRequest.of(0, 20))) {
             try {
                 JsonNode n = json.valueToTree(e.cuerpo);
                 String t = e.clase.equals("MENSAJE") ? asesor(n) == null && permitido(n) ? voz(n.path("m")) : texto(n.path("m")) : "";   // la red, fuera de la transacción
+                JsonNode hoja = e.clase.equals("FORMULARIO") ? redes.formulario(n.path("leadgen_id").asString("")) : null;
+                String nombre = e.clase.equals("RED") && !n.at("/m/message/is_echo").asBoolean(false) && conocido(n).isEmpty() ? redes.nombre(n.path("canal").asString(""), n.at("/m/sender/id").asString("")) : "";
                 tx.executeWithoutResult(s -> {
-                    if (e.clase.equals("ESTADO")) estado(n); else mensaje(n, t);
+                    switch (e.clase) { case "ESTADO" -> estado(n); case "RED" -> red(n, nombre); case "FORMULARIO" -> formulario(hoja); case "COMENTARIO" -> comentario(n); default -> mensaje(n, t); }
                     Entrada x = entradas.findById(e.id).orElseThrow(); x.estado = "HECHA";
                 });
                 if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo, asesor(n) == null && ia.listo()));      // aparte, para no retrasar la respuesta
             } catch (RuntimeException ex) {
                 LoggerFactory.getLogger(Recepcion.class).error("Entrada {} falló: {}", e.id, ex.toString().split("\n")[0].replaceAll("\\d{7,}", "…"));
-                tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); if (++x.intentos >= 5) { x.estado = "FALLIDA"; if (x.clase.equals("MENSAJE")) d.alertaDelDia("MENSAJE_SIN_PROCESAR", "Llegó un mensaje de WhatsApp que el sistema no pudo procesar. Revisen la Bandeja y los registros."); } });
+                tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); boolean hoja = x.clase.equals("FORMULARIO"); if (hoja) x.noAntes = d.reloj.ahora().plusSeconds(Math.min(21600, 30L << Math.min(12, x.intentos))); if (++x.intentos >= (hoja ? 20 : 5)) { x.estado = "FALLIDA"; if (hoja) d.aviso("FORMULARIO_SIN_LEER", "Llegó un formulario de Meta que no se pudo leer en varios intentos. Búsquenlo en el Centro de clientes potenciales de Meta con el número " + String.valueOf(x.cuerpo.get("leadgen_id")).replaceAll("\\D", "")); if (x.clase.equals("RED")) d.alertaDelDia("RED_SIN_PROCESAR", "Llegó un mensaje de Facebook o Instagram que el sistema no pudo procesar. Revisen la bandeja de la página."); if (x.clase.equals("MENSAJE")) d.alertaDelDia("MENSAJE_SIN_PROCESAR", "Llegó un mensaje de WhatsApp que el sistema no pudo procesar. Revisen la Bandeja y los registros."); } });
             }
         }
     }
@@ -86,6 +89,42 @@ public class Recepcion {
         Lead l = bot.llega(new Coordinador.Llegada("WHATSAPP", n.path("nombre").asString(""), m.path("from").asString(""), null, t, null, null, anuncio.isEmpty() ? null : "Anuncio: " + anuncio.substring(0, Math.min(600, anuncio.length())),
                 !anuncio.isEmpty() && url.length() <= 500 && url.matches("https://(www\\.)?(fb\\.me|facebook\\.com|instagram\\.com)/\\S*") ? url : null));
         citas.respuesta(id, null, l.clienteId);
+    }
+    private Optional<Cliente> conocido(JsonNode n) { String id = n.at("/m/sender/id").asString(""); return n.path("canal").asString("").equals("FACEBOOK") ? clientes.findByFacebookId(id) : clientes.findByInstagramId(id); }
+
+    /** Un mensaje directo de Messenger o Instagram, o el eco de lo que alguien contestó desde la página. */
+    private void red(JsonNode n, String nombre) {
+        JsonNode m = n.path("m"), g = m.path("message"); String canal = n.path("canal").asString(""), dice = g.path("text").asString(m.at("/postback/title").asString(""));
+        if (g.path("is_echo").asBoolean(false)) {                // lo escribió la oficina desde Meta u otro sistema: aquí el bot se calla
+            String para = m.at("/recipient/id").asString("");
+            if (dice.isBlank() || salidas.nuestra(para, g.path("mid").asString(""), dice.strip(), d.reloj.ahora().minusSeconds(600))) return;
+            (canal.equals("FACEBOOK") ? clientes.findByFacebookId(para) : clientes.findByInstagramId(para)).flatMap(c -> leads.abierto(c.id)).ifPresent(l -> { bot.guardar(l, "PERSONA", dice, canal, null, null); salidas.cancelarAutomaticas(l.id, "Ya le escribió una persona"); });
+            return;
+        }
+        String id = m.at("/sender/id").asString(""); if (id.isBlank() || redes.propia(id)) return;
+        String t = !dice.isBlank() ? dice : "[" + Map.of("image", "Imagen", "audio", "Nota de voz", "video", "Video", "file", "Documento", "location", "Ubicación").getOrDefault(g.at("/attachments/0/type").asString(""), "Mensaje no compatible") + "]";
+        JsonNode r = g.has("referral") ? g.path("referral") : m.has("referral") ? m.path("referral") : m.at("/postback/referral"); String anuncio = r.at("/ads_context_data/ad_title").asString("").replaceAll("\\s+", " ").strip();
+        Lead l = bot.llega(new Coordinador.Llegada(canal, nombre.isBlank() ? null : nombre, null, null, t.substring(0, Math.min(4000, t.length())), null, null, !anuncio.isEmpty() ? "Anuncio: " + anuncio.substring(0, Math.min(600, anuncio.length())) : r.path("ad_id").asString("").isEmpty() ? null : "Anuncio de Meta " + r.path("ad_id").asString(""), null, id));
+        citas.respuesta(g.at("/quick_reply/payload").asString(m.at("/postback/payload").asString("")), null, l.clienteId);
+    }
+    /** Un formulario de anuncio: entra al reparto aunque no haya conversación. */
+    private void formulario(JsonNode f) {
+        String nombre = "", tel = null, correo = null; List<String> resto = new ArrayList<>();
+        for (JsonNode x : f.path("field_data")) {
+            String k = x.path("name").asString(""), v = x.at("/values/0").asString("").strip(); if (v.isEmpty()) continue;
+            if (k.matches("full_name|first_name|last_name|nombre.*")) nombre = (nombre + " " + v).strip();
+            else if (tel == null && k.matches("phone.*|.*tel[eé]fono.*|.*whatsapp.*|.*celular.*") && Coordinador.telefono(v) != null) tel = Coordinador.telefono(v);
+            else if (correo == null && v.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) correo = v;
+            else resto.add(k.replace('_', ' ') + ": " + v);
+        }
+        String texto = String.join("\n", resto), anuncio = java.util.stream.Stream.of("campaign_name", "ad_name").map(k -> f.path(k).asString("").strip()).filter(x -> !x.isEmpty()).distinct().collect(java.util.stream.Collectors.joining(" · "));
+        if (tel == null && correo == null) { d.aviso("FORMULARIO_SIN_DATOS", "Llegó un formulario de Meta sin teléfono ni correo válidos" + (nombre.isBlank() ? "" : ", de " + nombre) + ". Revísenlo en el Centro de clientes potenciales de Meta."); return; }
+        bot.llega(new Coordinador.Llegada("FORMULARIO", nombre, tel, correo, texto.substring(0, Math.min(2000, texto.length())), null, null, anuncio.isEmpty() ? null : "Anuncio: " + anuncio.substring(0, Math.min(600, anuncio.length())), null));
+    }
+    /** Los comentarios no son clientes ni entran al reparto: se avisa para que Marketing los conteste. */
+    private void comentario(JsonNode n) {
+        JsonNode v = n.path("m"); String t = v.path("message").asString(v.path("text").asString("")).replaceAll("\\s+", " ").strip(), quien = v.at("/from/name").asString(v.at("/from/username").asString("alguien")), liga = v.path("permalink_url").asString(v.at("/post/permalink_url").asString(""));
+        d.aviso("COMENTARIO", "Marketing: comentario de " + quien + " en " + (n.path("canal").asString("").equals("FACEBOOK") ? "Facebook" : "Instagram") + (t.isEmpty() ? "" : ": «" + (t.length() > 300 ? t.substring(0, 299) + "…" : t) + "»") + (liga.matches("https://(www\\.)?(facebook|instagram)\\.com/\\S+") ? " " + liga : ""));
     }
     private void estado(JsonNode s) {
         salidas.findByWaId(s.path("id").asString("")).ifPresentOrElse(x -> {

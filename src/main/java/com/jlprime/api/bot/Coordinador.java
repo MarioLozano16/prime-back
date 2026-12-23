@@ -18,10 +18,11 @@ public class Coordinador {
     static final String FIRMA = "\n\nCENTURY 21 JL Prime";
     private final Repos.Clientes clientes; private final Repos.Leads leads; private final Repos.Propiedades propiedades;
     private final Repos.Mensajes mensajes; private final Repos.Asesores asesores; private final Repos.Salidas salidas;
-    private final Repos.Turnos turnos; private final Motor motor; private final Datos d; private final OpenAi ia; private final Config cfg;
+    private final Repos.Turnos turnos; private final Motor motor; private final Datos d; private final OpenAi ia; private final Config cfg; private final com.jlprime.api.canal.Redes redes;
 
     public Coordinador(Repos.Clientes clientes, Repos.Leads leads, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Asesores asesores,
-                       Repos.Salidas salidas, Repos.Turnos turnos, Motor motor, Datos d, OpenAi ia, Config cfg) {
+                       Repos.Salidas salidas, Repos.Turnos turnos, Motor motor, Datos d, OpenAi ia, Config cfg, com.jlprime.api.canal.Redes redes) {
+        this.redes = redes;
         this.clientes = clientes; this.leads = leads; this.propiedades = propiedades; this.mensajes = mensajes; this.asesores = asesores;
         this.salidas = salidas; this.turnos = turnos; this.motor = motor; this.d = d; this.ia = ia; this.cfg = cfg;
     }
@@ -35,21 +36,23 @@ public class Coordinador {
         return n.length() >= 11 && n.length() <= 14 ? n : null;
     }
 
-    public record Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo, String origen, String origenUrl) {
+    public record Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo, String origen, String origenUrl, String red) {
+        public Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo, String origen, String origenUrl) { this(canal, nombre, telefono, correo, texto, clave, tipo, origen, origenUrl, null); }
         public Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo) { this(canal, nombre, telefono, correo, texto, clave, tipo, null, null); }
     }
 
     public Lead llega(Llegada x) {
         d.cerrojo();
         String tel = telefono(x.telefono), correo = x.correo == null || x.correo.isBlank() ? null : x.correo.strip().toLowerCase();
-        if (tel == null && correo == null) throw new IllegalArgumentException("Hace falta un teléfono o un correo válido");
+        if (tel == null && correo == null && x.red == null) throw new IllegalArgumentException("Hace falta un teléfono o un correo válido");
         // Se une por teléfono o correo, nunca por nombre.
-        Cliente c = (tel == null ? Optional.<Cliente>empty() : clientes.findByTelefono(tel)).or(() -> correo == null ? Optional.empty() : clientes.findByCorreoIgnoreCase(correo)).orElseGet(Cliente::new);
+        Cliente c = (x.red == null ? Optional.<Cliente>empty() : x.canal.equals("FACEBOOK") ? clientes.findByFacebookId(x.red) : clientes.findByInstagramId(x.red)).or(() -> tel == null ? Optional.<Cliente>empty() : clientes.findByTelefono(tel)).or(() -> correo == null ? Optional.empty() : clientes.findByCorreoIgnoreCase(correo)).orElseGet(Cliente::new);
         if (c.nombre == null) c.nombre = x.nombre == null || x.nombre.isBlank() ? "Sin nombre" : x.nombre.strip().substring(0, Math.min(120, x.nombre.strip().length()));
         if (c.telefono == null) c.telefono = tel;
         if (c.correo == null && (correo == null || clientes.findByCorreoIgnoreCase(correo).isEmpty())) c.correo = correo;
-        boolean porWhatsapp = x.canal.equals("WHATSAPP");
-        if (porWhatsapp) c.ultimoEntranteEn = d.reloj.ahora();
+        if (x.red != null) { if (x.canal.equals("FACEBOOK")) c.facebookId = x.red; else c.instagramId = x.red; }
+        boolean enLinea = x.canal.equals("WHATSAPP") || x.red != null;
+        if (enLinea) { c.ultimoEntranteEn = d.reloj.ahora(); c.ultimoCanal = x.canal; }
         c = clientes.save(c); final Cliente cliente = c;
 
         Lectura r = Lectura.de(x.texto == null ? "" : x.texto);
@@ -70,13 +73,15 @@ public class Coordinador {
         boolean hablaPersona = !nuevo && ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
         if (x.texto != null && !x.texto.isBlank()) guardar(l, "CLIENTE", x.texto, x.canal, null, null);
         if (p != null) ligar(l, p);
+        String dio = c.telefono == null ? Lectura.telefono(x.texto) : null;      // por redes el teléfono llega escrito en la plática
+        if (dio != null) { if (clientes.findByTelefono(dio).isEmpty()) { c.telefono = dio; d.evento(l, "DATO", "Dio su teléfono", "cliente"); } else d.alerta(l, "POSIBLE_DUPLICADO", c.nombre + " dio un teléfono que ya es de otro cliente: revisen si es la misma persona", false); }
         if (r.baja()) { baja(l, c); return l; }
-        if (porWhatsapp && ia.listo() && (!c.prueba || c.pruebaIa) && puedeHablar(l, c)) {      // conversa la IA; si no puede, el turno acaba en las reglas fijas
+        if (enLinea && ia.listo() && (!c.prueba || c.pruebaIa) && puedeHablar(l, c)) {      // conversa la IA; si no puede, el turno acaba en las reglas fijas
             if (!nuevo && l.reparto.equals("ATENDIDO")) motor.volvio(l);
             turno(l);
             return l;
         }
-        reglas(l, c, r, p, porWhatsapp, hablaPersona);
+        reglas(l, c, r, p, enLinea, hablaPersona);
         return l;
     }
     /** Reglas fijas: leen, reparten y contestan sin IA. */
@@ -111,7 +116,7 @@ public class Coordinador {
     public boolean puedeHablar(Lead l, Cliente c) { return permitido(l, c) && !"DIRECCION".equals(l.nivel); }
     /** Lo que calla a cualquier respuesta automática. En los casos de prueba no hace falta encender el bot. */
     boolean permitido(Lead l, Cliente c) {
-        return (c.prueba || d.botActivo()) && !l.botPausado && !c.baja && !l.cerrado() && !Horario.cerrado(d.reloj.mx().toLocalDate()) && !ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
+        return (c.ultimoCanal.equals("WHATSAPP") || redes.responde()) && (c.prueba || d.botActivo()) && !l.botPausado && !c.baja && !l.cerrado() && !Horario.cerrado(d.reloj.mx().toLocalDate()) && !ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
     }
     /** Se queda la primera propiedad; al captador de la segunda solo se le avisa. */
     public void ligar(Lead l, Propiedad p) {
@@ -135,7 +140,7 @@ public class Coordinador {
         String t = texto + (l.saludado ? "" : "\n\nAviso de privacidad: " + cfg.avisoPrivacidad()) + FIRMA;
         l.saludado = true;
         Salida s = d.alCliente(l, c, "TEXTO", t, "BOT", null, true);
-        guardar(l, "BOT", t, "WHATSAPP", null, s.id);
+        guardar(l, "BOT", t, s.canal, null, s.id);
     }
 
     public String ultimoDelCliente(Long lead) {
@@ -177,7 +182,8 @@ public class Coordinador {
             String falta = falta(l);
             boolean busca = l.tipo.equals("COMPRADOR") || l.tipo.equals("ARRENDATARIO");
             if (busca && l.zona != null && l.presupuesto != null && (r.zona() != null || r.presupuesto() != null) && (p == null || !p.estado.equals("ACTIVA"))) opciones(l).ifPresent(partes::add);
-            if (falta != null) { partes.add(pregunta(falta)); l.pregunta = falta; }
+            if (falta == null && c.telefono == null && !"telefono".equals(l.pregunta)) { partes.add("¿Me comparte su número de WhatsApp para que su asesor le escriba?"); l.pregunta = "telefono"; }
+            else if (falta != null) { partes.add(pregunta(falta)); l.pregunta = falta; }
             else {
                 l.pregunta = null;
                 if (calificar(l, c, "bot"))

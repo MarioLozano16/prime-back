@@ -18,8 +18,8 @@ import tools.jackson.databind.*;
 @RequestMapping({"/api/webhooks/whatsapp", "/api/v1/webhooks/whatsapp"})
 public class Webhook {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Webhook.class);
-    private final Config.Whatsapp cfg; private final ObjectMapper json; private final JdbcTemplate jdbc; private final Reloj reloj;
-    public Webhook(Config cfg, ObjectMapper json, JdbcTemplate jdbc, Reloj reloj) { this.cfg = cfg.whatsapp(); this.json = json; this.jdbc = jdbc; this.reloj = reloj; }
+    private final Config.Whatsapp cfg; private final ObjectMapper json; private final JdbcTemplate jdbc; private final Reloj reloj; private final Redes redes;
+    public Webhook(Config cfg, ObjectMapper json, JdbcTemplate jdbc, Reloj reloj, Redes redes) { this.redes = redes; this.cfg = cfg.whatsapp(); this.json = json; this.jdbc = jdbc; this.reloj = reloj; }
 
     @GetMapping
     public ResponseEntity<String> verificar(@RequestParam(name = "hub.mode", defaultValue = "") String modo, @RequestParam(name = "hub.verify_token", defaultValue = "") String token,
@@ -34,6 +34,8 @@ public class Webhook {
             return ResponseEntity.status(401).build();
         }
         JsonNode raiz = json.readTree(cuerpo);
+        String objeto = raiz.path("object").asString("");
+        if (List.of("page", "instagram").contains(objeto)) { for (JsonNode e : raiz.path("entry")) redes(objeto, e); return ResponseEntity.ok().build(); }
         for (JsonNode e : raiz.path("entry")) for (JsonNode ch : e.path("changes")) {
             JsonNode v = ch.path("value");
             if (ch.path("field").asString("").equals("message_template_status_update")) { LOG.info("WhatsApp, plantilla {}: {}", v.path("message_template_name").asString("").replaceAll("\\W", ""), v.path("event").asString("").replaceAll("\\W", "")); continue; }
@@ -47,6 +49,22 @@ public class Webhook {
             for (JsonNode s : v.path("statuses")) guardar(s.path("id").asString("") + ":" + s.path("status").asString(""), "ESTADO", json.writeValueAsString(s));
         }
         return ResponseEntity.ok().build();
+    }
+    /** Mensajes directos, formularios de anuncios y comentarios de la página. */
+    private void redes(String objeto, JsonNode e) {
+        String canal = redes.canal(objeto, e.path("id").asString(""));
+        if (canal == null) { LOG.warn("Webhook de una página que no está conectada: no se procesa"); return; }
+        for (JsonNode m : e.path("messaging")) {
+            String id = m.at("/message/mid").asString(m.at("/postback/mid").asString(""));
+            if (!m.has("message") && !m.has("postback") || m.at("/message/is_deleted").asBoolean(false)) continue;       // leídos, entregas y reacciones no son mensajes
+            guardar(id, "RED", json.writeValueAsString(Map.of("canal", canal, "m", m)));
+        }
+        for (JsonNode ch : e.path("changes")) {
+            JsonNode v = ch.path("value"); String campo = ch.path("field").asString("");
+            if (campo.equals("leadgen")) guardar("leadgen:" + v.path("leadgen_id").asString(""), "FORMULARIO", json.writeValueAsString(v));
+            else if (campo.equals("comments") || campo.equals("feed") && v.path("item").asString("").equals("comment") && v.path("verb").asString("").equals("add"))
+                if (!redes.propia(v.at("/from/id").asString(""))) guardar("comentario:" + v.path("comment_id").asString(v.path("id").asString("")), "COMENTARIO", json.writeValueAsString(Map.of("canal", canal, "m", v)));
+        }
     }
     private void guardar(String externo, String clase, String cuerpo) {
         if (externo.isBlank()) return;

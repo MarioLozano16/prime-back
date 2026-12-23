@@ -10,5 +10,5 @@ import java.util.UUID;
     public String externo, clase, estado = "PENDIENTE";
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON) public java.util.Map<String, Object> cuerpo;
     public int intentos;
-    public Instant recibidaEn;
+    public Instant recibidaEn, noAntes;
 }

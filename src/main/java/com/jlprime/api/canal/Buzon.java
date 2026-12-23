@@ -13,10 +13,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class Buzon {
     private final Repos.Salidas salidas; private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores;
-    private final Repos.Mensajes mensajes; private final Whatsapp wa; private final Datos d; private final Motor motor; private final TransactionTemplate tx; private final com.jlprime.api.Config.Whatsapp cfg;
+    private final Repos.Mensajes mensajes; private final Whatsapp wa; private final Redes redes; private final Datos d; private final Motor motor; private final TransactionTemplate tx; private final com.jlprime.api.Config.Whatsapp cfg;
 
     public Buzon(Repos.Salidas salidas, Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Mensajes mensajes,
-                 Whatsapp wa, Datos d, Motor motor, TransactionTemplate tx, com.jlprime.api.Config cfg) {
+                 Whatsapp wa, Datos d, Motor motor, TransactionTemplate tx, com.jlprime.api.Config cfg, Redes redes) {
+        this.redes = redes;
         this.cfg = cfg.whatsapp();
         this.salidas = salidas; this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.mensajes = mensajes;
         this.wa = wa; this.d = d; this.motor = motor; this.tx = tx;
@@ -37,19 +38,20 @@ public class Buzon {
             if (no != null) { x.estado = "CANCELADA"; x.error = no; }
             else if (prueba(x)) { x.estado = "SIMULADA"; aviso(x, true); }
             else if (x.para.equals("ASESOR") && x.telefono.isBlank()) { x.estado = "SIN_CANAL"; x.error = "El asesor no tiene WhatsApp registrado"; aviso(x, false); }
-            else if (!wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
-            else if (!cfg.solo().isEmpty() && !cfg.solo().contains(x.telefono)) { x.estado = "SIN_CANAL"; x.error = "Piloto: solo se envía al número autorizado"; aviso(x, false); }
+            else if (!x.canal.equals("WHATSAPP") && !redes.listo()) { x.estado = "SIN_CANAL"; x.error = "La página de Facebook e Instagram no está conectada"; }
+            else if (x.canal.equals("WHATSAPP") && !wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
+            else if (x.canal.equals("WHATSAPP") && !cfg.solo().isEmpty() && !cfg.solo().contains(x.telefono)) { x.estado = "SIN_CANAL"; x.error = "Piloto: solo se envía al número autorizado"; aviso(x, false); }
             else { x.estado = "ENVIANDO"; x.intentos++; }
             return x;
         });
         if (s == null) return false;
         if (!s.estado.equals("ENVIANDO")) return true;
         String id = null; Whatsapp.Error error = null;
-        try { id = wa.enviar(s); } catch (Whatsapp.Error e) { error = e; } catch (RuntimeException e) { error = new Whatsapp.Error("Falló el envío", false, false); }
+        try { id = s.canal.equals("WHATSAPP") ? wa.enviar(s) : redes.enviar(s); } catch (Whatsapp.Error e) { error = e; } catch (RuntimeException e) { error = new Whatsapp.Error("Falló el envío", false, false); }
         final String waId = id; final Whatsapp.Error err = error;
         tx.executeWithoutResult(t -> {
             Salida x = salidas.findById(s.id).orElseThrow();
-            if (err == null) { x.estado = "ENVIADA"; x.waId = waId; x.error = null; aviso(x, true); d.resolver("WHATSAPP_SIN_LLAVE"); }
+            if (err == null) { x.estado = "ENVIADA"; x.waId = waId; x.error = null; aviso(x, true); d.resolver(x.canal.equals("WHATSAPP") ? "WHATSAPP_SIN_LLAVE" : "REDES_SIN_LLAVE"); }
             else if (err.sinLlave) esperar(x);
             else if (err.reintentar && x.intentos < 4) { x.estado = "PENDIENTE"; x.noAntes = d.reloj.ahora().plusSeconds(15L << x.intentos); x.error = err.getMessage(); }
             else fallo(x, err.getMessage() + (err.seguro ? "" : ". No se sabe si llegó"));
@@ -59,11 +61,11 @@ public class Buzon {
     /** La llave de Meta venció: Meta no lo recibió, así que se guarda y sale solo cuando haya llave nueva. Antes de salir se vuelve a validar. */
     private void esperar(Salida x) {
         Instant ahora = d.reloj.ahora(), ultimo = x.clienteId == null ? null : clientes.findById(x.clienteId).map(c -> c.ultimoEntranteEn).orElse(null);
-        x.estado = "PENDIENTE"; x.intentos--; x.noAntes = ahora.plusSeconds(120); x.error = "En espera: la llave de WhatsApp venció";
+        x.estado = "PENDIENTE"; x.intentos--; x.noAntes = ahora.plusSeconds(120); x.error = "En espera: la llave de Meta venció";
         Instant tope = x.creadaEn.plus(Duration.ofHours(x.para.equals("CLIENTE") ? 23 : x.para.equals("ASESOR") ? 12 : 6));
         if (ultimo != null && ultimo.plus(Duration.ofHours(23)).isBefore(tope)) tope = ultimo.plus(Duration.ofHours(23));
         if (x.venceEn != null && tope.isAfter(x.venceEn)) x.venceEn = tope;
-        avisarLlave();
+        if (x.canal.equals("WHATSAPP")) avisarLlave(); else d.alertaDelDia("REDES_SIN_LLAVE", "No se puede contestar por Facebook ni Instagram: la llave de la página venció (META_PAGINA_TOKEN en Render). Los clientes se siguen registrando.");
     }
     private void avisarLlave() { d.alertaDelDia("WHATSAPP_SIN_LLAVE", "WhatsApp no puede enviar: la llave de Meta venció. Los clientes se siguen registrando y los mensajes esperan. Pongan la llave nueva en Render (WHATSAPP_ACCESS_TOKEN)."); }
     /** Cada hora: si la llave ya no sirve o vence en menos de tres días, dirección se entera antes que los clientes. */
@@ -99,7 +101,8 @@ public class Buzon {
             return null;
         }
         Cliente c = clientes.findById(s.clienteId).orElseThrow();
-        if (!Objects.equals(c.telefono, s.telefono)) return "Cambió el teléfono";
+        if (!Objects.equals(c.destino(s.canal), s.telefono)) return "Cambió el teléfono";
+        if (!s.canal.equals("WHATSAPP") && s.automatica && !redes.responde()) return "Las respuestas automáticas por redes están apagadas";
         if (l != null && l.cerrado() && s.automatica) return "El caso ya cerró";
         if (c.baja && s.automatica) return "El cliente pidió BAJA";
         if (s.automatica && !c.prueba && !d.botActivo()) return "El bot está apagado";

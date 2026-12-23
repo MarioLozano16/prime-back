@@ -37,6 +37,11 @@ services:
       - { key: WHATSAPP_SOLO_NUMEROS, sync: false }
       - { key: META_APP_SECRET, sync: false }
       - { key: META_GRAPH_API_VERSION, sync: false }
+      - { key: REDES_ENABLED, value: "false" } # Messenger, Instagram y formularios de Meta
+      - { key: REDES_RESPONDE, value: "false" } # false: registra y reparte, pero no contesta
+      - { key: META_PAGINA_ID, sync: false }
+      - { key: META_PAGINA_TOKEN, sync: false }
+      - { key: META_INSTAGRAM_ID, sync: false }
       - { key: OPENAI_ENABLED, value: "true" } # sin la llave contestan las reglas fijas
       - { key: OPENAI_API_KEY, sync: false }
       - { key: OPENAI_MODEL, value: gpt-6-luna }

@@ -36,6 +36,9 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
         }
         return r;
     }
+    private static final Pattern TELEFONO = Pattern.compile("(?<![\\d$])(?:\\+?52[ .-]?1?[ .-]?)?(\\d(?:[ .()-]{0,2}\\d){9})(?!\\d)");
+    /** Un teléfono mexicano de 10 dígitos escrito en la plática, no dentro de una liga. */
+    static String telefono(String s) { if (s == null) return null; Matcher m = TELEFONO.matcher(LIGA.matcher(s).replaceAll(" ")); return m.find() ? Coordinador.telefono(m.group(1)) : null; }
     static String plano(String s) { return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(); }
 
     public static Lectura de(String original) {

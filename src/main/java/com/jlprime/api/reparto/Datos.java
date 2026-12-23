@@ -58,6 +58,8 @@ public class Datos {
         Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.urgente = true; a.en = reloj.ahora();
         alertas.save(a); bus.publishEvent(new Cambio());
     }
+    /** Un aviso por cada cosa que pasó, sin cliente. */
+    public void aviso(String tipo, String texto) { Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.en = reloj.ahora(); alertas.save(a); bus.publishEvent(new Cambio()); }
     /** Lo que el sistema avisó y ya se arregló solo. */
     public void resolver(String tipo) { if (jdbc.update("update alerta set resuelta = true where lead_id is null and tipo = ? and not resuelta", tipo) > 0) bus.publishEvent(new Cambio()); }
     public void auditar(Usuario u, String accion, String objeto, String detalle) {
@@ -85,7 +87,8 @@ public class Datos {
         s.para = "ASESOR"; s.asesorId = a.id; salidas.save(s);
     }
     public Salida alCliente(Lead l, Cliente c, String tipo, String cuerpo, String uso, Map<String, Object> extra, boolean automatica) {
-        Salida s = salida(l, c.telefono, tipo, cuerpo, uso, extra, automatica, automatica ? 30 : 60);
+        String canal = tipo.equals("PLANTILLA") ? "WHATSAPP" : c.ultimoCanal;      // las plantillas solo existen en WhatsApp
+        Salida s = salida(l, c.destino(canal), tipo, cuerpo, uso, extra, automatica, automatica ? 30 : 60); s.canal = canal;
         s.para = "CLIENTE"; s.clienteId = c.id;
         bus.publishEvent(new Cambio());
         return salidas.save(s);

@@ -159,7 +159,7 @@ public class Herramientas {
         List<String> us = fotos.paraEnviar(p.id, 3); if (us.isEmpty()) return Map.of("enviadas", 0, "nota", "No hay fotos para enviar: comparte el enlace de la ficha si lo tiene, o di que su asesor se las manda.");
         if (jdbc.queryForObject("select count(*) from salida where lead_id = ? and tipo = 'IMAGEN' and extra->>'clave' = ? and creada_en > ?", Long.class, l.id, p.clave, java.sql.Timestamp.from(d.reloj.ahora().minus(Duration.ofHours(1)))) > 0) return Map.of("enviadas", 0, "nota", "Ya se le mandaron hace un momento; no las repitas.");
         Salida s = null; for (String u : us) { Salida x = d.alCliente(l, c, "IMAGEN", s == null ? p.titulo + " · " + p.clave : "", "BOT", Map.of("url", u, "clave", p.clave), true); if (s == null) s = x; }
-        bot.guardar(l, "BOT", "📷 " + us.size() + " foto(s) de " + p.clave, "WHATSAPP", null, s.id); salidas.flush();
+        bot.guardar(l, "BOT", "📷 " + us.size() + " foto(s) de " + p.clave, s.canal, null, s.id); salidas.flush();
         return Map.of("enviadas", us.size(), "nota", "Le llegan antes que tu mensaje.");
     }
     private Object buscar(Cliente c, JsonNode a) {
