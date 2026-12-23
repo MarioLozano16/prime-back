@@ -91,7 +91,8 @@ public class Conversador {
         List<Object> entrada = new ArrayList<>(base); var mesa = new Mesa(); boolean corregido = false; long limite = System.nanoTime() + 80_000_000_000L;
         for (int paso = 1; paso <= PASOS; paso++) {
             if (System.nanoTime() > limite) throw new OpenAi.Error("La IA tardó demasiado", false);
-            OpenAi.Respuesta r = ia.responder(modelo, guia, entrada, TODAS, true, null, c.simulado() ? "prueba" : "piloto"); if (!r.completa()) throw new OpenAi.Error("La respuesta llegó incompleta", true);
+            boolean consulta = paso < PASOS - 1; if (paso == PASOS - 1) entrada.add(Map.of("role", "developer", "content", "Ya no hay más consultas. Escribe solo el mensaje para el cliente con lo que ya sabes, sin decir que hiciste algo que no quedó registrado."));       // los dos últimos pasos son para contestar
+            OpenAi.Respuesta r = ia.responder(modelo, guia, entrada, TODAS, consulta, null, c.simulado() ? "prueba" : "piloto"); if (!r.completa()) throw new OpenAi.Error("La respuesta llegó incompleta", true);
             var suelto = new StringBuilder(); List<JsonNode> pide = new ArrayList<>(); mesa.mensaje = null; mesa.cierre = null; boolean seguir = false;
             for (JsonNode x : r.salida()) { entrada.add(x); if (x.path("type").asString("").equals("function_call")) pide.add(x); if (x.path("type").asString("").equals("message")) x.path("content").forEach(y -> suelto.append(y.path("text").asString(""))); }
             pide.sort(Comparator.comparing(x -> x.path("name").asString("").equals("registrar_perfil") ? 0 : 1));       // primero el dato, luego la búsqueda
