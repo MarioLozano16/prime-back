@@ -1,6 +1,8 @@
 # WhatsApp (Meta)
 
 - App: **PrimeBot**, `30246130538328515`, publicada el 22-dic-2026 (sin publicar, Meta no entrega mensajes reales). Portafolio: JL Prime Asset Holdings.
+- **Número propio del bot** desde el 23-dic-2026: Phone Number ID `1554702504373540`, cuenta `3757867904379625`. El teléfono no se escribe aquí. Sigue limitado por `WHATSAPP_SOLO_NUMEROS`.
+- Para volver al número de prueba basta con regresar a Render los dos identificadores siguientes.
 - Número de prueba: +1 555 147 9047. Phone Number ID `1427571930439366`. Cuenta `1446893724087996`. API `v25.0`.
 - Webhook: `https://<api>/api/webhooks/whatsapp`, campo `messages`.
 - Secretos, solo en Render: `WHATSAPP_ACCESS_TOKEN`, `META_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`.
