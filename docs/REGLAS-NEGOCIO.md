@@ -43,7 +43,7 @@
 |---|---|
 | Se llama Centurionsito y se presenta en el primer mensaje | Probada |
 | Contesta y pide un solo dato a la vez; no repite preguntas | Probada |
-| Aviso de privacidad en el primer mensaje; trato de usted; firma | Probada |
+| Trato de usted; el bot manda solo su respuesta, sin aviso de privacidad ni firma (Dirección, 23 dic 2026) | Probada |
 | Propiedad por clave o enlace; solo inventario cargado | Probada |
 | Hasta 3 opciones, misma zona, ±10 % | Probada |
 | Pide asesor o visita: se avisa a una persona, no se confirma nada | Probada |

@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class Coordinador {
+    /** Ya no se agrega: solo sirve para quitarla de los mensajes viejos que lee la IA. */
     static final String FIRMA = "\n\nCENTURY 21 JL Prime";
     private final Repos.Clientes clientes; private final Repos.Leads leads; private final Repos.Propiedades propiedades;
     private final Repos.Mensajes mensajes; private final Repos.Asesores asesores; private final Repos.Salidas salidas;
@@ -138,12 +139,11 @@ public class Coordinador {
         if (l.asesorId != null) d.alAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "INFORMATIVO", "resumen_cliente", List.of(c.nombre, resumen(l)), c.nombre + ": " + resumen(l), Map.of());
         return true;
     }
-    /** Manda y registra una respuesta automática. El aviso de privacidad y la firma los pone siempre el sistema. */
+    /** Manda y registra una respuesta automática, tal cual: sin enlaces ni firmas añadidas. */
     public void responder(Lead l, Cliente c, String texto) {
-        String t = texto + (l.saludado ? "" : "\n\nAviso de privacidad: " + cfg.avisoPrivacidad()) + FIRMA;
         l.saludado = true;
-        Salida s = d.alCliente(l, c, "TEXTO", t, "BOT", null, true);
-        guardar(l, "BOT", t, s.canal, null, s.id);
+        Salida s = d.alCliente(l, c, "TEXTO", texto, "BOT", null, true);
+        guardar(l, "BOT", texto, s.canal, null, s.id);
     }
 
     public String ultimoDelCliente(Long lead) {

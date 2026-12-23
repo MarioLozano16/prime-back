@@ -24,7 +24,6 @@ services:
       - { key: DB_PASSWORD, fromDatabase: { name: jlprime-db, property: password } }
       - { key: DB_POOL_MAX, value: "5" }
       - { key: JLPRIME_JWT_SECRET, generateValue: true }
-      - { key: JLPRIME_BOOTSTRAP_TOKEN, generateValue: true }
       - { key: JLPRIME_FRONTEND_URL, sync: false }
       - { key: JLPRIME_ALLOWED_ORIGINS, sync: false }
       - { key: JLPRIME_COOKIE_SECURE, value: "true" }

@@ -29,7 +29,7 @@ public class Anterior {
         List<Propiedad> ps = propiedades.findAll().stream().filter(p -> !p.prueba && p.estado.equals("ACTIVA") && p.clave.matches("\\d{4,9}--\\d+") && !vistas.contains(p.id)).toList(); if (ps.isEmpty()) { if (vistas.isEmpty()) probar(api); return; }
         int halladas = 0, conFotos = 0; recortadas = 0; Set<String> raras = new TreeSet<>();
         try {
-            // Se recorren las páginas de la oficina: ahí la clave llega vacía, así que se une por cualquiera de sus identificadores o porque todos sus datos coinciden.
+            // Se recorren las páginas de la oficina: ahí la clave llega vacía, así que se une por el identificador, que es el número de nuestra clave, o porque todos sus datos coinciden.
             Map<String, JsonNode> leidas = new LinkedHashMap<>();
             for (int pagina = 1; pagina <= PAGINAS; pagina++) {
                 Map<String, String> q = new LinkedHashMap<>(); q.put("page", "" + pagina); q.put("status", "enPromocion"); q.put("idAfiliados", cfg.officeId());
@@ -40,7 +40,7 @@ public class Anterior {
             Map<Long, JsonNode> son = new LinkedHashMap<>(); Map<String, Integer> por = new TreeMap<>();
             for (Propiedad p : ps) {
                 String n = p.clave.replaceAll("--.*", "");
-                for (String campo : List.of("clave", "claveOficina", "idIntegrador", "id")) {
+                for (String campo : List.of("id", "clave")) {
                     JsonNode x = leidas.values().stream().filter(z -> n.equals(numero(z.path(campo).asString("")))).findFirst().orElse(null);
                     if (x != null) { son.put(p.id, x); por.merge(campo, 1, Integer::sum); break; }
                 }

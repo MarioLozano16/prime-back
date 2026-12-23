@@ -37,7 +37,7 @@ class BotTest extends Base {
     }
     @Test void conversacionCompletaPideUnDatoALaVezYCalifica() throws Exception {
         dice("m1", "Hola");
-        assertThat(ultimo()).contains("Soy Centurionsito", "Aviso de privacidad", "comprar, rentar, vender");
+        assertThat(ultimo()).contains("Soy Centurionsito", "comprar, rentar, vender").doesNotContain("Aviso de privacidad");
         dice("m2", "Quiero comprar una casa en Burgos"); assertThat(ultimo()).contains("precio").doesNotContain("zona o colonia", "Aviso de privacidad");
         propiedad("P-2001", null);
         dice("m3", "Hasta 3 millones"); assertThat(ultimo()).contains("P-2001", "Sujeto a disponibilidad", "Para cuándo");

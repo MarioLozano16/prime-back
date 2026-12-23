@@ -54,7 +54,7 @@ import tools.jackson.databind.*;
         assertThat(l.tipo).isEqualTo("COMPRADOR"); assertThat(l.zona).isEqualTo("Burgos"); assertThat(l.presupuesto).isEqualByComparingTo("3000000"); assertThat(l.necesidades).contains("perro");
         assertThat(l.temperatura).isEqualTo("CALIENTE"); assertThat(l.resumen).contains("P-2001"); assertThat(l.etapa).isEqualTo("NUEVO");      // faltan plazo y forma de pago
         assertThat(de(l)).isEqualTo("G1"); assertThat(l.reparto).isEqualTo("AVISADO");
-        assertThat(ultimo()).contains("P-2001", "Aviso de privacidad", "CENTURY 21 JL Prime"); assertThat(alCliente()).isEqualTo(1);
+        assertThat(ultimo()).contains("P-2001").doesNotContain("Aviso de privacidad").doesNotEndWith("CENTURY 21 JL Prime"); assertThat(alCliente()).isEqualTo(1);
         assertThat(turno().estado).isEqualTo("HECHO"); assertThat(turno().costoUsd).isEqualByComparingTo("0.00045");
         assertThat(acciones.findAll()).hasSize(5).allMatch(a -> a.ok);
         assertThat(enviados).anyMatch(s -> s.para.equals("ASESOR") && s.uso.equals("AVISO")).anyMatch(s -> s.uso.equals("INFORMATIVO") && s.cuerpo.contains("Siguiente paso"));
@@ -224,7 +224,7 @@ import tools.jackson.databind.*;
     }
     @Test void elSaludoDeDireccionSeUsa() {
         jdbc.update("update ajuste set valor='Hola, soy el asistente virtual.' where clave='saludo'");
-        try { doReturn(false).when(ia).listo(); cliente("Hola"); assertThat(ultimo()).startsWith("Hola, soy el asistente virtual.").contains("Aviso de privacidad"); }
+        try { doReturn(false).when(ia).listo(); cliente("Hola"); assertThat(ultimo()).startsWith("Hola, soy el asistente virtual.").doesNotContain("Aviso de privacidad"); }
         finally { jdbc.update("update ajuste set valor='-' where clave='saludo'"); }
     }
     private void persona(Lead l) { jdbc.update("insert into mensaje(cliente_id, lead_id, autor, canal, texto, en) values (?,?,'PERSONA','WHATSAPP','Le escribo yo',?)", l.clienteId, l.id, java.sql.Timestamp.from(reloj.ahora())); Lead x = ver(l); motor.atendido(x, "asesor"); leads.save(x); }
