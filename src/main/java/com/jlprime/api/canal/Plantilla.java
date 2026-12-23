@@ -1,0 +1,25 @@
+package com.jlprime.api.canal;
+
+import java.util.*;
+
+/** Las plantillas que Meta debe aprobar. El orden de los datos es el mismo que usa quien las manda; los ejemplos son inventados. */
+record Plantilla(String nombre, String texto, List<String> ejemplo, List<String> botones) {
+    private static final String REPORTE = "\n\nCENTURY 21 JL Prime · reporte automático", FIRMA = "\n\nCENTURY 21 JL Prime";
+    static final List<Plantilla> TODAS = List.of(
+            new Plantilla("reporte_dia_v2", "📊 *Reporte del día* · {{1}}\n\nClientes recibidos: {{2}}\nAtendidos por la Bandeja: {{3}} · ayer {{4}}\nPrimer mensaje al cliente: {{5}}\nRelevos: {{6}} · Faltas: {{7}}\nSin mensaje todavía: {{8}}\nRespuesta más rápida: {{9}}" + REPORTE,
+                    List.of("13/12 20:30 a 14/12 20:30", "12 (WhatsApp 8, Facebook 4)", "10 (83 %)", "71 %", "6 min en promedio", "4", "2", "Ana (Carlos)", "Delia Prueba (3 min)"), List.of()),
+            new Plantilla("reporte_noche_v3", "🌙 *Reporte de la noche* · {{1}}\n\nLlegaron {{2}} clientes ({{3}}).\nA las 9:00 se repartieron entre las guardias del día: {{4}}.\nCada guardia tiene 10 minutos por cliente a partir de las 9:10." + REPORTE,
+                    List.of("13/12 20:30 a 14/12 09:00", "5", "WhatsApp 3, Facebook 2", "Ana Prueba (3), Carlos Prueba (2)"), List.of()),
+            new Plantilla("nuevo_lead_asesor", "Tienes un nuevo cliente: {{1}}.\nPregunta por: {{2}}.\nTienes {{3}} minutos para aceptarlo." + FIRMA, List.of("Ana Prueba", "ABC-01 · Casa en venta en Sumiya", "10"), List.of("Acepto el lead", "No disponible")),
+            new Plantilla("lista_leads_asesor", "Tienes {{1}} clientes de anoche: {{2}}.\nAtiéndelos en ese orden; tienes 10 minutos para cada uno." + FIRMA, List.of("2", "Ana Prueba, Carlos Prueba"), List.of("Acepto los leads")),
+            new Plantilla("recordatorio_lead", "Tu cliente {{1}} sigue esperando. Te quedan {{2}} minutos para atenderlo." + FIRMA, List.of("Ana Prueba", "5"), List.of("Acepto el lead", "No disponible")),
+            new Plantilla("advertencia_faltas", "Llevas {{1}} faltas hoy. Con la siguiente quedas en pausa el resto del día." + FIRMA, List.of("2"), List.of()),
+            new Plantilla("resumen_cliente", "Resumen de tu cliente {{1}}:\n{{2}}" + FIRMA, List.of("Ana Prueba", "Busca casa en venta en Sumiya, hasta 5 millones"), List.of()),
+            new Plantilla("aviso_segunda_propiedad", "Un cliente que ya tiene asesor preguntó también por tu propiedad {{1}}. Lo atiende su mismo asesor." + FIRMA, List.of("ABC-01"), List.of()));
+
+    Map<String, Object> alta() {
+        List<Object> partes = new ArrayList<>(List.of(Map.of("type", "BODY", "text", texto, "example", Map.of("body_text", List.of(ejemplo)))));
+        if (!botones.isEmpty()) partes.add(Map.of("type", "BUTTONS", "buttons", botones.stream().map(b -> Map.of("type", "QUICK_REPLY", "text", b)).toList()));
+        return Map.of("name", nombre, "language", "es_MX", "category", "UTILITY", "components", partes);
+    }
+}

@@ -97,7 +97,7 @@ public class Api {
     }
 
     // ---------- Clientes y conversación ----------
-    public record Nuevo(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @Pattern(regexp = "FACEBOOK|INSTAGRAM|LLAMADA|PORTAL|OFICINA|OTRO") @NotNull String canal,
+    public record Nuevo(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @Pattern(regexp = "FACEBOOK|INSTAGRAM|FORMULARIO|LLAMADA|PORTAL|OFICINA|OTRO") @NotNull String canal,
                         @Pattern(regexp = "|COMPRADOR|VENDEDOR|ARRENDATARIO|ARRENDADOR|INVERSIONISTA") String tipo, @Size(max = 40) String clave, @Size(max = 2000) String texto) { }
     @PreAuthorize(MANDA) @PostMapping("/leads") public Map<String, Long> nuevo(@Valid @RequestBody Nuevo x, @AuthenticationPrincipal Usuario u) {
         if (x.clave != null && !x.clave.isBlank() && propiedades.findByClaveIgnoreCase(x.clave.strip()).isEmpty()) throw new IllegalArgumentException("Esa clave no está en el inventario");
@@ -272,7 +272,7 @@ public class Api {
     public record Valor(@NotBlank @Size(max = 320) String valor) { }
     @PreAuthorize(DIRIGE) @PutMapping("/ajustes/{clave}") public void ajuste(@PathVariable String clave, @Valid @RequestBody Valor x, @AuthenticationPrincipal Usuario u) {
         Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
-        boolean ok = List.of("bot_activo", "ia_acciones").contains(clave) ? v.matches("si|no") : clave.equals("telefonos_equipo") ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
+        boolean ok = List.of("bot_activo", "ia_acciones").contains(clave) ? v.matches("si|no") : List.of("telefonos_equipo", "reportes_telefonos").contains(clave) ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
         d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
     }

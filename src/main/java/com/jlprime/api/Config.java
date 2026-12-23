@@ -7,6 +7,12 @@ public record Config(String jwtSecret, String frontendUrl, String[] allowedOrigi
                      String avisoPrivacidad, boolean demo, Whatsapp whatsapp, Openai openai, C21 c21, String sitio, String cloudinaryUrl) {
     public record Whatsapp(boolean enabled, String token, String phoneId, String wabaId, String verifyToken, String appSecret, String version, String[] soloNumeros) {
         /** Listo solo con todo puesto: nunca se finge un envío. */
+        /** En el piloto, los únicos números con los que se habla, a 10 dígitos. Vacío: con todos. */
+        public java.util.Set<String> solo() {
+            var r = new java.util.LinkedHashSet<String>();
+            if (soloNumeros != null) for (String s : soloNumeros) { String n = s.replaceAll("\\D", ""); if (n.length() >= 10) r.add(n.substring(n.length() - 10)); }
+            return r;
+        }
         public boolean listo() { return enabled && !vacio(token) && !vacio(phoneId) && !vacio(appSecret) && !vacio(version); }
     }
     public record Openai(boolean enabled, String apiKey, String modelo, String modeloAvanzado, String esfuerzo, String modeloVoz, String url) {

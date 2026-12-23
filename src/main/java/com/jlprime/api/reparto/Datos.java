@@ -1,6 +1,7 @@
 package com.jlprime.api.reparto;
 
 import com.jlprime.api.modelo.*;
+import java.time.LocalDate;
 import java.util.Map;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -45,6 +46,11 @@ public class Datos {
         Alerta a = new Alerta();
         a.leadId = l.id; a.asesorId = l.asesorId; a.tipo = tipo; a.texto = texto; a.urgente = urgente; a.en = reloj.ahora();
         alertas.save(a); bus.publishEvent(new Cambio());
+    }
+    /** Sin ninguna guardia en dos semanas nadie ha cargado el calendario: no es lo mismo que un día sin guardia. */
+    public boolean calendarioCargado(boolean prueba) {
+        LocalDate hoy = reloj.mx().toLocalDate();
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from guardia g join asesor a on a.id = g.asesor_id where a.prueba = ? and g.fecha between ? and ?)", Boolean.class, prueba, hoy.minusDays(7), hoy.plusDays(7)));
     }
     /** Avisos del sistema, sin cliente: uno por motivo y por día. */
     public void alertaDelDia(String tipo, String texto) {

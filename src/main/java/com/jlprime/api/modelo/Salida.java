@@ -8,7 +8,7 @@ import java.util.UUID;
 @Entity public class Salida {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
     public String para, telefono, tipo, cuerpo, uso, estado = "PENDIENTE", waId, error;
-    public Long leadId, clienteId, asesorId;
+    public Long leadId, clienteId, asesorId, reporteId;
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON) public java.util.Map<String, Object> extra;
     public boolean automatica;
     public int intentos;

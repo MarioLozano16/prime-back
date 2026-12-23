@@ -7,8 +7,8 @@ import java.util.UUID;
 
 @Entity public class Asesor {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
-    public String nombre, telefono, correo, estado = "ACTIVO";
+    public String nombre, telefono, correo, puesto, estado = "ACTIVO";
     public boolean recibe = true, prueba;
     public LocalDate pausadoEl;
-    public Instant ultimoEn, creadoEn = Instant.now();
+    public Instant ultimoEn, leidoEn, creadoEn = Instant.now();
 }

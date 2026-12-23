@@ -20,11 +20,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 public class AgenteApi {
     private final Api api; private final OpenAi ia; private final Repos.Turnos turnos; private final Repos.Acciones acciones; private final Repos.Seguimientos seguimientos; private final Repos.Reportes reportes; private final Repos.Leads leads;
-    private final Repos.Clientes clientes; private final Reportes hacer; private final Ficticios ficticios; private final Coordinador bot; private final Motor motor; private final Datos d; private final JdbcTemplate jdbc;
-    public AgenteApi(Api api, OpenAi ia, Repos.Turnos turnos, Repos.Acciones acciones, Repos.Seguimientos seguimientos, Repos.Reportes reportes, Repos.Leads leads, Repos.Clientes clientes, Reportes hacer, Ficticios ficticios,
+    private final Repos.Clientes clientes; private final Reportes hacer; private final Repos.Salidas salidas; private final Ficticios ficticios; private final Coordinador bot; private final Motor motor; private final Datos d; private final JdbcTemplate jdbc;
+    public AgenteApi(Api api, OpenAi ia, Repos.Turnos turnos, Repos.Acciones acciones, Repos.Seguimientos seguimientos, Repos.Reportes reportes, Repos.Leads leads, Repos.Clientes clientes, Reportes hacer, Ficticios ficticios, Repos.Salidas salidas,
                      Coordinador bot, Motor motor, Datos d, JdbcTemplate jdbc) {
         this.api = api; this.ia = ia; this.turnos = turnos; this.acciones = acciones; this.seguimientos = seguimientos; this.reportes = reportes; this.leads = leads; this.clientes = clientes; this.hacer = hacer;
-        this.ficticios = ficticios; this.bot = bot; this.motor = motor; this.d = d; this.jdbc = jdbc;
+        this.salidas = salidas; this.ficticios = ficticios; this.bot = bot; this.motor = motor; this.d = d; this.jdbc = jdbc;
     }
     @PreAuthorize(Api.MANDA) @GetMapping("/agente/estado") public Map<String, Object> estado() {
         var hoy = java.sql.Timestamp.from(d.reloj.hoy()); Map<String, Object> r = new LinkedHashMap<>();
@@ -48,6 +48,12 @@ public class AgenteApi {
     // ---------- Reportes ----------
     @PreAuthorize(Api.DIRIGE) @GetMapping("/reportes") public List<Reporte> reportes(@AuthenticationPrincipal Usuario u) { return u.prueba ? List.of() : reportes.findTop60ByOrderByIdDesc(); }
     @PreAuthorize(Api.DIRIGE) @PostMapping("/reportes") public Reporte reporte() { return hacer.ahora(); }
+    public record Envio(Long reporteId, String telefono, String tipo, String estado, String error, Instant en) { }
+    /** Si cada reporte se entregó. El teléfono va tapado. */
+    @PreAuthorize(Api.DIRIGE) @GetMapping("/reportes/envios") public List<Envio> envios(@AuthenticationPrincipal Usuario u) {
+        return u.prueba ? List.of() : salidas.findByReporteIdIn(reportes.findTop60ByOrderByIdDesc().stream().map(r -> r.id).toList()).stream().map(s -> new Envio(s.reporteId, "••" + s.telefono.substring(s.telefono.length() - 4), s.tipo, s.estado, s.error, s.creadaEn)).toList();
+    }
+    @PreAuthorize(Api.DIRIGE) @PostMapping("/reportes/{id}/reintentar") public Map<String, Integer> reintentar(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { int n = hacer.reintentar(id); d.auditar(u, "REPORTE", "reporte " + id, "Reintentó " + n + " envío(s)"); return Map.of("envios", n); }
 
     // ---------- Pruebas: personas ficticias, nada sale a WhatsApp ----------
     @PreAuthorize(Api.DIRIGE) @GetMapping("/pruebas") public Map<String, Object> pruebas() {

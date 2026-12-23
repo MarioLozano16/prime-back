@@ -139,4 +139,10 @@ class RepartoTest extends Base {
         try (ExecutorService e = Executors.newFixedThreadPool(4)) { for (Future<?> f : IntStream.range(0, 4).mapToObj(i -> e.submit(() -> llega("7771110001", "Hola " + i, null))).toList()) f.get(); }
         assertThat(clientes.count()).isEqualTo(1); assertThat(leads.count()).isEqualTo(1);
     }
+    @Test void quienYaEsSuyoNoSeLeQuitaAunqueNoEsteDisponible() {
+        Asesor x = asesor("Ana Uno", "7770000001"), y = asesor("Beto Dos", "7770000002"); guardia(x, "2026-12-16"); Lead l = llega("7771110001", "Hola", null); motor.vuelta(); envia();
+        Lead v = ver(l); motor.atendido(v, "asesor"); leads.save(v); guardia(y, "2026-12-18"); a("2026-12-18T10:00"); llega("7771110001", "Hola otra vez", null); motor.vuelta(); envia();
+        assertThat(ver(l).nivel).isEqualTo("SU_ASESOR"); assertThat(motor.noDisponible(l.id, x.id)).isTrue();
+        assertThat(ver(l).asesorId).isEqualTo(x.id); assertThat(alertas.findAll()).extracting(z -> z.tipo).contains("SU_ASESOR_NO_ATIENDE"); assertThat(faltas.count()).isZero();
+    }
 }

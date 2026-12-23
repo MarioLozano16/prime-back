@@ -13,10 +13,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class Buzon {
     private final Repos.Salidas salidas; private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores;
-    private final Repos.Mensajes mensajes; private final Whatsapp wa; private final Datos d; private final Motor motor; private final TransactionTemplate tx;
+    private final Repos.Mensajes mensajes; private final Whatsapp wa; private final Datos d; private final Motor motor; private final TransactionTemplate tx; private final com.jlprime.api.Config.Whatsapp cfg;
 
     public Buzon(Repos.Salidas salidas, Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Mensajes mensajes,
-                 Whatsapp wa, Datos d, Motor motor, TransactionTemplate tx) {
+                 Whatsapp wa, Datos d, Motor motor, TransactionTemplate tx, com.jlprime.api.Config cfg) {
+        this.cfg = cfg.whatsapp();
         this.salidas = salidas; this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.mensajes = mensajes;
         this.wa = wa; this.d = d; this.motor = motor; this.tx = tx;
     }
@@ -37,6 +38,7 @@ public class Buzon {
             else if (prueba(x)) { x.estado = "SIMULADA"; aviso(x, true); }
             else if (x.para.equals("ASESOR") && x.telefono.isBlank()) { x.estado = "SIN_CANAL"; x.error = "El asesor no tiene WhatsApp registrado"; aviso(x, false); }
             else if (!wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
+            else if (!cfg.solo().isEmpty() && !cfg.solo().contains(x.telefono)) { x.estado = "SIN_CANAL"; x.error = "Piloto: solo se envía al número autorizado"; aviso(x, false); }
             else { x.estado = "ENVIANDO"; x.intentos++; }
             return x;
         });
@@ -54,18 +56,20 @@ public class Buzon {
         return true;
     }
     /** Las personas ficticias nunca reciben nada por WhatsApp. */
-    private boolean prueba(Salida s) { return s.para.equals("ASESOR") ? asesores.findById(s.asesorId).orElseThrow().prueba : clientes.findById(s.clienteId).orElseThrow().prueba; }
+    private boolean prueba(Salida s) { return s.para.equals("DIRECCION") ? false : s.para.equals("ASESOR") ? asesores.findById(s.asesorId).orElseThrow().prueba : clientes.findById(s.clienteId).orElseThrow().prueba; }
     private void aviso(Salida s, boolean porWhatsapp) {
         if (s.para.equals("ASESOR") && s.uso.startsWith("AVISO") && s.leadId != null) motor.avisoSalio(s.leadId, s.asesorId, porWhatsapp);
     }
     private void fallo(Salida s, String error) {
         s.estado = "FALLIDA"; s.error = error; org.slf4j.LoggerFactory.getLogger(Buzon.class).warn("El envío {} falló: {}", s.id, error);
         if (s.leadId != null) leads.findById(s.leadId).ifPresent(l -> d.alerta(l, "ENVIO_FALLIDO", "Un mensaje de WhatsApp no salió: " + error, true));
+        if (s.para.equals("DIRECCION")) d.alertaDelDia("REPORTE_NO_SALIO", "El reporte a dirección no salió por WhatsApp: " + error);
     }
 
     String impedimento(Salida s) {
         Instant ahora = d.reloj.ahora();
         if (s.venceEn != null && ahora.isAfter(s.venceEn)) return "Venció antes de salir";
+        if (s.para.equals("DIRECCION")) return null;
         Lead l = s.leadId == null ? null : leads.findById(s.leadId).orElse(null);
         if (s.para.equals("ASESOR")) {
             Asesor a = asesores.findById(s.asesorId).orElseThrow();

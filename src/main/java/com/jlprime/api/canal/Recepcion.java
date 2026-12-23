@@ -93,6 +93,7 @@ public class Recepcion {
             if (e.equals("failed")) {
                 x.estado = "FALLIDA"; x.error = "Meta no lo entregó (" + s.at("/errors/0/code").asString("") + ")"; LoggerFactory.getLogger(Recepcion.class).warn("Envío {}: {}", x.id, x.error);
                 if (x.leadId != null) d.alerta(leads.findById(x.leadId).orElseThrow(), "ENVIO_FALLIDO", "Un mensaje de WhatsApp no se entregó", true);
+                if (x.para.equals("DIRECCION")) d.alertaDelDia("REPORTE_NO_SALIO", "El reporte a dirección no se entregó por WhatsApp. " + x.error);
             } else if (e.equals("delivered") && x.estado.equals("ENVIADA")) x.estado = "ENTREGADA";
             else if (e.equals("read") && !x.estado.equals("FALLIDA")) x.estado = "LEIDA";
         }, () -> { if (salidas.findByEstado("ENVIANDO").stream().findAny().isPresent()) throw new IllegalStateException("El acuse llegó antes de guardar el envío"); });

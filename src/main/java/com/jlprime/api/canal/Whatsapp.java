@@ -111,6 +111,20 @@ public class Whatsapp {
         } catch (RestClientResponseException e) { LOG.warn("WhatsApp, {}: Meta respondió {}{}", paso, e.getStatusCode().value(), codigo(e));
         } catch (RuntimeException e) { LOG.warn("WhatsApp, {}: {}", paso, e.getClass().getSimpleName()); }
     }
+    /** Lo que se manda fuera de las 24 horas necesita plantilla aprobada. En la cuenta del piloto crea las que falten y dice cómo va cada una; en la institucional solo mira. */
+    public void plantillas() {
+        if (!listo() || Config.vacio(cfg.wabaId())) return;
+        try {
+            Map<String, String> hay = new TreeMap<>();
+            for (JsonNode t : ver(cfg.wabaId() + "/message_templates?fields=name,status,language&limit=200", cfg.token()).path("data")) if (t.path("language").asString("").equals("es_MX")) hay.put(t.path("name").asString(""), t.path("status").asString(""));
+            for (Plantilla p : Plantilla.TODAS) if (!hay.containsKey(p.nombre()))
+                if (cfg.solo().isEmpty()) hay.put(p.nombre(), "FALTA"); else try {
+                    hay.put(p.nombre(), json(http.post().uri("/{v}/{id}/message_templates", cfg.version(), cfg.wabaId()).header("Authorization", "Bearer " + cfg.token()).body(p.alta()).retrieve()).path("status").asString("ENVIADA"));
+                } catch (RestClientResponseException e) { hay.put(p.nombre(), "Meta respondió " + e.getStatusCode().value() + codigo(e)); }
+            LOG.info("WhatsApp, plantillas: {}", hay);
+        } catch (RestClientResponseException e) { LOG.warn("WhatsApp, plantillas: Meta respondió {}{}", e.getStatusCode().value(), codigo(e));
+        } catch (RuntimeException e) { LOG.warn("WhatsApp, plantillas: {}", e.getClass().getSimpleName()); }
+    }
     private JsonNode ver(String ruta, String token) { return json(http.get().uri("/" + cfg.version() + "/" + ruta).header("Authorization", "Bearer " + token).retrieve()); }
     public String enviar(Salida s) {
         try {

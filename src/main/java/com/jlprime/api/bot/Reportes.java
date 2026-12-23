@@ -1,36 +1,149 @@
 package com.jlprime.api.bot;
 
+import com.jlprime.api.Config;
 import com.jlprime.api.modelo.*;
 import com.jlprime.api.reparto.*;
+import java.sql.Timestamp;
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.regex.*;
+import java.util.stream.*;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.*;
 
-/** Reporte a dirección a las 9:00 y 20:30. Las cifras las calcula la base; la IA solo las explica. */
+/** Los reportes a dirección de las 9:00 (la noche) y las 20:30 (las 24 horas), con el texto del sistema anterior. Las cifras salen de la base, con o sin IA; el pedido a mano sí lo puede redactar la IA. */
 @Component
 public class Reportes {
     private static final LocalTime MANANA = LocalTime.of(9, 0), NOCHE = LocalTime.of(20, 30);
-    private final Repos.Reportes reportes; private final OpenAi ia; private final Datos d; private final JdbcTemplate jdbc; private final ObjectMapper json;
-    public Reportes(Repos.Reportes reportes, OpenAi ia, Datos d, JdbcTemplate jdbc, ObjectMapper json) { this.reportes = reportes; this.ia = ia; this.d = d; this.jdbc = jdbc; this.json = json; }
+    private static final DateTimeFormatter CORTE = DateTimeFormatter.ofPattern("dd/MM HH:mm");
+    private static final Map<String, String> CANALES = Map.of("WHATSAPP", "WhatsApp", "FACEBOOK", "Facebook", "INSTAGRAM", "Instagram", "FORMULARIO", "Formulario de Meta", "LLAMADA", "Llamada", "PORTAL", "Portal", "OFICINA", "Oficina", "OTRO", "Otro");
+    private static final String FIRMA = "\n\nCENTURY 21 JL Prime · reporte automático";
+    /** Un cliente de la jornada. atendido = primer mensaje de su asesor antes del corte. */
+    private record Caso(long id, String cliente, String canal, boolean cerrado, String asesor, Instant llego, Instant atendido, long asesores) { }
+    private record Jornada(List<Caso> casos, long faltas) {
+        List<Caso> atendidos() { return casos.stream().filter(c -> c.atendido != null).toList(); }
+        String porcentaje() { return casos.isEmpty() ? "—" : Math.round(100.0 * atendidos().size() / casos.size()) + " %"; }
+        String canales() { return texto(casos.stream().collect(Collectors.groupingBy(c -> CANALES.getOrDefault(c.canal, c.canal), TreeMap::new, Collectors.counting())), "", ""); }
+    }
+    /** El mismo contenido para guardar y para la plantilla de WhatsApp. */
+    private record Escrito(String plantilla, List<String> datos, String texto, Map<String, Object> cifras, List<Long> casos) { }
 
-    /** Si la app estaba dormida a la hora, lo hace al despertar. */
+    private final Repos.Reportes reportes; private final Repos.Salidas salidas; private final OpenAi ia; private final Datos d; private final JdbcTemplate jdbc; private final ObjectMapper json; private final TransactionTemplate tx; private final Config.Whatsapp wa;
+    public Reportes(Repos.Reportes reportes, Repos.Salidas salidas, OpenAi ia, Datos d, JdbcTemplate jdbc, ObjectMapper json, TransactionTemplate tx, Config cfg) {
+        this.reportes = reportes; this.salidas = salidas; this.ia = ia; this.d = d; this.jdbc = jdbc; this.json = json; this.tx = tx; this.wa = cfg.whatsapp();
+    }
+
+    /** Si la app estaba dormida a la hora, lo hace al despertar. El de las 9:00 espera hasta las 9:10 a que termine el reparto. */
     public void vuelta() {
         ZonedDateTime t = d.reloj.mx(); LocalDate hoy = t.toLocalDate();
-        if (Horario.cerrado(hoy)) return;
-        if (!t.toLocalTime().isBefore(MANANA) && !reportes.existsByTipoAndDia("MANANA", hoy)) hacer("MANANA", hoy.minusDays(1).atTime(NOCHE), hoy.atTime(MANANA));
-        if (!t.toLocalTime().isBefore(NOCHE) && !reportes.existsByTipoAndDia("NOCHE", hoy)) hacer("NOCHE", hoy.atTime(MANANA), hoy.atTime(NOCHE));
+        LocalDateTime ayer = hoy.minusDays(1).atTime(NOCHE);
+        if (!t.toLocalTime().isBefore(MANANA) && !reportes.existsByTipoAndDia("MANANA", hoy) && (Horario.cerrado(hoy) || !t.toLocalTime().isBefore(Horario.RELOJ_NOCHE) || !faltaRepartir(ayer, hoy.atTime(MANANA)))) corte("MANANA", hoy, ayer, hoy.atTime(MANANA));
+        if (!t.toLocalTime().isBefore(NOCHE) && !reportes.existsByTipoAndDia("NOCHE", hoy)) corte("NOCHE", hoy, ayer, hoy.atTime(NOCHE));
     }
-    public Reporte ahora() { ZonedDateTime t = d.reloj.mx(); return hacer("MANUAL", t.toLocalDate().atStartOfDay(), t.toLocalDateTime()); }
+    private void corte(String tipo, LocalDate hoy, LocalDateTime de, LocalDateTime a) {
+        try { tx.executeWithoutResult(s -> {
+            Escrito e = tipo.equals("MANANA") ? noche(hoy, de, a) : dia(de, a);
+            Reporte r = nuevo(tipo, de, a); r.texto = e.texto; r.cifras = e.cifras; r.casos = e.casos;
+            long perdidos = n("select count(*) from entrada where clase = 'MENSAJE' and estado <> 'HECHA' and recibida_en >= ? and recibida_en < ?", ts(de), ts(a));
+            boolean piloto = !wa.solo().isEmpty();
+            r.cobertura = (piloto ? "Piloto: solo cuenta lo que llega del número de prueba; los canales de la oficina todavía no están conectados aquí." : "Cuenta lo que llega a este sistema.")
+                    + (wa.listo() ? "" : " WhatsApp está desconectado: faltan datos.") + (perdidos > 0 ? " Hay " + perdidos + " mensaje(s) sin procesar: faltan datos." : "");
+            boolean tarde = d.reloj.mx().toLocalDateTime().isAfter(a.plusHours(2));
+            r.nota = Horario.cerrado(hoy) ? "No se envió: día cerrado" : tarde ? "No se envió: se generó más de dos horas después del corte" : null;
+            reportes.saveAndFlush(r);
+            if (r.nota == null) enviar(r, e, piloto ? " · piloto" : perdidos > 0 ? " · datos incompletos" : "");
+        }); } catch (DataIntegrityViolationException e) { }          // otra copia de la app ya lo hizo
+    }
+    /** Una salida por reporte y teléfono. Dentro de las 24 horas va como texto; fuera, con la plantilla aprobada. */
+    private void enviar(Reporte r, Escrito e, String marca) {
+        Collection<String> van = !wa.solo().isEmpty() ? wa.solo() : Arrays.stream(d.ajuste("reportes_telefonos").split("[,\\s]+")).filter(x -> x.matches("\\d{10}")).toList();
+        if (van.isEmpty()) { r.nota = "No se envió: falta el WhatsApp de Dirección en Ajustes"; return; }
+        List<String> datos = new ArrayList<>(e.datos); datos.set(0, datos.getFirst() + marca);
+        for (String tel : new LinkedHashSet<>(van)) {
+            boolean abierta = n("select count(*) from cliente where telefono = ? and ultimo_entrante_en > ?", tel, Timestamp.from(d.reloj.ahora().minus(Duration.ofHours(24)))) > 0;
+            Salida s = new Salida(); s.para = "DIRECCION"; s.telefono = tel; s.uso = "REPORTE"; s.reporteId = r.id; s.automatica = true; s.tipo = abierta ? "TEXTO" : "PLANTILLA";
+            s.cuerpo = e.texto.replaceFirst(Pattern.quote(e.datos.getFirst()), Matcher.quoteReplacement(datos.getFirst())); s.extra = Map.of("plantilla", e.plantilla, "parametros", datos);
+            s.creadaEn = s.noAntes = d.reloj.ahora(); s.venceEn = s.creadaEn.plus(Duration.ofHours(2)); salidas.save(s);
+        }
+    }
 
-    private Reporte hacer(String tipo, LocalDateTime de, LocalDateTime a) {
-        Reporte r = new Reporte();
-        r.tipo = tipo; r.dia = d.reloj.mx().toLocalDate(); r.desde = de.atZone(Horario.ZONA).toInstant(); r.hasta = a.atZone(Horario.ZONA).toInstant(); r.en = d.reloj.ahora(); r.cifras = cifras(r.desde, r.hasta);
-        String t = redactar(r.cifras); r.conIa = t != null; r.texto = t != null ? t : llano(r.cifras);
-        try { return reportes.save(r); } catch (DataIntegrityViolationException e) { return r; }     // otra copia de la app ya lo hizo
+    // ---------- Los dos formatos originales ----------
+    private Escrito dia(LocalDateTime de, LocalDateTime a) {
+        Jornada j = jornada(de, a), ayer = jornada(de.minusDays(1), a.minusDays(1));
+        Map<String, List<Double>> por = new TreeMap<>();
+        for (Caso c : j.atendidos()) por.computeIfAbsent(c.asesor == null ? "?" : corto(c.asesor), k -> new ArrayList<>()).add(minutos(c));
+        OptionalDouble medio = por.values().stream().flatMap(List::stream).mapToDouble(x -> x).average();
+        String rapida = por.entrySet().stream().map(x -> Map.entry(x.getKey(), x.getValue().stream().mapToDouble(y -> y).average().orElseThrow())).min(Map.Entry.comparingByValue()).map(x -> x.getKey() + " (" + Math.round(x.getValue()) + " min)").orElse("—");
+        List<Caso> sin = j.casos.stream().filter(c -> c.atendido == null && !c.cerrado).toList();
+        String faltan = sin.isEmpty() ? "ninguno" : sin.stream().limit(3).map(c -> (c.cliente.length() > 20 ? c.cliente.substring(0, 20) : c.cliente) + " (" + (c.asesor == null ? "en reparto" : c.asesor.split(" ")[0]) + ")").collect(Collectors.joining(", ")) + (sin.size() > 3 ? " y " + (sin.size() - 3) + " más" : "");
+        long relevos = j.casos.stream().mapToLong(c -> Math.max(0, c.asesores - 1)).sum();
+        List<String> x = List.of(periodo(de, a), j.casos.size() + (j.casos.isEmpty() ? "" : " (" + j.canales() + ")"), j.atendidos().size() + " (" + j.porcentaje() + ")", ayer.porcentaje(),
+                medio.isEmpty() ? "—" : Math.round(medio.getAsDouble()) + " min en promedio", "" + relevos, "" + j.faltas, faltan, rapida);
+        String t = "📊 Reporte del día · " + x.get(0) + "\n\nClientes recibidos: " + x.get(1) + "\nAtendidos por la Bandeja: " + x.get(2) + " · ayer " + x.get(3) + "\nPrimer mensaje al cliente: " + x.get(4)
+                + "\nRelevos: " + x.get(5) + " · Faltas: " + x.get(6) + "\nSin mensaje todavía: " + x.get(7) + "\nRespuesta más rápida: " + x.get(8) + FIRMA;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("Clientes recibidos", (long) j.casos.size()); m.put("Atendidos", (long) j.atendidos().size()); m.put("Atención", j.porcentaje()); m.put("Atención de ayer", ayer.porcentaje()); m.put("Sin mensaje todavía", (long) sin.size()); m.put("Relevos", relevos); m.put("Faltas", j.faltas);
+        return new Escrito("reporte_dia_v2", x, t, m, ids(j));
+    }
+    private Escrito noche(LocalDate hoy, LocalDateTime de, LocalDateTime a) {
+        Jornada j = jornada(de, a); Map<String, Map<String, Long>> van = new HashMap<>(); long repartidos = 0;
+        for (Caso c : j.casos) {        // con quién quedó primero: después puede haber relevos
+            List<String[]> e = jdbc.query("select e.detalle, s.nombre from lead_evento e join asesor s on s.id = e.asesor_id where e.lead_id = ? and e.tipo = 'ASIGNADO' order by e.id limit 1", (rs, i) -> new String[]{rs.getString(1), rs.getString(2)}, c.id);
+            if (e.isEmpty()) continue;
+            String nivel = e.getFirst()[0].split(" ")[0]; repartidos++;
+            van.computeIfAbsent(nivel.equals("GUARDIA") || nivel.equals("MENOS_CLIENTES") ? nivel : "SUYO", k -> new TreeMap<>()).merge(corto(e.getFirst()[1]), 1L, Long::sum);
+        }
+        List<String> turno = jdbc.queryForList("select s.nombre from guardia g join asesor s on s.id = g.asesor_id and not s.prueba where g.fecha = ? order by g.inicio, g.id", String.class, hoy).stream().map(Reportes::corto).distinct().toList();
+        String g = van.containsKey("GUARDIA") ? texto(van.get("GUARDIA"), "(", ")") : !turno.isEmpty() ? String.join(", ", turno) : d.calendarioCargado(false) ? "sin guardia en el calendario" : "Calendario no disponible";
+        if (van.containsKey("MENOS_CLIENTES")) g += " · a quien tiene menos clientes: " + texto(van.get("MENOS_CLIENTES"), "(", ")");
+        if (van.containsKey("SUYO")) g += " · a su asesor o captador: " + texto(van.get("SUYO"), "(", ")");
+        long faltan = j.casos.size() - repartidos;
+        if (faltan > 0) { g += " · por asignar: " + faltan; d.alertaDelDia("NOCHE_SIN_ASIGNAR", "Clientes de anoche todavía sin asesor: " + faltan + ". Asígnenlos a mano."); }
+        List<String> x = List.of(periodo(de, a), "" + j.casos.size(), j.casos.isEmpty() ? "sin canales" : j.canales(), g);
+        String t = "🌙 Reporte de la noche · " + x.get(0) + "\n\nLlegaron " + x.get(1) + " clientes (" + x.get(2) + ").\nA las 9:00 se repartieron entre las guardias del día: " + g + ".\nCada guardia tiene 10 minutos por cliente a partir de las 9:10." + FIRMA;
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("Clientes de la noche", (long) j.casos.size()); m.put("Repartidos", repartidos); m.put("Por asignar", faltan);
+        return new Escrito("reporte_noche_v3", x, t, m, ids(j));
+    }
+    private Jornada jornada(LocalDateTime de, LocalDateTime a) {
+        List<Caso> cs = jdbc.query("""
+                select l.id, c.nombre, l.canal, l.etapa in ('GANADO','PERDIDO') cerrado, s.nombre asesor, l.llego_en, (select min(e.en) from lead_evento e where e.lead_id = l.id and e.tipo = 'ATENDIDO' and e.en >= l.llego_en and e.en < ?) atendido,
+                  (select count(distinct e.asesor_id) from lead_evento e where e.lead_id = l.id and e.tipo = 'ASIGNADO' and e.en < ?) asesores
+                from lead l join cliente c on c.id = l.cliente_id and not c.prueba left join asesor s on s.id = l.asesor_id where l.llego_en >= ? and l.llego_en < ? and l.etapa <> 'OTRO' order by l.llego_en, l.id""",
+                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8)), ts(a), ts(a), ts(de), ts(a));
+        return new Jornada(cs, n("select count(*) from falta f join asesor s on s.id = f.asesor_id and not s.prueba where f.cuenta and not f.quitada and f.en >= ? and f.en < ?", ts(de), ts(a)));
+    }
+    /** Como antes: a quien escribió con la oficina cerrada se le cuenta desde las 9:10 en que se reparte, no desde que escribió. */
+    private static double minutos(Caso c) {
+        ZonedDateTime t = c.llego.atZone(Horario.ZONA);
+        if (!Horario.abierto(t) || t.toLocalTime().isBefore(Horario.RELOJ_NOCHE)) {
+            LocalDate dia = t.toLocalTime().isBefore(Horario.RELOJ_NOCHE) ? t.toLocalDate() : t.toLocalDate().plusDays(1); while (Horario.cerrado(dia)) dia = dia.plusDays(1);
+            t = dia.atTime(Horario.RELOJ_NOCHE).atZone(Horario.ZONA);
+        }
+        return Math.max(0, Duration.between(t.toInstant(), c.atendido).toSeconds() / 60.0);
+    }
+    private boolean faltaRepartir(LocalDateTime de, LocalDateTime a) { return n("select count(*) from lead l join cliente c on c.id = l.cliente_id and not c.prueba where l.reparto = 'PENDIENTE' and l.etapa not in ('OTRO','GANADO','PERDIDO') and l.llego_en >= ? and l.llego_en < ?", ts(de), ts(a)) > 0; }
+    private static List<Long> ids(Jornada j) { return j.casos.stream().map(Caso::id).toList(); }
+    private static String corto(String n) { String[] p = n.strip().split("\\s+"); return p.length > 1 ? p[0] + " " + p[1] : p[0]; }
+    private static String periodo(LocalDateTime de, LocalDateTime a) { return CORTE.format(de) + " a " + CORTE.format(a); }
+    private static String texto(Map<String, Long> m, String abre, String cierra) { return m.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed()).map(x -> x.getKey() + " " + abre + x.getValue() + cierra).collect(Collectors.joining(", ")); }
+    private static Timestamp ts(LocalDateTime t) { return Timestamp.from(t.atZone(Horario.ZONA).toInstant()); }
+
+    // ---------- El pedido a mano: solo se guarda, no se envía ----------
+    public Reporte ahora() {
+        ZonedDateTime t = d.reloj.mx(); Reporte r = nuevo("MANUAL", t.toLocalDate().atStartOfDay(), t.toLocalDateTime()); r.cifras = cifras(r.desde, r.hasta);
+        String x = redactar(r.cifras); r.conIa = x != null; r.texto = x != null ? x : llano(r.cifras); return reportes.save(r);
+    }
+    private Reporte nuevo(String tipo, LocalDateTime de, LocalDateTime a) {
+        Reporte r = new Reporte(); r.tipo = tipo; r.dia = d.reloj.mx().toLocalDate(); r.desde = de.atZone(Horario.ZONA).toInstant(); r.hasta = a.atZone(Horario.ZONA).toInstant(); r.en = d.reloj.ahora(); return r;
+    }
+    /** Vuelve a intentar solo lo que consta que no llegó. No recalcula nada ni toca el reparto. */
+    public int reintentar(Long id) {
+        return tx.execute(s -> { int k = 0; for (Salida x : salidas.findByReporteId(id)) if (List.of("SIN_CANAL", "CANCELADA").contains(x.estado) || x.estado.equals("FALLIDA") && (x.error == null || !x.error.contains("No se sabe") && !x.error.startsWith("Sin confirmar"))) {
+            x.estado = "PENDIENTE"; x.error = null; x.intentos = 0; x.noAntes = d.reloj.ahora(); x.venceEn = x.noAntes.plus(Duration.ofHours(2)); k++; } return k; });
     }
     private Map<String, Object> cifras(Instant de, Instant a) {
         var x = java.sql.Timestamp.from(de); var y = java.sql.Timestamp.from(a);

@@ -73,6 +73,10 @@ public class Motor {
         Asesor g = turno.stream().filter(id -> !pasaron.contains(id)).map(id -> asesores.findById(id).orElseThrow()).filter(a -> recibe(l, a))
                 .min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id)).orElse(null);
         String nivel = "GUARDIA";
+        if (turno.isEmpty() && !prueba(l) && !d.calendarioCargado(false)) {      // no poder leer las guardias no es «no hay guardia»: espera
+            d.alerta(l, "SIN_CALENDARIO", "No hay calendario de guardias cargado: asignen a este cliente a mano o carguen las guardias", true);
+            return;
+        }
         if (g == null) {
             nivel = "MENOS_CLIENTES";
             g = asesores.findAll().stream().filter(a -> !pasaron.contains(a.id) && recibe(l, a))
@@ -248,7 +252,13 @@ public class Motor {
         d.cerrojo();
         Lead l = leads.findById(leadId).orElse(null);
         if (l == null || !asesorId.equals(l.asesorId) || !List.of("AVISADO", "ACEPTADO").contains(l.reparto)) return false;
-        pasar(l, asesores.findById(asesorId).orElseThrow(), "No disponible", false);
+        Asesor a = asesores.findById(asesorId).orElseThrow();
+        if ("SU_ASESOR".equals(l.nivel)) {                       // ya era su cliente: no se le quita, dirección decide
+            d.evento(l, "NO_DISPONIBLE", a.nombre + " no está disponible; el cliente sigue a su nombre", "asesor");
+            d.alerta(l, "SU_ASESOR_NO_ATIENDE", a.nombre + " no está disponible para su cliente", true);
+            return true;
+        }
+        pasar(l, a, "No disponible", false);
         return true;
     }
     /** El asesor ya le escribió: se detiene el reloj y calla lo automático. */

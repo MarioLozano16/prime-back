@@ -40,6 +40,7 @@ public abstract class Base {
     @BeforeEach void limpiar() {
         jdbc.execute("truncate asesor, usuario, cliente, propiedad, entrada, auditoria, consumo, reporte, sincronizacion restart identity cascade");
         jdbc.update("update ajuste set valor='si' where clave='bot_activo'");
+        jdbc.update("update ajuste set valor='-' where clave in ('reportes_telefonos','telefonos_equipo')");
         enviados.clear();
         org.mockito.Mockito.doAnswer(i -> { enviados.add(i.getArgument(0)); return "wamid." + UUID.randomUUID(); }).when(wa).enviar(org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.doNothing().when(wa).leido(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
