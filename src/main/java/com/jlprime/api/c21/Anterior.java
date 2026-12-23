@@ -30,23 +30,26 @@ public class Anterior {
         int halladas = 0, conFotos = 0; recortadas = 0; Set<String> raras = new TreeSet<>();
         try {
             // El número de la clave no es el identificador interno de esa plataforma: se recorren las páginas de la oficina y se une por clave.
-            Map<String, Propiedad> faltan = new HashMap<>(); ps.forEach(p -> faltan.put(p.clave, p)); Set<String> leidas = new HashSet<>();
+            Map<String, Propiedad> faltan = new HashMap<>(); ps.forEach(p -> faltan.put(p.clave.replaceAll("--.*", ""), p)); Set<String> leidas = new HashSet<>(); String forma = "";
             for (int pagina = 1; pagina <= PAGINAS && !faltan.isEmpty(); pagina++) {
                 Map<String, String> q = new LinkedHashMap<>(); q.put("page", "" + pagina); q.put("status", "enPromocion"); q.put("idAfiliados", cfg.officeId());
                 JsonNode r = api.leer("/api/propiedades", q); boolean nueva = false;
                 for (JsonNode x : r.isArray() ? r : r.path("hydra:member")) {
                     String clave = x.path("clave").asString(""); nueva |= leidas.add(x.path("id").asString("") + "/" + clave);
-                    Propiedad p = faltan.remove(clave); if (p == null) continue;       // solo las que ya tenemos
+                    if (forma.isEmpty()) forma = "clave " + clave.replaceAll("\\d", "N") + "; campos " + String.join(",", x.propertyNames());
+                    Propiedad p = faltan.remove(numero(clave)); if (p == null) continue;       // solo las que ya tenemos
                     halladas++; if (guardar(p.id, x, raras)) conFotos++;
                 }
                 if (!nueva) break;                               // página vacía o repetida: se acabó
             }
-            ps.forEach(p -> vistas.add(p.id)); if (halladas == 0) LOG.warn("21Online, fotos: se leyeron {} fichas y ninguna clave coincide", leidas.size());
+            ps.forEach(p -> vistas.add(p.id)); if (halladas == 0) LOG.warn("21Online, fotos: se leyeron {} fichas y ninguna clave coincide. {}", leidas.size(), forma);
             String m = ps.size() + " consultadas, " + halladas + " encontradas, " + conFotos + " con fotos, " + recortadas + " descripciones sin su precio o disponibilidad vieja; activas sin fotos: " + fotos.sinFotos(); LOG.info("21Online, fotos y descripción: {}{}", m, raras.isEmpty() ? "" : ". Rutas de foto sin dirección completa: " + raras); importador.anotar("FOTOS", inicio, true, m);
         } catch (RuntimeException e) {
             hasta = reloj.ahora().plus(Duration.ofMinutes(30)); String m = e instanceof Cliente21.Error ? e.getMessage() : e.getClass().getSimpleName(); LOG.error("21Online, fotos y descripción: {}", m); importador.anotar("FOTOS", inicio, false, m);
         }
     }
+    /** «613682», «613682--656» o «656-613682»: el número de la propiedad es el mismo. */
+    private String numero(String clave) { return Pattern.compile("\\d{4,9}").matcher(clave).results().map(m -> m.group()).filter(n -> !n.equals(cfg.officeId())).findFirst().orElse(""); }
     private static final Pattern VIEJO = Pattern.compile("(?iu)\\$|\\b(precio|pesos|mxn|m\\.?n\\.?|mdp|mill[oó]n(es)?|usd|d[oó]lares|oferta|descuento|rebajad[oa]|remate|vendid[oa]|apartad[oa]|rentad[oa]|(no )?disponible|disponibilidad)\\b|\\b\\d{1,3}([.,]\\d{3}){2,}");
     /** Precio, disponibilidad y operación mandan los de hoy: la frase vieja que hable de eso se quita completa. */
     static String vigente(String d, String operacion) {

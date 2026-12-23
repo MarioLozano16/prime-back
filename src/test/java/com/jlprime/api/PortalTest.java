@@ -56,7 +56,7 @@ class PortalTest extends Base {
         Cliente21 api = new Cliente21(new Config(null, null, null, false, null, null, false, null, null, new Config.C21(true, "https://x", "k", "656"), null, null)) {
             @Override public tools.jackson.databind.JsonNode leer(String ruta, Map<String, String> q) {
                 pedido.add(q); if (q.get("page").equals("1")) return new ObjectMapper().readTree("[{\"id\":7,\"clave\":\"999998--656\"}]"); return new ObjectMapper().readTree("""
-                    [{"clave":"555555--656","precioVenta":"1.00","status":"cancelada","descripcion":"<p>Casa con roof garden. 777 123 4567. Precio de oferta $2,500,000. También se renta amueblada. Ya está apartada.</p>","alberca":true,"ocultarPrecioInternet":true,"calle":"Calle Secreta",
+                    [{"clave":"555555","precioVenta":"1.00","status":"cancelada","descripcion":"<p>Casa con roof garden. 777 123 4567. Precio de oferta $2,500,000. También se renta amueblada. Ya está apartada.</p>","alberca":true,"ocultarPrecioInternet":true,"calle":"Calle Secreta",
                       "fotos":[{"orden":2,"path":"https://f.example/2.jpg"},{"orden":1,"path":"https://f.example/1.jpg"},{"orden":3,"path":"uploads/656/x.jpg"}]},{"clave":"999999--656","descripcion":"No pedida"}]""");
             }
         };
