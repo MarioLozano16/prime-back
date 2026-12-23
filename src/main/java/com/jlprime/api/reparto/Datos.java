@@ -46,6 +46,12 @@ public class Datos {
         a.leadId = l.id; a.asesorId = l.asesorId; a.tipo = tipo; a.texto = texto; a.urgente = urgente; a.en = reloj.ahora();
         alertas.save(a); bus.publishEvent(new Cambio());
     }
+    /** Avisos del sistema, sin cliente: uno por motivo y por día. */
+    public void alertaDelDia(String tipo, String texto) {
+        if (Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = ? and en >= ?)", Boolean.class, tipo, java.sql.Timestamp.from(reloj.hoy())))) return;
+        Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.urgente = true; a.en = reloj.ahora();
+        alertas.save(a); bus.publishEvent(new Cambio());
+    }
     public void auditar(Usuario u, String accion, String objeto, String detalle) {
         Auditoria a = new Auditoria();
         a.usuarioId = u == null ? null : u.id; a.quien = u == null ? "sistema" : u.nombre;
@@ -64,6 +70,11 @@ public class Datos {
         s.para = "ASESOR"; s.asesorId = a.id;
         bus.publishEvent(new Cambio());
         return salidas.save(s);
+    }
+    /** Mensaje libre: solo cuando el asesor acaba de tocar un botón, que abre sus 24 horas. */
+    public void textoAlAsesor(Lead l, Asesor a, String cuerpo) {
+        Salida s = salida(l, a.telefono == null ? "" : a.telefono, "TEXTO", cuerpo, "INFORMATIVO", null, true, 30);
+        s.para = "ASESOR"; s.asesorId = a.id; salidas.save(s);
     }
     public Salida alCliente(Lead l, Cliente c, String tipo, String cuerpo, String uso, Map<String, Object> extra, boolean automatica) {
         Salida s = salida(l, c.telefono, tipo, cuerpo, uso, extra, automatica, automatica ? 30 : 60);

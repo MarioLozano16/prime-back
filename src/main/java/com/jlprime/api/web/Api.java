@@ -46,7 +46,7 @@ public class Api {
     // ---------- Vistas ----------
     public record Fila(Long id, Long clienteId, String cliente, String telefono, String canal, String tipo, boolean colega, String etapa, Instant etapaEn, boolean detenido, String reparto, String nivel, Long asesorId, String asesor,
                        String propiedad, String zona, BigDecimal presupuesto, String formaPago, String plazo, Instant llegoEn, Instant relojEn, Integer quedan, Instant atendidoEn, boolean baja, boolean botPausado, long version, boolean prueba, String temperatura,
-                       Long propiedadId, String ultimoTexto, Instant ultimoEn, String ultimoAutor, long sinResponder) { }
+                       Long propiedadId, String ultimoTexto, Instant ultimoEn, String ultimoAutor, long sinResponder, String origen, String origenUrl) { }
     private static boolean esAsesor(Usuario u) { return u.rol.equals("ASESOR"); }
     Lead mio(Long id, Usuario u) {
         Lead l = leads.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
@@ -68,7 +68,7 @@ public class Api {
             return new Fila(l.id, c.id, c.nombre, c.telefono, l.canal, l.tipo, l.colega, l.etapa, l.etapaEn, topes.containsKey(l.etapa) && l.etapaEn.isBefore(ahora.minus(Duration.ofDays(topes.get(l.etapa)))),
                     l.reparto, l.nivel, l.asesorId, a == null ? null : a.nombre, p == null ? null : p.clave + " · " + p.titulo, l.zona, l.presupuesto, l.formaPago, l.plazo, l.llegoEn, l.relojEn,
                     corre ? (int) Math.max(0, l.plazoMin - Horario.minutos(l.relojEn, ahora)) : null, l.atendidoEn, c.baja, l.botPausado, l.version, c.prueba, l.temperatura, l.propiedadId,
-                    ult == null ? null : ult.getTexto().substring(0, Math.min(160, ult.getTexto().length())), ult == null ? null : ult.getEn(), ult == null ? null : ult.getAutor(), ult == null ? 0 : ult.getPendientes());
+                    ult == null ? null : ult.getTexto().substring(0, Math.min(160, ult.getTexto().length())), ult == null ? null : ult.getEn(), ult == null ? null : ult.getAutor(), ult == null ? 0 : ult.getPendientes(), l.origen, l.origenUrl);
         }).toList();
     }
     @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u) {
@@ -171,7 +171,7 @@ public class Api {
         r.put("esperan", todos.stream().filter(l -> !l.reparto.equals("ATENDIDO") && !List.of("GANADO", "PERDIDO").contains(l.etapa)).count());
         r.put("minutos", min.isPresent() ? Math.round(min.getAsDouble()) : null);
         r.put("etapas", ETAPAS.stream().map(e -> Map.of("etapa", e, "total", todos.stream().filter(l -> l.etapa.equals(e)).count(), "detenidos", todos.stream().filter(l -> l.etapa.equals(e) && l.detenido).count())).toList());
-        r.put("alertas", alertas.findByResueltaFalseOrderByUrgenteDescEnDesc().stream().filter(a -> a.leadId != null && todos.stream().anyMatch(l -> l.id.equals(a.leadId))).limit(50).toList());
+        r.put("alertas", alertas.findByResueltaFalseOrderByUrgenteDescEnDesc().stream().filter(a -> a.leadId == null ? !u.prueba && List.of("ADMIN", "DIRECCION").contains(u.rol) : todos.stream().anyMatch(l -> l.id.equals(a.leadId))).limit(50).toList());
         r.put("abierto", Horario.abierto(d.reloj.mx())); r.put("whatsapp", wa.listo()); r.put("bot", d.botActivo());
         return r;
     }
@@ -272,7 +272,7 @@ public class Api {
     public record Valor(@NotBlank @Size(max = 320) String valor) { }
     @PreAuthorize(DIRIGE) @PutMapping("/ajustes/{clave}") public void ajuste(@PathVariable String clave, @Valid @RequestBody Valor x, @AuthenticationPrincipal Usuario u) {
         Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
-        boolean ok = List.of("bot_activo", "ia_acciones").contains(clave) ? v.matches("si|no") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
+        boolean ok = List.of("bot_activo", "ia_acciones").contains(clave) ? v.matches("si|no") : clave.equals("telefonos_equipo") ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
         d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
     }

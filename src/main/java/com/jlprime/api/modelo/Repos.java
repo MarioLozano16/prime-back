@@ -20,6 +20,9 @@ public interface Repos {
     }
     interface Propiedades extends JpaRepository<Propiedad, Long> {
         Optional<Propiedad> findByClaveIgnoreCase(String c);
+        /** Como la escribe un cliente o la trae un enlace: 630595 es la misma que 630595--656. */
+        @Query(value = "select * from propiedad where lower(clave) = lower(?1) or lower(split_part(clave, '--', 1)) = lower(?1) order by lower(clave) = lower(?1) desc, estado = 'ACTIVA' desc, id limit 1", nativeQuery = true)
+        Optional<Propiedad> porClave(String c);
         @Query("select p from Propiedad p where p.estado = 'ACTIVA' and p.prueba = ?4 and p.operacion = ?1 and p.precio between ?2 and ?3 order by p.actualizadaEn desc")
         List<Propiedad> opciones(String operacion, BigDecimal min, BigDecimal max, boolean prueba, Pageable n);
     }
@@ -28,6 +31,7 @@ public interface Repos {
         Optional<Cliente> findByCorreoIgnoreCase(String c);
     }
     interface Leads extends JpaRepository<Lead, Long> {
+        @Query("select count(l) from Lead l join Cliente c on c.id = l.clienteId where not c.prueba and l.llegoEn > ?1") long llegaronDesde(Instant t);
         @Query("select l from Lead l where l.clienteId = ?1 and l.etapa not in ('GANADO','PERDIDO')") Optional<Lead> abierto(Long cliente);
         Optional<Lead> findFirstByClienteIdAndAsesorIdIsNotNullOrderByIdDesc(Long cliente);
         @Query("select l from Lead l where l.reparto in ('PENDIENTE','AVISADO','ACEPTADO','MANUAL') and l.etapa not in ('GANADO','PERDIDO') order by l.llegoEn, l.id")

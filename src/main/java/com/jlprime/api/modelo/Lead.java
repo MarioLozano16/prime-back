@@ -12,7 +12,7 @@ import java.util.UUID;
     public boolean colega, saludado, botPausado;
     public Instant etapaEn, llegoEn, asignadoEn, avisoEn, relojEn, aceptadoEn, atendidoEn;
     public int plazoMin, recordatorios;
-    public String zona, formaPago, plazo, pregunta, necesidades, resumen, temperatura;
+    public String zona, formaPago, plazo, pregunta, necesidades, resumen, temperatura, origen, origenUrl;
     public BigDecimal presupuesto;
     @Version public long version;
 

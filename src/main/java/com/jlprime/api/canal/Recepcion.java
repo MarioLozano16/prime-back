@@ -16,12 +16,12 @@ public class Recepcion {
     private static final Set<String> TIPOS = Set.of("audio", "image", "document", "video", "location", "contacts", "sticker");
     private final Repos.Entradas entradas; private final Repos.Asesores asesores; private final Repos.Salidas salidas; private final Repos.Leads leads;
     private final Coordinador bot; private final Motor motor; private final Citas citas; private final OpenAi ia; private final Whatsapp wa; private final Datos d;
-    private final TransactionTemplate tx; private final ObjectMapper json; private final Set<String> solo = new HashSet<>();
+    private final TransactionTemplate tx; private final ObjectMapper json; private final Set<String> solo = new HashSet<>(); private final String front;
 
     public Recepcion(Repos.Entradas entradas, Repos.Asesores asesores, Repos.Salidas salidas, Repos.Leads leads, Coordinador bot, Motor motor, Citas citas,
                      OpenAi ia, Whatsapp wa, Datos d, TransactionTemplate tx, ObjectMapper json, Config cfg) {
         this.entradas = entradas; this.asesores = asesores; this.salidas = salidas; this.leads = leads; this.bot = bot; this.motor = motor;
-        this.citas = citas; this.ia = ia; this.wa = wa; this.d = d; this.tx = tx; this.json = json;
+        this.citas = citas; this.ia = ia; this.wa = wa; this.d = d; this.tx = tx; this.json = json; this.front = Config.vacio(cfg.frontendUrl()) ? "" : cfg.frontendUrl().replaceAll("/+$", "");
         if (cfg.whatsapp().soloNumeros() != null) for (String s : cfg.whatsapp().soloNumeros()) if (Coordinador.telefono(s) != null) solo.add(Coordinador.telefono(s));
     }
 
@@ -37,7 +37,7 @@ public class Recepcion {
                 if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo, asesor(n) == null && ia.listo()));      // aparte, para no retrasar la respuesta
             } catch (RuntimeException ex) {
                 LoggerFactory.getLogger(Recepcion.class).error("Entrada {} falló: {}", e.id, ex.toString().split("\n")[0].replaceAll("\\d{7,}", "…"));
-                tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); if (++x.intentos >= 5) x.estado = "FALLIDA"; });
+                tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); if (++x.intentos >= 5) { x.estado = "FALLIDA"; if (x.clase.equals("MENSAJE")) d.alertaDelDia("MENSAJE_SIN_PROCESAR", "Llegó un mensaje de WhatsApp que el sistema no pudo procesar. Revisen la Bandeja y los registros."); } });
             }
         }
     }
@@ -75,13 +75,16 @@ public class Recepcion {
         Asesor a = asesor(n);
         if (a != null) {
             if (id.equals("acepto_lista")) motor.aceptarLista(a.id);
-            else if (id.matches("acepto:\\d{1,18}")) motor.aceptar(Long.valueOf(id.substring(7)), a.id);
+            else if (id.matches("acepto:\\d{1,18}")) { Long l = Long.valueOf(id.substring(7)); if (motor.aceptar(l, a.id)) motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l); }
             else if (id.matches("no:\\d{1,18}")) motor.noDisponible(Long.valueOf(id.substring(3)), a.id);
             else citas.respuesta(id, a.id, null);
             return;
         }
         if (!permitido(n) || List.of("reaction", "system").contains(m.path("type").asString(""))) return;
-        Lead l = bot.llega(new Coordinador.Llegada("WHATSAPP", n.path("nombre").asString(""), m.path("from").asString(""), null, t, null, null));
+        if (List.of(d.ajuste("telefonos_equipo").split("[,\\s]+")).contains(String.valueOf(Coordinador.telefono(m.path("from").asString(""))))) return;       // alguien del equipo no es un cliente
+        JsonNode r = m.path("referral"); String anuncio = java.util.stream.Stream.of("headline", "body").map(k -> r.path(k).asString("").replaceAll("\\s+", " ").strip()).filter(x -> !x.isEmpty()).distinct().collect(java.util.stream.Collectors.joining(" · ")), url = r.path("source_url").asString("");
+        Lead l = bot.llega(new Coordinador.Llegada("WHATSAPP", n.path("nombre").asString(""), m.path("from").asString(""), null, t, null, null, anuncio.isEmpty() ? null : "Anuncio: " + anuncio.substring(0, Math.min(600, anuncio.length())),
+                !anuncio.isEmpty() && url.length() <= 500 && url.matches("https://(www\\.)?(fb\\.me|facebook\\.com|instagram\\.com)/\\S*") ? url : null));
         citas.respuesta(id, null, l.clienteId);
     }
     private void estado(JsonNode s) {

@@ -35,7 +35,9 @@ public class Coordinador {
         return n.length() >= 11 && n.length() <= 14 ? n : null;
     }
 
-    public record Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo) { }
+    public record Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo, String origen, String origenUrl) {
+        public Llegada(String canal, String nombre, String telefono, String correo, String texto, String clave, String tipo) { this(canal, nombre, telefono, correo, texto, clave, tipo, null, null); }
+    }
 
     public Lead llega(Llegada x) {
         d.cerrojo();
@@ -58,10 +60,13 @@ public class Coordinador {
             l.clienteId = c.id; l.canal = x.canal; l.llegoEn = l.etapaEn = d.reloj.ahora();
         }
         if (l.tipo.equals("SIN_TIPO") && x.tipo != null && !x.tipo.isBlank()) l.tipo = x.tipo;
-        String clave = x.clave != null && !x.clave.isBlank() ? x.clave.strip() : r.clave();
-        Propiedad p = clave == null ? null : propiedades.findByClaveIgnoreCase(clave).filter(z -> z.prueba == cliente.prueba && !z.estado.equals("BORRADOR")).orElse(null);
+        String clave = x.clave != null && !x.clave.isBlank() ? x.clave.strip() : r.clave() != null ? r.clave() : x.origen == null ? null : Lectura.de(x.origen + " " + (x.origenUrl == null ? "" : x.origenUrl)).clave();
+        String origen = x.origen != null ? x.origen : Lectura.portal(x.texto == null ? "" : x.texto);
+        if (origen != null) { l.origen = origen; l.origenUrl = x.origenUrl; }
+        Propiedad p = clave == null ? null : propiedades.porClave(clave).filter(z -> z.prueba == cliente.prueba && !z.estado.equals("BORRADOR")).orElse(null);
         l = leads.saveAndFlush(l);
-        if (nuevo) d.evento(l, "LLEGO", "Llegó por " + x.canal, "cliente");
+        if (nuevo) d.evento(l, "LLEGO", "Llegó por " + x.canal + (origen == null ? "" : " · " + origen.substring(0, Math.min(200, origen.length()))), "cliente");
+        if (nuevo && !c.prueba && leads.llegaronDesde(d.reloj.ahora().minus(Duration.ofMinutes(15))) > 25) d.alertaDelDia("RAFAGA", "Llegaron más de 25 clientes en 15 minutos. Revisen si es una campaña o algo anormal.");
         boolean hablaPersona = !nuevo && ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
         if (x.texto != null && !x.texto.isBlank()) guardar(l, "CLIENTE", x.texto, x.canal, null, null);
         if (p != null) ligar(l, p);
@@ -92,7 +97,7 @@ public class Coordinador {
         List<Mensaje> ms = mensajes.findByClienteIdOrderByEnAscIdAsc(c.id);
         int i = ms.size(); while (i > 0 && ms.get(i - 1).autor.equals("CLIENTE")) i--;
         Lectura r = Lectura.de(String.join("\n", ms.subList(i, ms.size()).stream().map(m -> m.texto).toList()));
-        Propiedad p = r.clave() == null ? null : propiedades.findByClaveIgnoreCase(r.clave()).filter(z -> z.prueba == c.prueba && !z.estado.equals("BORRADOR")).orElse(null);
+        Propiedad p = r.clave() == null ? null : propiedades.porClave(r.clave()).filter(z -> z.prueba == c.prueba && !z.estado.equals("BORRADOR")).orElse(null);
         reglas(l, c, r, p, true, ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24))));
     }
     private void turno(Lead l) {
@@ -133,6 +138,9 @@ public class Coordinador {
         guardar(l, "BOT", t, "WHATSAPP", null, s.id);
     }
 
+    public String ultimoDelCliente(Long lead) {
+        return leads.findById(lead).map(l -> mensajes.findByClienteIdOrderByEnAscIdAsc(l.clienteId).stream().filter(m -> m.autor.equals("CLIENTE")).reduce((a, b) -> b).map(m -> m.texto.replaceAll("\\s+", " ").strip()).orElse(null)).orElse(null);
+    }
     private java.time.Instant ultimoDePersona(Long cliente) {
         return mensajes.findByClienteIdOrderByEnAscIdAsc(cliente).stream().filter(m -> m.autor.equals("PERSONA")).map(m -> m.en).max(Comparator.naturalOrder()).orElse(java.time.Instant.EPOCH);
     }

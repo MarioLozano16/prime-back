@@ -38,6 +38,7 @@ public class Reportes {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("Clientes que llegaron", n("select count(*) from lead" + real + "where llego_en >= ? and llego_en < ?", x, y));
         m.put("Atendidos por su asesor", n("select count(*) from lead" + real + "where atendido_en >= ? and atendido_en < ?", x, y));
+        m.put("Minutos promedio del aviso al primer mensaje", n("select coalesce(round(avg(extract(epoch from atendido_en - coalesce(aviso_en, asignado_en)) / 60)), 0)::bigint from lead" + real + "where atendido_en >= ? and atendido_en < ? and atendido_en >= coalesce(aviso_en, asignado_en)", x, y));
         m.put("Pasaron a otro asesor", n(ev + "'PASA'", x, y));
         m.put("Pasaron a Calificado", n(ev + "'CALIFICADO'", x, y));
         m.put("Pidieron visita", n(ev + "'PIDE_VISITA'", x, y));

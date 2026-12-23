@@ -98,7 +98,7 @@ public class Herramientas {
     public Map<String, Object> estado(Lead l, Cliente c) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("nombre", c.nombre.equals("Sin nombre") ? null : c.nombre.split(" ")[0]); m.put("tipo", l.tipo.equals("SIN_TIPO") ? null : l.tipo); m.put("zona", l.zona); m.put("presupuesto", l.presupuesto);
-        m.put("forma_pago", l.formaPago); m.put("plazo", l.plazo); m.put("necesidades", l.necesidades); m.put("es_colega", l.colega);
+        m.put("forma_pago", l.formaPago); m.put("plazo", l.plazo); m.put("necesidades", l.necesidades); m.put("es_colega", l.colega); m.put("llego_por_anuncio_o_portal", l.origen);
         m.put("propiedad", l.propiedadId == null ? null : ficha(propiedades.findById(l.propiedadId).orElseThrow()));
         m.put("etapa", l.etapa); m.put("temperatura", l.temperatura); m.put("asignacion", asignacion(l));
         m.put("citas", citas.findByLeadIdOrderByInicioAsc(l.id).stream().map(x -> Map.of("cuando", F.format(x.inicio.atZone(Horario.ZONA)), "lugar", x.lugar, "estado", x.estado)).toList());
@@ -151,7 +151,7 @@ public class Herramientas {
         return m;
     }
     private Propiedad vigente(Cliente c, String clave) {
-        return propiedades.findByClaveIgnoreCase(clave).filter(p -> p.prueba == c.prueba && !p.estado.equals("BORRADOR")).orElseThrow(() -> new IllegalArgumentException("Esa clave no está en el inventario"));
+        return propiedades.porClave(clave).filter(p -> p.prueba == c.prueba && !p.estado.equals("BORRADOR")).orElseThrow(() -> new IllegalArgumentException("Esa clave no está en el inventario"));
     }
     private Object propiedad(Cliente c, String clave) { if (clave == null) throw new IllegalArgumentException("Falta la clave"); return ficha(vigente(c, clave)); }
     private Object mandarFotos(Lead l, Cliente c, Propiedad p) {

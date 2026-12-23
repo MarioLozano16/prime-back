@@ -71,6 +71,23 @@ class BotTest extends Base {
         manda(evento("b1", "5217770000001", "x").replace("\"type\":\"text\",\"text\":{\"body\":\"x\"}", "\"type\":\"button\",\"button\":{\"payload\":\"acepto:" + id + "\",\"text\":\"Acepto el lead\"}"), 200); recepcion.vuelta();
         assertThat(leads.findById(id).orElseThrow().reparto).isEqualTo("ACEPTADO"); assertThat(clientes.count()).isEqualTo(1);
     }
+    @Test void alAceptarElAsesorRecibeQuienEsQueCasaYQueEscribio() throws Exception {
+        String ad = evento("m1", "5217770009999", "Me interesa").replace("\"type\":\"text\"", "\"referral\":{\"source_url\":\"https://fb.me/abc\",\"headline\":\"Casa en Burgos\",\"body\":\"Clave 630595--656 con alberca\"},\"type\":\"text\"");
+        propiedad("630595--656", asesores.findAll().getFirst()); manda(ad, 200); recepcion.vuelta(); envia();
+        Lead l = leads.findAll().getFirst(); assertThat(l.origen).contains("Casa en Burgos"); assertThat(l.origenUrl).isEqualTo("https://fb.me/abc"); assertThat(l.nivel).isEqualTo("CAPTADOR"); assertThat(l.propiedadId).isNotNull();
+        String tel = asesores.findById(l.asesorId).orElseThrow().telefono; enviados.clear();
+        manda(evento("b1", "521" + tel, "x").replace("\"type\":\"text\",\"text\":{\"body\":\"x\"}", "\"type\":\"button\",\"button\":{\"payload\":\"acepto:" + l.id + "\",\"text\":\"Acepto el lead\"}"), 200); recepcion.vuelta(); envia();
+        assertThat(enviados.stream().filter(x -> x.para.equals("ASESOR")).map(x -> x.cuerpo)).singleElement().asString().contains("630595--656", "https://fb.me/abc", "Me interesa", "/clientes/" + l.id).doesNotContain("7770009999");
+    }
+    @Test void reconoceEnlacesPortalesYNoTrataAlEquipoComoCliente() throws Exception {
+        propiedad("630595--656", null); jdbc.update("update ajuste set valor='7770008888' where clave='telefonos_equipo'");
+        manda(evento("e1", "5217770008888", "Hola"), 200); recepcion.vuelta(); assertThat(clientes.count()).isZero();
+        jdbc.update("update ajuste set valor='-' where clave='telefonos_equipo'");
+        Lead a = llega("7771110001", "Me interesa https://century21jlprime.com/propiedad/630595", null), b = llega("7771110002", "Vi https://www.inmuebles24.com/propiedades/casa-en-burgos-145678901.html", null);
+        assertThat(ver(a).propiedadId).isNotNull(); assertThat(ver(b).propiedadId).isNull(); assertThat(ver(b).origen).isEqualTo("Inmuebles24, anuncio 145678901");
+        assertThat(llega("7771110003", "Ya no me manden mensajes por favor", null)).satisfies(l -> assertThat(clientes.findById(l.clienteId).orElseThrow().baja).isTrue()); assertThat(clientes.findById(llega("7771110004", "Busco casa de planta baja", null).clienteId).orElseThrow().baja).isFalse();
+        for (int i = 0; i < 25; i++) llega("77722200" + (10 + i), "Hola", null); assertThat(alertas.findAll().stream().filter(x -> x.tipo.equals("RAFAGA"))).hasSize(1);
+    }
     @Test void acusesActualizanElEstadoSinRetroceder() throws Exception {
         dice("m1", "Hola"); Salida s = salidas.findAll().stream().filter(x -> x.para.equals("CLIENTE")).findFirst().orElseThrow();
         for (String e : List.of("read", "delivered")) manda("{\"entry\":[{\"changes\":[{\"field\":\"messages\",\"value\":{\"metadata\":{\"phone_number_id\":\"100\"},\"statuses\":[{\"id\":\"" + s.waId + "\",\"status\":\"" + e + "\"}]}}]}]}", 200);

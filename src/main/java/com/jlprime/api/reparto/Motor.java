@@ -125,9 +125,21 @@ public class Motor {
     }
     private void avisar(Lead l, Asesor a, String nota) {
         Cliente c = clientes.findById(l.clienteId).orElseThrow();
-        String que = l.propiedadId == null ? "Consulta general" : propiedades.findById(l.propiedadId).map(p -> p.clave + " · " + p.titulo).orElse("");
+        String que = interes(l, 140);
         d.alAsesor(l, a, "AVISO", "nuevo_lead_asesor", List.of(c.nombre, que + nota, String.valueOf(l.plazoMin)),
                 "Nuevo cliente: " + c.nombre + ". " + que + nota + ". Tienes " + l.plazoMin + " minutos para aceptarlo.", botones(l));
+    }
+    private String interes(Lead l, int largo) {
+        String t = l.propiedadId != null ? propiedades.findById(l.propiedadId).map(p -> p.clave + " · " + p.titulo).orElse("") : l.origen != null ? l.origen.replaceAll("\\s+", " ") : "Consulta general";
+        return t.length() <= largo ? t : t.substring(0, largo - 1) + "…";
+    }
+    /** Al tocar «Acepto»: quién es, por qué casa pregunta, qué escribió y dónde contestarle. */
+    public void datosAlAsesor(Long leadId, String ultimo, String enlace) {
+        Lead l = leads.findById(leadId).orElseThrow(); Cliente c = clientes.findById(l.clienteId).orElseThrow();
+        d.textoAlAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "Listo, " + c.nombre + " es tu cliente.\n"
+                + (l.propiedadId == null && l.origen == null ? "No consta qué propiedad vio: pregúntale cuál le interesó." : "Pregunta por: " + interes(l, 400))
+                + (l.origenUrl == null ? "" : "\nAnuncio: " + l.origenUrl) + (ultimo == null || ultimo.isBlank() ? "" : "\nEscribió: «" + (ultimo.length() <= 200 ? ultimo : ultimo.substring(0, 199) + "…") + "»")
+                + "\nContéstale desde el CRM; tienes " + l.plazoMin + " minutos: " + enlace);
     }
     private Map<String, String> botones(Lead l) {
         Map<String, String> b = new LinkedHashMap<>();

@@ -14,6 +14,18 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
     /** El número de la propiedad dentro de un enlace de la oficina o de Century 21. */
     private static final Pattern ENLACE = Pattern.compile("(?i)https?://[^\\s]*(?:century21|c21)[^\\s]*?/(?:propiedad/|p/)?(\\d{4,12})(?:[_/?-]|\\b)");
 
+    private static final Pattern NUESTRA = Pattern.compile("(?i)\\b(\\d{4,12}--\\d{1,6}|GI-[A-Z0-9]{5,16})\\b"), LIGA = Pattern.compile("(?i)(?:https?://|www\\.)[^\\s<>\"']+");
+    private static final java.util.Map<String, Object[]> PORTALES = java.util.Map.of("inmuebles24.com", new Object[]{"Inmuebles24", Pattern.compile("-(\\d{6,12})\\.html")},
+            "mercadolibre.com.mx", new Object[]{"Mercado Libre", Pattern.compile("(?i)(MLM-?\\d{6,12})")}, "easybroker.com", new Object[]{"EasyBroker", Pattern.compile("(?i)(EB-[A-Z0-9]{4,10})")});
+    /** El portal y el número de anuncio que dice la dirección. La liga se lee, nunca se abre. */
+    static String portal(String texto) {
+        for (Matcher m = LIGA.matcher(texto); m.find(); ) try {
+            java.net.URI u = java.net.URI.create(m.group().toLowerCase().startsWith("www.") ? "https://" + m.group() : m.group()); String h = u.getHost() == null ? "" : u.getHost().toLowerCase();
+            for (var p : PORTALES.entrySet()) if (h.equals(p.getKey()) || h.endsWith("." + p.getKey())) { Matcher n = ((Pattern) p.getValue()[1]).matcher(String.valueOf(u.getPath())); return p.getValue()[0] + (n.find() ? ", anuncio " + n.group(1).toUpperCase() : ""); }
+        } catch (IllegalArgumentException e) { }      // una liga mal escrita no dice nada
+        return null;
+    }
+
     /** Cantidades de 1,000 en adelante. todas=false: solo las escritas como dinero ($, comas, pesos, mil, millones). */
     static java.util.Set<BigDecimal> montos(String original, boolean todas) {
         String t = plano(original); java.util.Set<BigDecimal> r = new java.util.HashSet<>();
@@ -28,8 +40,9 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
 
     public static Lectura de(String original) {
         String t = plano(original).strip();
-        boolean baja = t.matches("(baja|stop|cancelar suscripcion|no me escriban( mas)?|dejen de escribirme)[.! ]*");
-        boolean queja = t.matches("(?s).*\\b(queja|quejarme|demanda|profeco|fraude|estafa|pesimo servicio|mal servicio)\\b.*");
+        boolean baja = t.matches("(baja|stop|cancelar suscripcion|no me escriban( mas)?|dejen de escribirme)[.! ]*")
+                || t.matches("(?s).*\\b(darme de baja|denme de baja|ya no me (envien|manden|escriban)|no me (envien|manden) mas|dejen de (enviarme|mandarme|escribirme)|no quiero recibir (mas )?mensajes)\\b.*");
+        boolean queja = t.matches("(?s).*\\b(queja|quejarme|denuncia|denunciar|me robaron|me enganaron|demanda|profeco|fraude|estafa|pesimo servicio|mal servicio)\\b.*");
         boolean gerencia = t.matches("(?s).*\\b(gerente|el dueno de la inmobiliaria|director|encargado)\\b.*");
         boolean colega = t.matches("(?s).*\\b(soy (asesor|asesora|broker|colega|agente inmobiliari[oa])|comparten? comision|compartes comision)\\b.*");
         String tipo = null;
@@ -53,6 +66,7 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
         Matcher p = Pattern.compile("\\b(de inmediato|inmediatamente|lo antes posible|ya mismo|urgente|este mes|proximo mes|este ano|proximo ano|sin prisa|en (?:unos? )?(?:\\d+|un|dos|tres|cuatro|seis) (?:dias|semanas|mes|meses|ano|anos))\\b").matcher(t);
         Matcher c = CLAVE.matcher(original);
         String clave = c.find() && c.group(1).matches(".*\\d.*") ? c.group(1) : null;
+        if (clave == null) { Matcher e = NUESTRA.matcher(original); if (e.find()) clave = e.group(1); }
         if (clave == null) { Matcher e = ENLACE.matcher(original); if (e.find()) clave = e.group(1); }
         return new Lectura(tipo, zona, dinero, pago, p.find() ? p.group(1) : null, clave, baja, queja, gerencia, colega,
                 t.matches("(?s).*\\b(visitar|visita|verla|verlo|conocerla|conocerlo|recorrido|agendar|cita)\\b.*"), t.matches("(?s).*\\b(hablar con|comunicar(me)? con|que me (llame|atienda|contacte)|llamenme|quiero) (un|una|el|mi)? ?(asesor|asesora|persona|humano|agente|ejecutivo)\\b.*"));
