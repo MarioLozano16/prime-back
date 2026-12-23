@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class Motor {
     private static final int DOCE_MESES = 365;
+    private static final Map<String, String> OPERACION = Map.of("COMPRADOR", "Compra", "ARRENDATARIO", "Renta", "VENDEDOR", "Quiere vender", "ARRENDADOR", "Quiere dar en renta", "INVERSIONISTA", "Inversión");
     private final Repos.Leads leads; private final Repos.Asesores asesores; private final Repos.Guardias guardias;
     private final Repos.Propiedades propiedades; private final Repos.Clientes clientes; private final Repos.Eventos eventos;
     private final Repos.Faltas faltas; private final Repos.Salidas salidas; private final Datos d;
@@ -140,10 +141,12 @@ public class Motor {
     /** Al tocar «Acepto»: quién es, por qué casa pregunta, qué escribió y dónde contestarle. */
     public void datosAlAsesor(Long leadId, String ultimo, String enlace) {
         Lead l = leads.findById(leadId).orElseThrow(); Cliente c = clientes.findById(l.clienteId).orElseThrow();
-        d.textoAlAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "Listo, " + c.nombre + " es tu cliente.\n"
-                + (l.propiedadId == null && l.origen == null ? "No consta qué propiedad vio: pregúntale cuál le interesó." : "Pregunta por: " + interes(l, 400))
-                + (l.origenUrl == null ? "" : "\nAnuncio: " + l.origenUrl) + (ultimo == null || ultimo.isBlank() ? "" : "\nEscribió: «" + (ultimo.length() <= 200 ? ultimo : ultimo.substring(0, 199) + "…") + "»")
-                + "\nContéstale desde el CRM; tienes " + l.plazoMin + " minutos: " + enlace);
+        d.textoAlAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "Listo, " + c.nombre + " es tu cliente.\n\nOperación: " + OPERACION.getOrDefault(l.tipo, "por confirmar") + "\n"
+                + (l.propiedadId == null && l.origen == null ? "No consta qué propiedad vio: pregúntale cuál le interesó." : "Propiedad: " + interes(l, 400))
+                + "\nPresupuesto: " + (l.presupuesto == null ? "por confirmar" : String.format(Locale.US, "$%,.0f MXN", l.presupuesto)) + "\nZona: " + (l.zona == null ? "por confirmar" : l.zona)
+                + "\nOrigen: " + (l.canal.equals("WHATSAPP") ? "WhatsApp" : l.canal.charAt(0) + l.canal.substring(1).toLowerCase()) + (l.origen == null ? "" : " · " + l.origen.replaceAll("\\s+", " "))
+                + (l.origenUrl == null ? "" : "\nAnuncio: " + l.origenUrl) + (ultimo == null || ultimo.isBlank() ? "" : "\nSolicitud: «" + (ultimo.length() <= 200 ? ultimo : ultimo.substring(0, 199) + "…") + "»")
+                + "\nContéstale desde el CRM; tienes " + l.plazoMin + " minutos: " + enlace + "\n\nPor favor registra el resultado de tu primer contacto.\n\nCENTURY 21 JL Prime");
     }
     private Map<String, String> botones(Lead l) {
         Map<String, String> b = new LinkedHashMap<>();
@@ -271,6 +274,7 @@ public class Motor {
     }
     /** El cliente vuelve a escribir un día después: su mismo asesor tiene 10 minutos. */
     public void volvio(Lead l) {
+        if (l.etapa.equals("OTRO")) return;                       // no es cliente: que vuelva a escribir no molesta a nadie
         Asesor a = l.asesorId == null ? null : asesores.findById(l.asesorId).orElse(null);
         if (a == null) { l.reparto = "PENDIENTE"; return; }
         dar(l, a, "SU_ASESOR", d.numero("guardia_minutos"));
@@ -284,6 +288,7 @@ public class Motor {
         Asesor a = asesores.findById(asesorId).orElseThrow(() -> new IllegalArgumentException("Ese asesor no existe"));
         if (!a.recibe || a.estado.equals("APAGADO")) throw new IllegalArgumentException(a.nombre + " no recibe clientes");
         if (a.prueba != prueba(l)) throw new IllegalArgumentException("Los casos de prueba solo van con asesores de prueba");
+        siEsCliente(l);
         dar(l, a, "MANUAL", d.numero("guardia_minutos"));
         d.evento(l, "ORDEN", "Asignado a mano a " + a.nombre, autor);
         avisar(l, a, "");
@@ -291,6 +296,7 @@ public class Motor {
     public void alReparto(Long leadId, String autor) {
         d.cerrojo();
         Lead l = abierto(leadId);
+        siEsCliente(l);
         l.asesorId = null; l.nivel = null; l.reparto = "PENDIENTE"; l.atendidoEn = null; l.relojEn = null; l.avisoEn = null; l.aceptadoEn = null;
         d.evento(l, "AL_REPARTO", "Vuelve al reparto", autor);
         leads.flush();
@@ -306,6 +312,22 @@ public class Motor {
         if (a.estado.equals("PAUSA") && n < d.numero("faltas_pausa")) { a.estado = "ACTIVO"; a.pausadoEl = null; }
         d.evento(leads.findById(f.leadId).orElseThrow(), "ORDEN", "Se quitó una falta a " + a.nombre, autor);
     }
+    /** Solo las de hoy: son las que cuentan para la pausa. Quedan en el historial, marcadas como quitadas. */
+    public int reiniciarFaltas(Long asesorId, String autor) {
+        d.cerrojo();
+        List<Falta> hoy = faltas.findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(asesorId, d.reloj.mx().toLocalDate());
+        hoy.forEach(f -> quitarFalta(f.id, autor));
+        return hoy.size();
+    }
+    /** Proveedor, equipo, publicidad: sale del reparto y de los reportes, y el bot ya no le contesta. No se borra nada. */
+    public void noEsCliente(Long leadId, String motivo, String autor) {
+        d.cerrojo();
+        Lead l = abierto(leadId);
+        salidas.cancelarAutomaticas(l.id, "No es cliente");
+        l.etapa = "OTRO"; l.etapaEn = d.reloj.ahora(); l.botPausado = true; l.reparto = "ATENDIDO"; l.relojEn = null;
+        d.evento(l, "NO_ES_CLIENTE", motivo, autor);
+    }
+    private void siEsCliente(Lead l) { if (l.etapa.equals("OTRO")) { l.etapa = "NUEVO"; l.etapaEn = d.reloj.ahora(); l.botPausado = false; } }
     private Lead abierto(Long id) {
         Lead l = leads.findById(id).orElseThrow(() -> new IllegalArgumentException("Ese cliente no existe"));
         if (l.cerrado()) throw new IllegalArgumentException("Ese caso ya está cerrado");

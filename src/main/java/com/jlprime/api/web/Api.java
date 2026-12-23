@@ -119,13 +119,14 @@ public class Api {
     }
     @PreAuthorize(OPERA) @PostMapping("/leads/{id}/aceptar") public void aceptar(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { if (u.asesorId == null || !motor.aceptar(id, u.asesorId)) throw new IllegalArgumentException("Ese cliente ya no está esperando tu respuesta"); }
     @PreAuthorize(OPERA) @PostMapping("/leads/{id}/no-disponible") public void noDisponible(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { if (u.asesorId == null || !motor.noDisponible(id, u.asesorId)) throw new IllegalArgumentException("Ese cliente ya no está esperando tu respuesta"); }
-    public record Orden(@NotBlank @Pattern(regexp = "asignar|al_reparto|ya_atendido|quitar_baja") String accion, Long asesorId, @NotBlank @Size(min = 3, max = 300) String motivo) { }
+    public record Orden(@NotBlank @Pattern(regexp = "asignar|al_reparto|ya_atendido|no_es_cliente|quitar_baja") String accion, Long asesorId, @NotBlank @Size(min = 3, max = 300) String motivo) { }
     @PreAuthorize(MANDA) @PostMapping("/leads/{id}/ordenes") public void ordenar(@PathVariable Long id, @Valid @RequestBody Orden x, @AuthenticationPrincipal Usuario u) {
         d.cerrojo(); mio(id, u);
         if (x.accion.equals("asignar") && x.asesorId == null) throw new IllegalArgumentException("Elige un asesor");
         switch (x.accion) {
             case "asignar" -> motor.asignarA(id, x.asesorId, u.nombre);
             case "al_reparto" -> motor.alReparto(id, u.nombre);
+            case "no_es_cliente" -> motor.noEsCliente(id, x.motivo.strip(), u.nombre);
             case "ya_atendido" -> { Lead l = mio(id, u); if (l.asesorId == null) throw new IllegalArgumentException("Primero asígnalo a un asesor"); motor.atendido(l, u.nombre); }
             default -> clientes.findById(mio(id, u).clienteId).orElseThrow().baja = false;
         }
@@ -199,6 +200,11 @@ public class Api {
     }
     @PreAuthorize(DIRIGE) @DeleteMapping("/faltas/{id}") public void quitarFalta(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { motor.quitarFalta(id, u.nombre); d.auditar(u, "QUITAR_FALTA", "falta " + id, ""); }
 
+    @Transactional @PreAuthorize(DIRIGE) @PostMapping("/asesores/{id}/reiniciar-faltas") public Map<String, Integer> reiniciarFaltas(@PathVariable Long id, @Valid @RequestBody Texto x, @AuthenticationPrincipal Usuario u) {
+        if (asesores.findById(id).filter(a -> a.prueba == u.prueba).isEmpty()) throw new IllegalArgumentException("Ese asesor no existe");
+        int n = motor.reiniciarFaltas(id, u.nombre); d.auditar(u, "REINICIAR_FALTAS", "asesor " + id, n + " faltas. " + x.texto.strip());
+        return Map.of("quitadas", n);
+    }
     @GetMapping("/guardias") public List<Guardia> guardias(@RequestParam LocalDate desde, @RequestParam LocalDate hasta, @AuthenticationPrincipal Usuario u) {
         if (hasta.isAfter(desde.plusDays(62))) throw new IllegalArgumentException("El periodo es demasiado largo");
         Set<Long> suyos = asesores.findAll().stream().filter(a -> a.prueba == u.prueba).map(a -> a.id).collect(Collectors.toSet());

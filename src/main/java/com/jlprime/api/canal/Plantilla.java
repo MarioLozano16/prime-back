@@ -15,10 +15,15 @@ record Plantilla(String nombre, String texto, List<String> ejemplo, List<String>
             new Plantilla("recordatorio_lead", "Tu cliente {{1}} sigue esperando. Te quedan {{2}} minutos para atenderlo." + FIRMA, List.of("Ana Prueba", "5"), List.of("Acepto el lead", "No disponible")),
             new Plantilla("advertencia_faltas", "Llevas {{1}} faltas hoy. Con la siguiente quedas en pausa el resto del día." + FIRMA, List.of("2"), List.of()),
             new Plantilla("resumen_cliente", "Resumen de tu cliente {{1}}:\n{{2}}" + FIRMA, List.of("Ana Prueba", "Busca casa en venta en Sumiya, hasta 5 millones"), List.of()),
-            new Plantilla("aviso_segunda_propiedad", "Un cliente que ya tiene asesor preguntó también por tu propiedad {{1}}. Lo atiende su mismo asesor." + FIRMA, List.of("ABC-01"), List.of()));
+            new Plantilla("aviso_segunda_propiedad", "Un cliente que ya tiene asesor preguntó también por tu propiedad {{1}}. Lo atiende su mismo asesor." + FIRMA, List.of("ABC-01"), List.of()),
+            new Plantilla("cita_propuesta", "Le proponemos visitar el {{1}}. Lugar: {{2}}. ¿Le queda bien?" + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of("Sí, confirmo", "No puedo")),
+            new Plantilla("cita_confirmada", "Su visita quedó confirmada: {{1}}. Lugar: {{2}}." + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of()),
+            new Plantilla("cita_recordatorio", "Le recordamos su visita: {{1}}. Lugar: {{2}}." + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of()),
+            new Plantilla("cita_reagendar", "Lamentamos no coincidir hoy. ¿Le gustaría elegir otro horario para su visita?" + FIRMA, List.of(), List.of()),
+            new Plantilla("seguimiento_visita", "Gracias por su visita. ¿Qué le pareció la propiedad?" + FIRMA, List.of(), List.of("Me interesa", "Quiero ver otras", "No me convenció")));
 
     Map<String, Object> alta() {
-        List<Object> partes = new ArrayList<>(List.of(Map.of("type", "BODY", "text", texto, "example", Map.of("body_text", List.of(ejemplo)))));
+        List<Object> partes = new ArrayList<>(List.of(ejemplo.isEmpty() ? Map.of("type", "BODY", "text", texto) : Map.of("type", "BODY", "text", texto, "example", Map.of("body_text", List.of(ejemplo)))));
         if (!botones.isEmpty()) partes.add(Map.of("type", "BUTTONS", "buttons", botones.stream().map(b -> Map.of("type", "QUICK_REPLY", "text", b)).toList()));
         return Map.of("name", nombre, "language", "es_MX", "category", "UTILITY", "components", partes);
     }

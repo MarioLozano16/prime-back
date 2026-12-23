@@ -145,4 +145,19 @@ class RepartoTest extends Base {
         assertThat(ver(l).nivel).isEqualTo("SU_ASESOR"); assertThat(motor.noDisponible(l.id, x.id)).isTrue();
         assertThat(ver(l).asesorId).isEqualTo(x.id); assertThat(alertas.findAll()).extracting(z -> z.tipo).contains("SU_ASESOR_NO_ATIENDE"); assertThat(faltas.count()).isZero();
     }
+    @Test void noEsClienteSaleDelRepartoYSePuedeCorregir() {
+        Asesor x = asesor("Ana Uno", "7770000001"); guardia(x, "2026-12-16"); Lead l = llega("7771110001", "Vendo publicidad", null); motor.vuelta(); envia();
+        motor.noEsCliente(l.id, "Es un proveedor", "Dirección"); corre(15);
+        assertThat(ver(l)).satisfies(z -> { assertThat(z.etapa).isEqualTo("OTRO"); assertThat(z.reparto).isEqualTo("ATENDIDO"); assertThat(z.atendidoEn).isNull(); assertThat(z.botPausado).isTrue(); }); assertThat(faltas.count()).isZero();
+        guardia(x, "2026-12-18"); a("2026-12-18T10:00"); int antes = enviados.size(); llega("7771110001", "¿Vieron mi oferta?", null); motor.vuelta(); envia();
+        assertThat(leads.count()).isEqualTo(1); assertThat(enviados).hasSize(antes);
+        motor.alReparto(l.id, "Dirección"); assertThat(ver(l)).satisfies(z -> { assertThat(z.etapa).isEqualTo("NUEVO"); assertThat(z.asesorId).isEqualTo(x.id); assertThat(z.botPausado).isFalse(); });
+    }
+    @Test void reiniciarFaltasDevuelveAlAsesorAlReparto() {
+        Asesor x = asesor("Ana Uno", "7770000001"); Lead l = llega("7771110001", "Hola", null);
+        for (int i = 0; i < 3; i++) { Falta f = new Falta(); f.asesorId = x.id; f.leadId = l.id; f.fecha = LocalDate.parse("2026-12-16"); f.en = reloj.ahora(); f.motivo = "No aceptó"; f.cuenta = true; faltas.save(f); }
+        x = asesores.findById(x.id).orElseThrow(); x.estado = "PAUSA"; x.pausadoEl = LocalDate.parse("2026-12-16"); asesores.save(x);
+        assertThat(motor.reiniciarFaltas(x.id, "Dirección")).isEqualTo(3); assertThat(asesores.findById(x.id).orElseThrow().estado).isEqualTo("ACTIVO");
+        assertThat(faltas.findAll()).hasSize(3).allSatisfy(f -> assertThat(f.quitada).isTrue());
+    }
 }

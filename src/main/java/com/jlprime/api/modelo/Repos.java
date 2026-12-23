@@ -34,7 +34,7 @@ public interface Repos {
         @Query("select count(l) from Lead l join Cliente c on c.id = l.clienteId where not c.prueba and l.llegoEn > ?1") long llegaronDesde(Instant t);
         @Query("select l from Lead l where l.clienteId = ?1 and l.etapa not in ('GANADO','PERDIDO')") Optional<Lead> abierto(Long cliente);
         Optional<Lead> findFirstByClienteIdAndAsesorIdIsNotNullOrderByIdDesc(Long cliente);
-        @Query("select l from Lead l where l.reparto in ('PENDIENTE','AVISADO','ACEPTADO','MANUAL') and l.etapa not in ('GANADO','PERDIDO') order by l.llegoEn, l.id")
+        @Query("select l from Lead l where l.reparto in ('PENDIENTE','AVISADO','ACEPTADO','MANUAL') and l.etapa not in ('GANADO','PERDIDO','OTRO') order by l.llegoEn, l.id")
         List<Lead> enReparto();
         @Query("select count(l) from Lead l where l.asesorId = ?1 and l.etapa not in ('GANADO','PERDIDO')") long abiertosDe(Long asesor);
         @Query("select l from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 order by l.llegoEn desc") List<Lead> recientes(boolean prueba, Pageable p);

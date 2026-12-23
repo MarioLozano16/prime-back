@@ -46,7 +46,8 @@ public class Citas {
         c.leadId = l.id; c.asesorId = l.asesorId; c.propiedadId = l.propiedadId; c.inicio = inicio; c.lugar = lugar;
         c = citas.save(c);
         d.evento(l, "CITA", "Visita propuesta: " + F.format(t), "asesor");
-        cliente(l, "Le proponemos visitar el " + F.format(t) + ". Lugar: " + lugar + ". ¿Le queda bien?", "cita_propuesta", List.of(F.format(t), lugar), Map.of("cita_si:" + c.id, "Sí, confirmo", "cita_no:" + c.id, "No puedo"));
+        Map<String, String> si = new LinkedHashMap<>(); si.put("cita_si:" + c.id, "Sí, confirmo"); si.put("cita_no:" + c.id, "No puedo");   // el orden de los botones es el de la plantilla
+        cliente(l, "Le proponemos visitar el " + F.format(t) + ". Lugar: " + lugar + ". ¿Le queda bien?", "cita_propuesta", List.of(F.format(t), lugar), si);
         return c;
     }
     public void cambiar(Long id, String quien, String autor) {
