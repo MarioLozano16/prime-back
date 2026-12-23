@@ -56,13 +56,14 @@ class PortalTest extends Base {
         Cliente21 api = new Cliente21(new Config(null, null, null, false, null, null, false, null, null, new Config.C21(true, "https://x", "k", "656"), null, null)) {
             @Override public tools.jackson.databind.JsonNode leer(String ruta, Map<String, String> q) {
                 pedido.add(q); return new ObjectMapper().readTree("""
-                    [{"clave":"555555--656","precioVenta":"1.00","status":"cancelada","descripcion":"<p>Casa con roof garden. 777 123 4567</p>","alberca":true,"ocultarPrecioInternet":true,"calle":"Calle Secreta",
+                    [{"clave":"555555--656","precioVenta":"1.00","status":"cancelada","descripcion":"<p>Casa con roof garden. 777 123 4567. Precio de oferta $2,500,000. También se renta amueblada. Ya está apartada.</p>","alberca":true,"ocultarPrecioInternet":true,"calle":"Calle Secreta",
                       "fotos":[{"orden":2,"path":"https://f.example/2.jpg"},{"orden":1,"path":"https://f.example/1.jpg"},{"orden":3,"path":"uploads/656/x.jpg"}]},{"clave":"999999--656","descripcion":"No pedida"}]""");
             }
         };
         anterior.completar(api); anterior.completar(api); assertThat(pedido).containsExactly(Map.of("id[0]", "555555")); assertThat(propiedades.count()).isEqualTo(1);
         Propiedad p = propiedades.findByClaveIgnoreCase("555555--656").orElseThrow(); assertThat(p.precio).isEqualByComparingTo("3000000"); assertThat(p.estado).isEqualTo("ACTIVA"); assertThat(p.fotoUrl).isEqualTo("https://f.example/1.jpg");
-        assertThat(p.descripcion).contains("roof garden", "Con alberca").doesNotContain("4567", "Secreta"); assertThat(importador.ultima(null).orElseThrow().fuente()).isEqualTo("EXCEL");
+        assertThat(p.descripcion).contains("roof garden", "Con alberca").doesNotContain("4567", "Secreta", "2,500,000", "renta", "apartada"); assertThat(importador.ultima(null).orElseThrow().fuente()).isEqualTo("EXCEL");
+        importador.aplicar(List.of(C21Test.fila("555555", "3000000", "Activo")), null, "EXCEL", reloj.t, null); p = propiedades.findByClaveIgnoreCase("555555--656").orElseThrow(); assertThat(propiedades.count()).isEqualTo(1); assertThat(p.descripcion).contains("roof garden"); assertThat(p.fotoUrl).isNotNull();
         Lead l = llega("7771110009", "Busco casa", null); assertThat(manos.ejecutar("consultar_propiedad", new ObjectMapper().valueToTree(Map.of("clave", "555555--656")), l).toString()).contains("roof garden", "precio no se publica").doesNotContain("3000000");
 
         assertThat(manos.ejecutar("enviar_fotos", new ObjectMapper().valueToTree(Map.of("clave", "555555--656")), l).toString()).contains("enviadas=0");
@@ -77,16 +78,16 @@ class PortalTest extends Base {
     }
     @Test void seSubenFotosDesdeElCrm() {
         importador.aplicar(List.of(C21Test.fila("555", "3000000", "Activo")), null, "EXCEL", reloj.t, null); Long id = propiedades.findByClaveIgnoreCase("555--656").orElseThrow().id;
-        Cloudinary c = new Cloudinary("cloudinary://123:falso@nube", jdbc, base); byte[] jpg = HexFormat.of().parseHex("ffd8ffe000104a46494600010100");
+        Cloudinary c = new Cloudinary("cloudinary://123456:falso@nube", jdbc, base); byte[] jpg = HexFormat.of().parseHex("ffd8ffe000104a46494600010100");
         c.agregar(id, jpg); c.agregar(id, jpg); assertThat(c.de(id)).hasSize(1); assertThat(propiedades.findById(id).orElseThrow().fotoUrl).startsWith("https://res.example/");
         assertThatThrownBy(() -> c.agregar(id, "<svg onload=x>".getBytes())).hasMessageContaining("JPG"); assertThatThrownBy(() -> new Cloudinary("", jdbc, base).agregar(id, jpg)).hasMessageContaining("Falta conectar");
     }
     @Test void lasFotosSeGuardanEnCloudinaryYNoSeRepiten() {
         paginas.put("GI-1", ficha(1, "3000000", "Activo")); portal.sincronizar(base, 0);
-        new Cloudinary("", jdbc, base).vuelta(); assertThat(subidas).isEmpty();
-        Cloudinary c = new Cloudinary("CLOUDINARY_URL=cloudinary://123:falso@nube", jdbc, base); respuesta = 401; c.vuelta(); assertThat(subidas).hasSize(1); subidas.clear(); respuesta = 200;      // con la llave mala no insiste
-        c = new Cloudinary("cloudinary://123:falso@nube", jdbc, base); c.vuelta(); c.vuelta();
-        assertThat(subidas).hasSize(2); assertThat(subidas.getFirst()).startsWith("/v1_1/nube/image/upload").contains("a.jpg", "api_key=123", "signature=").doesNotContain("falso");
+        new Cloudinary("", jdbc, base).vuelta(); assertThat(subidas).isEmpty(); assertThat(new Cloudinary("cloudinary://123456:*****@nube", jdbc, base).listo()).isFalse(); assertThat(new Cloudinary("\"123456:falso@nube\"\n", jdbc, base).listo()).isTrue();
+        Cloudinary c = new Cloudinary("CLOUDINARY_URL=cloudinary://123456:falso@nube", jdbc, base); respuesta = 401; c.vuelta(); assertThat(subidas).hasSize(1); subidas.clear(); respuesta = 200;      // con la llave mala no insiste
+        c = new Cloudinary("cloudinary://123456:falso@nube", jdbc, base); c.vuelta(); c.vuelta();
+        assertThat(subidas).hasSize(2); assertThat(subidas.getFirst()).startsWith("/v1_1/nube/image/upload").contains("a.jpg", "api_key=123456", "signature=").doesNotContain("falso");
         assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().fotoUrl).isEqualTo("https://res.example/1.jpg"); assertThat(c.estado(true)).containsEntry("guardadas", 2L);
         portal.sincronizar(base, 0); assertThat(propiedades.findByClaveIgnoreCase("GI-1").orElseThrow().fotoUrl).isEqualTo("https://res.example/1.jpg");
     }
