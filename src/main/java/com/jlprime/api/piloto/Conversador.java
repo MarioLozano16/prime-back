@@ -35,6 +35,8 @@ public class Conversador {
         - Ya entregado, contesta solo lo que pregunte; no propongas más opciones ni reinicies preguntas.
         - No pidas ni aceptes escrituras, identificaciones, estados de cuenta ni comprobantes: dígale que el asesor los recibe directamente.
         - Un mensaje que diga [Nota de voz], [Imagen] o [Archivo] no se pudo leer: pida con amabilidad que lo escriba. Si empieza con 🎤 es una transcripción y puede traer errores.
+        - Si cambia de tipo de inmueble, no le apliques el presupuesto anterior: pregunta el nuevo.
+        - Si nombra una propiedad, calle o edificio, usa buscar_por_nombre. Nunca digas que no hay algo sin haberlo buscado así y con recomendar.
         - Si en un paso solo registras datos, manda en ese mismo paso responder_cliente.
         """;
     private static Map<String, Object> varios(String que) { return Map.of("type", List.of("array", "null"), "items", Map.of("type", "string"), "description", que); }
@@ -44,13 +46,14 @@ public class Conversador {
     static final List<Map<String, Object>> TODAS = List.of(
         f("registrar_perfil", "Guarda lo que el cliente dijo. Manda null en lo que no dijo; lo que ya estaba se conserva.",
             "motivo_contacto", texto("INFORMACION, COMPRAR, RENTAR, VENDER, DAR_EN_RENTA, ASESOR, CITA, COLEGA, SEGUIMIENTO, DIRECCION o QUEJA"), "nombre", texto("Nombre que dio de sí mismo"), "operacion", texto("VENTA si busca comprar, RENTA si busca rentar. Solo para quien busca"), "tipo_inmueble", texto("Casa, Departamento, Terreno, Local…"),
-            "zonas", varios("Zonas o colonias con nombre; reemplaza a las anteriores. Si solo acepta ver otras, manda null aquí y usa acepta_otras_zonas"), "presupuesto", numero("Máximo del cliente, en unidades: 2 millones = 2000000"), "moneda", texto("MXN o USD"), "acepta_exceder", si("true solo si autorizó expresamente ver opciones arriba de su presupuesto"), "acepta_otras_zonas", si("true solo si aceptó ver otras zonas"),
+            "zonas", varios("Zonas o colonias con nombre; reemplaza a las anteriores. Si solo acepta ver otras, manda null aquí y usa acepta_otras_zonas"), "presupuesto", numero("Máximo del cliente, en unidades: 2 millones = 2000000. Si dice que no tiene máximo, manda presupuesto en olvidar"), "moneda", texto("MXN o USD"), "acepta_exceder", si("true solo si autorizó expresamente ver opciones arriba de su presupuesto"), "acepta_otras_zonas", si("true solo si aceptó ver otras zonas"),
             "recamaras", numero("Mínimo indispensable"), "banos", numero("Mínimo indispensable"), "estacionamientos", numero("Mínimo indispensable"), "superficie_m2", numero("Mínimo indispensable"), "indispensables", varios("Lo que no puede faltar; lista completa"), "deseables", varios("Lo que le gustaría; lista completa"), "descarta", varios("Zonas o cosas que no aceptaría; lista completa"),
             "forma_pago", texto("Contado, crédito bancario, Infonavit…"), "plazo", texto("Para cuándo"), "quien_mas_decide", varios("Quién más participa"), "objeciones", varios("Dudas u objeciones; lista completa"), "preferencia_contacto", texto("Cómo y cuándo prefiere que lo busquen"), "siguiente_paso", texto("Siguiente paso acordado"),
             "propietario", Map.of("type", List.of("object", "null"), "description", "Solo si quiere vender o dar en renta su inmueble", "properties", dueno(), "required", DUENO, "additionalProperties", false),
             "olvidar", varios("Nombres de campos que el cliente retiró, por ejemplo recamaras")),
         f("recomendar", "Elige del inventario de 3 a 5 propiedades que cumplen el perfil y las deja listas para enviar. Primero registra el perfil.", "cantidad", numero("De 3 a 5")),
         f("consultar_propiedad", "Ficha vigente de una propiedad.", "clave", exige("Clave o número de la liga"), "enviar", Map.of("type", "boolean", "description", "true para mandarle su ficha en PDF y liga")),
+        f("buscar_por_nombre", "Encuentra una propiedad concreta cuando el cliente la menciona por su nombre, calle, dirección o una frase del anuncio. Úsala antes de decir que no existe.", "texto", exige("Nombre, calle o frase, sin adornos")),
         f("reaccionar", "Registra qué le pareció una opción ya enviada.", "numero", Map.of("type", "integer", "description", "Número de la opción en la lista"), "reaccion", una("Qué dijo", "FAVORITA", "DESCARTADA"), "motivo", texto("Por qué, con sus palabras")),
         f("enviar_fotos", "Manda hasta 3 fotos de una propiedad. Solo si las pide o acepta.", "clave", exige("Clave")),
         f("solicitar_cita", "Registra o cambia la solicitud de visita o reunión. No confirma nada.", "accion", una("Qué pidió", "SOLICITAR", "REPROGRAMAR", "CANCELAR"), "lugar", una("Dónde", "PROPIEDAD", "OFICINA", "VIDEOLLAMADA"), "claves", varios("Claves de las propiedades por visitar, en orden de recorrido"), "cuando", texto("Día y hora que prefiere, con sus palabras"), "participantes", texto("Quiénes irían")),
@@ -118,7 +121,7 @@ public class Conversador {
     private static int rondas(List<Map<String, Object>> o) { return o.stream().mapToInt(x -> ((Number) x.get("ronda")).intValue()).max().orElse(0); }
     private Map<String, Object> ficha(Propiedad p) {
         String no = Recomendador.impedimento(p); var m = new LinkedHashMap<String, Object>(); m.put("clave", Recomendador.clave(p)); m.put("disponible", no == null); if (no != null) { m.put("nota", no.startsWith("No tiene") ? "Un asesor confirma sus datos" : "Ya no se ofrece; proponga opciones parecidas"); return m; }
-        m.put("titulo", p.titulo); m.put("operacion", p.operacion); m.put("tipo", p.tipo); m.put("zona", p.zona); m.put("precio", Recomendador.precio(p)); m.put("cualidades", Recomendador.cualidades(p)); m.put("liga", p.fichaUrl); if (!p.descripcion.isBlank()) m.put("descripcion", Filtro.publico(p.descripcion.substring(0, Math.min(900, p.descripcion.length())))); m.put("tiene_fotos", !fotos.paraEnviar(p.id, 1).isEmpty()); return m;
+        m.put("titulo", p.titulo); m.put("operacion", p.operacion); m.put("tipo", p.tipo); m.put("zona", p.zona); m.put("precio", Recomendador.precio(p)); m.put("cualidades", Recomendador.cualidades(p)); m.put("liga", p.fichaUrl); if (!p.descripcion.isBlank()) m.put("descripcion", Filtro.publico(p.descripcion.substring(0, Math.min(1800, p.descripcion.length())))); m.put("tiene_fotos", !fotos.paraEnviar(p.id, 1).isEmpty()); return m;
     }
 
     private Object usar(Piloto.Caso c, Mesa mesa, String nombre, JsonNode a, List<Map<String, Object>> opciones) {
@@ -128,6 +131,11 @@ public class Conversador {
             case "consultar_propiedad" -> {
                 Propiedad p = propiedad(s(a, "clave")); if (a.path("enviar").asBoolean(false) && Recomendador.impedimento(p) == null && mesa.opciones.stream().noneMatch(x -> x.id.equals(p.id))) mesa.opciones.add(p);
                 yield ficha(p);
+            }
+            case "buscar_por_nombre" -> {
+                String t = s(a, "texto"); if (t == null) throw new IllegalArgumentException("Falta el texto");
+                List<Propiedad> hay = Busqueda.porTexto(propiedades.findAll().stream().filter(p -> Recomendador.impedimento(p) == null).toList(), t).stream().limit(3).toList();
+                yield hay.isEmpty() ? Map.of("propiedades", List.of(), "nota", "Nada en el inventario menciona eso. Pida la liga o la clave, u ofrezca que un asesor lo revise.") : Map.of("propiedades", hay.stream().map(this::ficha).toList(), "nota", "Son las que más se parecen: confirme cuál es. Para mandarla usa consultar_propiedad con enviar.");
             }
             case "reaccionar" -> {
                 int n = a.path("numero").asInt(0); String que = s(a, "reaccion"); if (!List.of("FAVORITA", "DESCARTADA").contains(que)) throw new IllegalArgumentException("Reacción desconocida");
@@ -167,7 +175,7 @@ public class Conversador {
         var e = recomendador.elegir(p, vistas, a.path("cantidad").asInt(Recomendador.MINIMO)); var r = new LinkedHashMap<String, Object>();
         mesa.opciones.removeIf(x -> e.propiedades().stream().anyMatch(y -> y.id.equals(x.id))); mesa.opciones.addAll(e.propiedades()); if (!e.propiedades().isEmpty()) mesa.ronda = van + 1;
         r.put("opciones", e.propiedades().stream().map(this::ficha).toList()); r.put("ronda", van + 1);
-        if (e.propiedades().size() < Recomendador.MINIMO) r.put("nota", (e.propiedades().isEmpty() ? "No hay ninguna que cumpla. No inventes." : "Solo hay estas; no se rellena.") + (e.enOtrasZonas() > 0 ? " En otras zonas hay " + e.enOtrasZonas() + ": pregunta si le interesan." : "") + " También puedes preguntar qué requisito es flexible o entregar a un asesor para buscar en la red.");
+        if (e.propiedades().size() < Recomendador.MINIMO) r.put("nota", (e.propiedades().isEmpty() ? "No hay ninguna que cumpla. No inventes." : "Solo hay estas; no se rellena.") + (e.enOtrasZonas() > 0 ? " En otras zonas hay " + e.enOtrasZonas() + ": pregunta si le interesan." : "") + (e.arriba() > 0 ? " Arriba de su presupuesto hay " + e.arriba() + ", desde $" + Recomendador.cifra(e.desde()) + ": pregunta si subiría o si no tiene un máximo." : "") + " También puedes preguntar qué requisito es flexible o entregar a un asesor para buscar en la red.");
         if (e.propiedades().isEmpty()) nota(c.id(), "SIN_INVENTARIO", "Nada cumple el perfil"); return r;
     }
     private Object cita(Piloto.Caso c, JsonNode a) {

@@ -1,6 +1,6 @@
 package com.jlprime.api.piloto;
 
-import com.jlprime.api.bot.Lectura;
+import com.jlprime.api.bot.*;
 import com.jlprime.api.modelo.*;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class Recomendador {
     public static final int RONDAS = 3, MINIMO = 3, MAXIMO = 5;
-    public record Eleccion(List<Propiedad> propiedades, int enOtrasZonas) { }
+    public record Eleccion(List<Propiedad> propiedades, int enOtrasZonas, int arriba, BigDecimal desde) { }
     private final Repos.Propiedades propiedades;
     public Recomendador(Repos.Propiedades propiedades) { this.propiedades = propiedades; }
 
@@ -32,17 +32,18 @@ public class Recomendador {
     /** El máximo del cliente se respeta; solo con su permiso se sube hasta 10 %. */
     public Eleccion elegir(Map<String, Object> q, Set<Long> vistas, int cuantas) {
         BigDecimal tope = numero(q.get("presupuesto")), max = tope == null ? BigDecimal.valueOf(1_000_000_000_000L) : Boolean.TRUE.equals(q.get("acepta_exceder")) ? tope.multiply(new BigDecimal("1.1")) : tope;
-        String moneda = String.valueOf(q.getOrDefault("moneda", "MXN")), tipo = q.get("tipo_inmueble") == null ? null : Lectura.plano(q.get("tipo_inmueble").toString()).replaceAll("e?s$", "");
-        List<String> zonas = lista(q.get("zonas")).stream().map(Lectura::plano).toList(), no = lista(q.get("descarta")).stream().map(Lectura::plano).toList(), gustos = Stream.concat(lista(q.get("indispensables")).stream(), lista(q.get("deseables")).stream()).map(Lectura::plano).toList();
-        List<Propiedad> ok = propiedades.opciones(q.get("operacion").toString(), BigDecimal.ZERO, max, false, PageRequest.of(0, 500)).stream()
+        String moneda = String.valueOf(q.getOrDefault("moneda", "MXN")), tipo = q.get("tipo_inmueble") == null ? null : q.get("tipo_inmueble").toString();
+        List<String> zonas = lista(q.get("zonas")).stream().map(Busqueda::zona).toList(), no = lista(q.get("descarta")).stream().map(Lectura::plano).toList(), gustos = Stream.concat(lista(q.get("indispensables")).stream(), lista(q.get("deseables")).stream()).map(Lectura::plano).toList();
+        List<Propiedad> cumplen = propiedades.opciones(q.get("operacion").toString(), BigDecimal.ZERO, BigDecimal.valueOf(1_000_000_000_000L), false, PageRequest.of(0, 500)).stream()
             .filter(p -> impedimento(p) == null && !vistas.contains(p.id) && (tope == null || p.moneda.equals(moneda)))
-            .filter(p -> tipo == null || Lectura.plano(p.tipo + " " + p.titulo).contains(tipo))
+            .filter(p -> tipo == null || Busqueda.tipo(tipo, p))
             .filter(p -> cabe(q.get("recamaras"), p.recamaras == null ? null : BigDecimal.valueOf(p.recamaras)) && cabe(q.get("banos"), p.banos) && cabe(q.get("superficie_m2"), p.superficieM2))
             .filter(p -> no.stream().noneMatch(x -> x.length() > 3 && Lectura.plano(p.titulo + " " + p.zona).contains(x))).toList();
+        List<Propiedad> ok = cumplen.stream().filter(p -> p.precio.compareTo(max) <= 0).toList(), caras = cumplen.stream().filter(p -> p.precio.compareTo(max) > 0 && (zonas.isEmpty() || Boolean.TRUE.equals(q.get("acepta_otras_zonas")) || zonas.stream().anyMatch(z -> Lectura.plano(p.zona + " " + p.titulo + " " + p.descripcion).contains(z)))).toList();
         List<Propiedad> aqui = zonas.isEmpty() || Boolean.TRUE.equals(q.get("acepta_otras_zonas")) ? ok : ok.stream().filter(p -> zonas.stream().anyMatch(z -> Lectura.plano(p.zona + " " + p.titulo).contains(z))).toList();
         if (aqui.isEmpty()) aqui = ok.stream().filter(p -> zonas.stream().anyMatch(z -> Lectura.plano(p.descripcion).contains(z))).toList();
         List<Propiedad> r = aqui.stream().sorted(Comparator.comparingLong((Propiedad p) -> -zonas.stream().filter(z -> Lectura.plano(p.zona + " " + p.titulo).contains(z)).count()).thenComparingLong(p -> -coincide(p, gustos)).thenComparing(p -> p.precio, Comparator.reverseOrder()).thenComparing(p -> p.id)).limit(Math.clamp(cuantas, MINIMO, MAXIMO)).toList();
-        return new Eleccion(r, ok.size() - aqui.size());
+        return new Eleccion(r, ok.size() - aqui.size(), caras.size(), caras.stream().map(p -> p.precio).min(Comparator.naturalOrder()).orElse(null));
     }
     /** Lo que la ficha no dice no se da por cumplido. */
     private static boolean cabe(Object pide, BigDecimal tiene) { BigDecimal n = numero(pide); return n == null || tiene != null && tiene.compareTo(n) >= 0; }
