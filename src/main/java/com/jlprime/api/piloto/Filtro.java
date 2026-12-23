@@ -29,7 +29,7 @@ public final class Filtro {
     static boolean privado(String t) { return PRIVADO.matcher(t).find(); }
     /** Texto del inventario que verá un cliente: sin contactos ni las frases de uso interno. */
     public static String publico(String t) {
-        var b = new StringBuilder(); for (String x : sinContacto(t).split("(?<=[.!?])\\s+|(?=\\n)")) if (!privado(x)) b.append(b.isEmpty() || x.startsWith("\n") ? "" : " ").append(x); return b.toString().strip();
+        var b = new StringBuilder(); for (String x : sinContacto(t).split("(?<=[.!?])(?=\\s)|(?=\\n)")) if (!privado(x)) b.append(x); return b.toString().strip();
     }
     private static String tapa(String t) { return TEL.matcher(CORREO.matcher(t).replaceAll("[correo]")).replaceAll("[teléfono]"); }
 }

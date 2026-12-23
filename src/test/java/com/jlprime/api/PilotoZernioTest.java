@@ -195,6 +195,11 @@ import tools.jackson.databind.*;
         Propiedad p = propiedades.porClave("700001").orElseThrow(); p.caracteristicas = "Jardín amplio; Comisión 3 %; llaves con Ana; Alberca"; p.descripcion = "Casa luminosa. Comisión compartida 3 %. El propietario acepta ofertas. Con jardín."; assertThat(Recomendador.cualidades(p)).contains("Jardín amplio", "Alberca").noneMatch(x -> x.contains("Comisión") || x.contains("llaves"));
         doCallRealMethod().when(ficha).pdf(any()); try (var d = org.apache.pdfbox.Loader.loadPDF(ficha.pdf(p))) { assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(d)).contains("Casa luminosa", "Con jardín").doesNotContain("Comisión", "propietario"); }
     }
+    @Test void loQueSeVioConDatosReales() throws Exception {
+        Propiedad p = propiedades.porClave("700001").orElseThrow(); p.clave = "700001--656"; p.descripcion = "Casa amplia.\nUBICACIÓN\u00a0Y\u00a0ZONA\nCerca de todo."; assertThat(Recomendador.mensaje(p, 1)).contains("Clave 700001. "); assertThat(Ficha.nombre(p)).isEqualTo("Ficha-700001.pdf");
+        doCallRealMethod().when(ficha).pdf(any()); try (var d = org.apache.pdfbox.Loader.loadPDF(ficha.pdf(p))) { assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(d)).contains("Casa amplia.\nUBICACIÓN Y ZONA\nCerca de todo.").doesNotContain("--656"); }
+        prende(); ia(usa("registrar_perfil", Map.of("zonas", List.of("Palmira"))), di("¿Vería otras?"), usa("registrar_perfil", Map.of("zonas", List.of("otras zonas"), "acepta_otras_zonas", true)), di("Con gusto.")); dice("en Palmira"); dice("sí, en otras zonas"); assertThat(perfil()).contains("Palmira").doesNotContain("otras zonas");
+    }
     @Test void demasiadosMensajesSinRevisarLoPausan() { prende(); for (int i = 0; i < 50; i++) escribe("x" + i); vueltas(); assertThat(salio).isEmpty(); assertThat(estado()).isEqualTo("PAUSA"); }
     @Test void soloDireccionLoVe() throws Exception { web.perform(get("/api/v1/piloto")).andExpect(status().isUnauthorized()); web.perform(post("/api/v1/piloto/paro").contentType("application/json").content("{\"paro\":true}").with(csrf())).andExpect(status().isUnauthorized()); }
 }

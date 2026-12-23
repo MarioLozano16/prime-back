@@ -58,8 +58,10 @@ public class Recomendador {
         for (String x : p.caracteristicas.split("[·|;,\\n]")) { String t = Filtro.sinContacto(x).strip(); if (r.size() < 5 && !Filtro.privado(t) && t.length() > 3 && t.length() <= 60 && !Lectura.plano(t).matches(".*(recamara|bano|m2|m²|\\[|http).*")) r.add(t.substring(0, 1).toUpperCase() + t.substring(1)); }
         return r;
     }
+    /** Como la conoce el cliente: sin el número de la oficina. */
+    public static String clave(Propiedad p) { return p.clave.replaceAll("--\\d+$", ""); }
     public static String mensaje(Propiedad p, int numero) {
         String t = Lectura.plano(p.tipo).equals("") ? "Propiedad" : p.tipo; List<String> c = cualidades(p);
-        return "Opción %02d · %s en %s\n%s\n%sFotos y detalles: %s\nClave %s. Sujeta a disponibilidad.".formatted(numero, t, p.zona, precio(p), c.isEmpty() ? "" : "• " + String.join("\n• ", c.subList(0, Math.min(2, c.size()))) + "\n", p.fichaUrl, p.clave);
+        return "Opción %02d · %s en %s\n%s\n%sFotos y detalles: %s\nClave %s. Sujeta a disponibilidad.".formatted(numero, t, p.zona, precio(p), c.isEmpty() ? "" : "• " + String.join("\n• ", c.subList(0, Math.min(2, c.size()))) + "\n", p.fichaUrl, clave(p));
     }
 }
