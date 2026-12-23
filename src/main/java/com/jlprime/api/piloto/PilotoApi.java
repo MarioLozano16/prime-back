@@ -42,7 +42,7 @@ public class PilotoApi {
     }
     @PostMapping("/modo") public void modo(@Valid @RequestBody Modo x, @AuthenticationPrincipal Usuario u) { piloto.modo(x.modo, u.nombre); d.auditar(u, "PILOTO_MODO", x.modo, ""); }
     @PostMapping("/paro") public void paro(@RequestBody Paro x, @AuthenticationPrincipal Usuario u) { piloto.paro(x.paro, u.nombre); d.auditar(u, "PILOTO_PARO", x.paro ? "puesto" : "quitado", ""); }
-    @PostMapping("/iniciar") public void iniciar(@AuthenticationPrincipal Usuario u) { try { piloto.iniciar(false, u.nombre); } catch (Zernio.Error | IllegalStateException e) { throw new IllegalArgumentException(e.getMessage()); } d.auditar(u, "PILOTO_INICIA", "real", ""); }
+    @PostMapping("/iniciar") public void iniciar(@RequestParam(defaultValue = "false") boolean nuevo, @AuthenticationPrincipal Usuario u) { try { if (nuevo) piloto.iniciarNuevo(u.nombre); else piloto.iniciar(false, u.nombre); } catch (Zernio.Error | IllegalStateException e) { throw new IllegalArgumentException(e.getMessage()); } d.auditar(u, "PILOTO_INICIA", "real", ""); }
     @PostMapping("/ensayo") public void ensayo(@AuthenticationPrincipal Usuario u) { piloto.iniciar(true, u.nombre); }
     @PostMapping("/ensayo/mensajes") public void dice(@Valid @RequestBody Dice x) { piloto.ensayar(x.texto.strip(), x.persona); }
     @PostMapping("/casos/{id}/reanudar") public void reanudar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.reanudar(id, u.nombre); d.auditar(u, "PILOTO_REANUDA", String.valueOf(id), ""); }

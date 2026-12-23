@@ -73,6 +73,8 @@ public class Piloto {
         return new Caso(r.getLong("id"), r.getString("conversacion_id"), r.getString("telefono"), r.getBoolean("simulado"), r.getString("estado"), r.getString("motivo"), r.getInt("prueba"), mapa(r.getString("perfil")), mapa(r.getString("origen")), mapa(r.getString("cita")), r.getString("resumen"), r.getBoolean("saludado"), en(r, "desde"), en(r, "espera_desde"), en(r, "no_antes"), r.getInt("fallos"), r.getString("escenario"), (Long) r.getObject("protegido_id"));
     }
     /** Empieza una prueba limpia: lo anterior se conserva, pero ya no cuenta como conversación. */
+    /** Con «nuevo» se le atiende como cliente sin historial; sus registros reales no cambian. */
+    public void iniciarNuevo(String quien) { iniciar(false, quien); jdbc.update("update piloto_caso set escenario = 'NUEVO', protegido_id = null where id = ?", caso(false).orElseThrow().id); }
     public void iniciar(boolean simulado, String quien) {
         if (simulado) jdbc.update("insert into piloto_caso(conversacion_id, telefono, simulado, desde, creado_en) values (?, '-', true, ?, ?) on conflict (conversacion_id) do nothing", ENSAYO, ts(reloj.ahora()), ts(reloj.ahora()));
         else if (caso(false).isEmpty()) { if (!cerrado().isEmpty()) throw new IllegalArgumentException("El piloto está cerrado: " + String.join(", ", cerrado())); abrir(); }
@@ -99,9 +101,9 @@ public class Piloto {
             }
             case "/identidad_real" -> { limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'REAL', protegido_id = null where id = ?", id); r = "Desde ahora se respeta su relación comercial real."; }
             case "/perfil" -> r = "Escenario: " + escenario(c) + "\n" + Simulador.corto(Conversador.resumen(c, c.motivo == null ? "aún no se entrega" : c.motivo, opciones(c)));
-            case "/asignacion" -> { var a = simulador.decidir(c); r = (a.asesorId() == null ? "Pasaría a: " : "Se propondría a: ") + a.quien() + "\nMotivo: " + a.motivo() + "\nDisponibilidad: " + a.disponibilidad() + "\n• " + String.join("\n• ", a.pasos()) + Simulador.SELLO; }
+            case "/asignacion" -> { var a = simulador.decidir(c); r = (a.asesorId() == null ? "Pasaría a: " : "Se propondría a: ") + a.quien() + "\nMotivo: " + a.motivo() + "\nDisponibilidad: " + a.disponibilidad() + "\n• " + String.join("\n• ", a.pasos()) + Simulador.sello(c); }
             case "/resumen" -> r = simulador.diagnostico(c, opciones(c));
-            case "/estado" -> { String no = openai.motivo(c.simulado); r = "Piloto: " + (c.simulado ? "ensayo aislado, nada sale de Salvia" : modo() + (permiso.envia() ? "" : ", envío bloqueado")) + "\nConversación: " + c.estado + "\nEscenario: " + escenario(c) + "\nIA: " + (no == null ? "lista" : no) + "\nInventario: " + jdbc.queryForObject("select count(*) from propiedad where estado = 'ACTIVA' and not prueba", Long.class) + " propiedades activas\nZernio: " + (!permiso.faltan().isEmpty() ? "sin configurar" : error == null ? "sin errores" : error) + "\nOtros clientes: bloqueados\nAsignaciones y avisos reales: bloqueados"; }
+            case "/estado" -> { String no = openai.motivo(c.simulado); r = "Piloto: " + (c.simulado ? "ensayo aislado, nada sale de Salvia" : modo() + (permiso.envia() ? "" : ", envío bloqueado")) + "\nConversación: " + c.estado + "\nEscenario: " + escenario(c) + "\nIA: " + (no == null ? "lista" : no) + "\nInventario: " + jdbc.queryForObject("select count(*) from propiedad where estado = 'ACTIVA' and not prueba", Long.class) + " propiedades activas\nZernio: " + (!permiso.faltan().isEmpty() ? "sin configurar" : error == null ? "sin errores" : error) + "\nOtros clientes: bloqueados\nAsignaciones y avisos desde Salvia: bloqueados"; }
             default -> r = "Ese comando no existe. Puede usar " + COMANDOS + ".";
         }
         poner(caso(id), "DIAGNOSTICO", r.startsWith("🧪") ? r : "🧪 " + r, null, null);
