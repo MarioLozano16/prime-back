@@ -17,7 +17,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 public class Anterior {
-    private static final Logger LOG = LoggerFactory.getLogger(Anterior.class); private static final int LOTE = 20; private static final Duration CADA = Duration.ofHours(6);
+    private static final Logger LOG = LoggerFactory.getLogger(Anterior.class); private static final int PAGINAS = 60; private static final Duration CADA = Duration.ofHours(6);
     private final Config.C21 cfg; private final Cliente21 cliente; private final Repos.Propiedades propiedades; private final Cloudinary fotos; private final Importador importador; private final TransactionTemplate tx; private final Reloj reloj;
     private final Set<Long> vistas = new HashSet<>(); private Instant limpia = Instant.EPOCH, hasta = Instant.EPOCH; private boolean probada; private int recortadas;
     public Anterior(Config cfg, Cliente21 cliente, Repos.Propiedades propiedades, Cloudinary fotos, Importador importador, TransactionTemplate tx, Reloj reloj) {
@@ -29,16 +29,19 @@ public class Anterior {
         List<Propiedad> ps = propiedades.findAll().stream().filter(p -> !p.prueba && p.estado.equals("ACTIVA") && p.clave.matches("\\d{4,9}--\\d+") && !vistas.contains(p.id)).toList(); if (ps.isEmpty()) { if (vistas.isEmpty()) probar(api); return; }
         int halladas = 0, conFotos = 0; recortadas = 0; Set<String> raras = new TreeSet<>();
         try {
-            for (int i = 0; i < ps.size(); i += LOTE) {
-                Map<String, Propiedad> lote = new HashMap<>(); Map<String, String> q = new LinkedHashMap<>();
-                for (Propiedad p : ps.subList(i, Math.min(ps.size(), i + LOTE))) { q.put("id[" + lote.size() + "]", p.clave.replaceAll("--.*", "")); lote.put(p.clave, p); }
-                JsonNode r = api.leer("/api/propiedades", q);
+            // El número de la clave no es el identificador interno de esa plataforma: se recorren las páginas de la oficina y se une por clave.
+            Map<String, Propiedad> faltan = new HashMap<>(); ps.forEach(p -> faltan.put(p.clave, p)); Set<String> leidas = new HashSet<>();
+            for (int pagina = 1; pagina <= PAGINAS && !faltan.isEmpty(); pagina++) {
+                Map<String, String> q = new LinkedHashMap<>(); q.put("page", "" + pagina); q.put("status", "enPromocion"); q.put("idAfiliados", cfg.officeId());
+                JsonNode r = api.leer("/api/propiedades", q); boolean nueva = false;
                 for (JsonNode x : r.isArray() ? r : r.path("hydra:member")) {
-                    Propiedad p = lote.get(x.path("clave").asString("")); if (p == null) continue;       // solo las que se pidieron
+                    String clave = x.path("clave").asString(""); nueva |= leidas.add(x.path("id").asString("") + "/" + clave);
+                    Propiedad p = faltan.remove(clave); if (p == null) continue;       // solo las que ya tenemos
                     halladas++; if (guardar(p.id, x, raras)) conFotos++;
                 }
-                lote.values().forEach(p -> vistas.add(p.id));
+                if (!nueva) break;                               // página vacía o repetida: se acabó
             }
+            ps.forEach(p -> vistas.add(p.id)); if (halladas == 0) LOG.warn("21Online, fotos: se leyeron {} fichas y ninguna clave coincide", leidas.size());
             String m = ps.size() + " consultadas, " + halladas + " encontradas, " + conFotos + " con fotos, " + recortadas + " descripciones sin su precio o disponibilidad vieja; activas sin fotos: " + fotos.sinFotos(); LOG.info("21Online, fotos y descripción: {}{}", m, raras.isEmpty() ? "" : ". Rutas de foto sin dirección completa: " + raras); importador.anotar("FOTOS", inicio, true, m);
         } catch (RuntimeException e) {
             hasta = reloj.ahora().plus(Duration.ofMinutes(30)); String m = e instanceof Cliente21.Error ? e.getMessage() : e.getClass().getSimpleName(); LOG.error("21Online, fotos y descripción: {}", m); importador.anotar("FOTOS", inicio, false, m);
