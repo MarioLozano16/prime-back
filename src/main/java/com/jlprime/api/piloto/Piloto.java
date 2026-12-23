@@ -37,7 +37,7 @@ public class Piloto {
     record Envio(long id, String tipo, String texto, Long propiedad, BigDecimal precio, String url, String llave, String estado, int intentos, Instant creado, Instant enviado) { }
 
     private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Simulador simulador; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
-    private final ObjectMapper json = new ObjectMapper(); private final String yo = UUID.randomUUID().toString(); private final AtomicBoolean ocupado = new AtomicBoolean(); private final long pausa;
+    private final ObjectMapper json = new ObjectMapper(); private final String yo = "%013d-".formatted(System.currentTimeMillis()) + UUID.randomUUID(); private final AtomicBoolean ocupado = new AtomicBoolean(); private final long pausa;
     private Instant leerDesde = Instant.EPOCH, verConversacion = Instant.EPOCH; private String error;
     public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Simulador simulador, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa) {
         this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.simulador = simulador; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
@@ -142,7 +142,8 @@ public class Piloto {
     private static Throwable sinDatos(Throwable e) { Throwable x = new Throwable(e.getClass().getName()); x.setStackTrace(e.getStackTrace()); return x; }
     private void falla(String m, int seg) { if (!m.equals(error)) evento(null, "ERROR", m); error = m; leerDesde = reloj.ahora().plusSeconds(seg); }
     /** Una sola copia de la app trabaja; si se apaga, otra la releva en tres minutos. */
-    private boolean apartar() { return jdbc.update("update piloto_control set dueno = ?, hasta = ? where dueno is null or dueno = ? or hasta < ?", yo, ts(reloj.ahora().plusSeconds(180)), yo, ts(reloj.ahora())) > 0; }
+    /** Al desplegar conviven dos copias: manda la que arrancó después, y la vieja ya no contesta. */
+    private boolean apartar() { return jdbc.update("update piloto_control set dueno = ?, hasta = ? where dueno is null or dueno = ? or hasta < ? or dueno collate \"C\" < ?", yo, ts(reloj.ahora().plusSeconds(180)), yo, ts(reloj.ahora()), yo) > 0; }
     @PreDestroy void soltar() { try { jdbc.update("update piloto_control set dueno = null where dueno = ?", yo); } catch (RuntimeException e) { } }
 
     private void conversacion() {
