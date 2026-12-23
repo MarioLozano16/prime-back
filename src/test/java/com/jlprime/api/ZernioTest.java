@@ -18,7 +18,7 @@ class ZernioTest {
         s.start(); z = new Zernio("llave", "http://127.0.0.1:" + s.getAddress().getPort() + "/v2");
     }
     @AfterEach void cierra() { s.stop(0); }
-    @Test void leeSoloLaConversacionPedida() { z.mensajes("c1", "a1"); z.conversacion("5217770000000", "a1"); assertThat(llego.get(0)).startsWith("GET /v2/conversations/c1/messages?accountId=a1&sort=sent-desc&limit=50\nBearer llave"); assertThat(llego.get(1)).startsWith("GET /v2/conversations/5217770000000?accountId=a1"); }
+    @Test void leeSoloLaConversacionPedida() { z.mensajes("c1", "a1"); z.conversacion("5217770000000", "a1"); z.buscar("7770000000", "a1"); assertThat(llego.get(2)).startsWith("GET /v2/conversations/search?participant=7770000000&accountId=a1&limit=10"); assertThat(llego.get(0)).startsWith("GET /v2/conversations/c1/messages?accountId=a1&sort=sent-desc&limit=50\nBearer llave"); assertThat(llego.get(1)).startsWith("GET /v2/conversations/5217770000000?accountId=a1"); }
     @Test void enviaTextoFotoYPdfConClaveUnica() {
         responde = "{\"conversationId\":\"c1\",\"messageId\":\"m1\",\"messageIds\":[\"m1\",\"m2\"]}"; assertThat(z.texto("c1", "a1", "Hola 🏡", "k1")).containsExactly("m1", "m2"); assertThat(llego.getLast()).startsWith("POST /v2/messages\nBearer llave\nk1\n").contains("\"message\":\"Hola 🏡\"", "\"conversationId\":\"c1\"", "\"accountId\":\"a1\"");
         z.imagen("c1", "a1", "https://x.test/a.jpg", "", "k2"); assertThat(llego.getLast()).contains("\"attachmentType\":\"image\"").doesNotContain("\"message\"");

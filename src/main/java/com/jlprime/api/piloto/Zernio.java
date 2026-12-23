@@ -31,6 +31,8 @@ public class Zernio {
     /** Las cuentas de WhatsApp que alcanza la llave, para saber cuál poner en la configuración. */
     public JsonNode cuentas() { return leer("/accounts?platform=whatsapp&limit=20"); }
     public JsonNode conversacion(String id, String cuenta) { return leer("/conversations/{c}?accountId={a}", id, cuenta); }
+    /** Las conversaciones de quien tiene ese número completo; de nadie más. */
+    public JsonNode buscar(String numero, String cuenta) { return leer("/conversations/search?participant={p}&accountId={a}&limit=10", numero, cuenta); }
     /** Los más nuevos primero. Leerlos no los marca como leídos. */
     public JsonNode mensajes(String conversacion, String cuenta) { return leer("/conversations/{c}/messages?accountId={a}&sort=sent-desc&limit=50", conversacion, cuenta); }
     public List<String> texto(String conversacion, String cuenta, String texto, String clave) { return enviar(Map.of("conversationId", conversacion, "accountId", cuenta, "message", texto), MediaType.APPLICATION_JSON, clave); }

@@ -20,7 +20,7 @@ public class Permiso {
     public Permiso(Datos c, Zernio z, Reloj reloj) { this.c = c; this.z = z; this.reloj = reloj; }
     private static boolean vacio(String s) { return s == null || s.isBlank(); }
     /** Con lada de país siempre: diez dígitos sueltos no identifican a nadie. */
-    static String completo(String s) { String n = s == null ? "" : s.replaceAll("\\D", ""); return n.matches("521?\\d{10}") ? "52" + n.substring(n.length() - 10) : n.matches("(?!52)\\d{11,14}") ? n : null; }
+    static String completo(String s) { String n = s == null || !s.matches("[+\\d ()-]*") ? "" : s.replaceAll("\\D", ""); return n.matches("521?\\d{10}") ? "52" + n.substring(n.length() - 10) : n.matches("(?!52)\\d{11,14}") ? n : null; }
     public String telefono() { return completo(c.testPhone()); }
     public String cuenta() { return c.accountId().strip(); }
     public boolean envia() { return c.sendEnabled(); }
@@ -46,10 +46,13 @@ public class Permiso {
     /** Busca directamente la conversación del teléfono autorizado; nunca recorre las de otros. */
     public Conversacion conversacion(String fija) {
         cuentaCorrecta(); String t = telefono();
-        List<String> ids = !vacio(fija) ? List.of(fija) : !vacio(c.conversationId()) ? List.of(c.conversationId().strip()) : t.startsWith("52") ? List.of("521" + t.substring(2), t, "+521" + t.substring(2), "+" + t) : List.of(t, "+" + t);
-        for (String id : ids) try { JsonNode x = z.conversacion(id, cuenta()); String no = ajena(x, fija); if (no != null) throw new IllegalStateException(no); return new Conversacion(x.path("id").asString(""), x); }
-            catch (Zernio.Error e) { if (e.codigo != 404 && e.codigo != 400) throw e; }
-        throw new IllegalStateException("Zernio no encuentra la conversación del teléfono autorizado: hace falta ZERNIO_CONVERSATION_ID");
+        String id = !vacio(fija) ? fija : !vacio(c.conversationId()) ? c.conversationId().strip() : null;
+        if (id == null) {        // se busca por los diez dígitos, y solo vale quien tenga exactamente el teléfono completo
+            var hay = new ArrayList<JsonNode>(); z.buscar(t.substring(t.length() - 10), cuenta()).path("data").forEach(hay::add);
+            id = hay.stream().filter(x -> ajena(x, null) == null).map(x -> x.path("id").asString("")).findFirst().orElse(null);
+            if (id == null) throw new IllegalStateException(hay.isEmpty() ? "El teléfono autorizado todavía no tiene conversación en el número institucional" : hay.stream().allMatch(x -> telefonos(x).isEmpty()) ? "Zernio tiene la conversación sin teléfono comprobable" : "Ninguna conversación es exactamente la del teléfono autorizado");
+        }
+        JsonNode x = z.conversacion(id, cuenta()); String no = ajena(x, vacio(fija) && !vacio(c.conversationId()) ? null : id); if (no != null) throw new IllegalStateException(no); return new Conversacion(x.path("id").asString(""), x);
     }
     /** Por qué esta conversación no es la autorizada; null si lo es. */
     String ajena(JsonNode x, String fija) {
