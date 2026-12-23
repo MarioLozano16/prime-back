@@ -158,7 +158,7 @@ public class Agente {
     private boolean confirmada(Long lead) { return citas.findByLeadIdOrderByInicioAsc(lead).stream().anyMatch(x -> x.estado.equals("CONFIRMADA")); }
 
     /** Última revisión antes de enviar: nada de precios, enlaces, claves, teléfonos ni visitas confirmadas que no existan. */
-    static String reparo(String r, String conocido, boolean citaConfirmada) {
+    public static String reparo(String r, String conocido, boolean citaConfirmada) {
         if (r.isBlank()) return "llegó vacía";
         if (r.length() > 1800) return "es demasiado larga";
         Set<BigDecimal> montos = Lectura.montos(conocido, true);

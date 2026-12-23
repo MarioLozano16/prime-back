@@ -47,6 +47,16 @@ services:
       - { key: OPENAI_MODEL, value: gpt-6-luna }
       - { key: OPENAI_MODEL_AVANZADO, value: gpt-6.2-sol } # el sistema elige entre los dos
       - { key: OPENAI_REASONING_EFFORT, value: low }
+      - { key: ZERNIO_ENABLED, sync: false } # piloto en el número institucional: solo el teléfono autorizado. Sin valor = apagado
+      - { key: ZERNIO_PILOT_ENABLED, sync: false }
+      - { key: ZERNIO_SEND_ENABLED, sync: false } # false: redacta borradores y no envía
+      - { key: ZERNIO_EMERGENCY_STOP, sync: false }
+      - { key: ZERNIO_API_KEY, sync: false }
+      - { key: ZERNIO_ACCOUNT_ID, sync: false }
+      - { key: ZERNIO_PROFILE_ID, sync: false }
+      - { key: ZERNIO_NUMERO, sync: false } # número institucional, con lada de país
+      - { key: ZERNIO_TEST_PHONE, sync: false } # completo, con lada de país
+      - { key: ZERNIO_CONVERSATION_ID, sync: false } # solo si no la encuentra por teléfono
       - { key: SITIO_URL, value: "https://century21jlprime.com" } # fichas públicas de la oficina
       - { key: CLOUDINARY_URL, sync: false } # cloudinary://llave:secreto@nube, o los dos datos por separado:
       - { key: CLOUDINARY_API_KEY, sync: false }

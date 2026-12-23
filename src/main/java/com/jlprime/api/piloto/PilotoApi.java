@@ -1,0 +1,54 @@
+package com.jlprime.api.piloto;
+
+import com.jlprime.api.modelo.*;
+import com.jlprime.api.reparto.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.util.*;
+import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/** Solo Dirección, y nunca la cuenta de demostración. */
+@RestController @RequestMapping("/api/v1/piloto") @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
+public class PilotoApi {
+    private final Piloto piloto; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha;
+    public PilotoApi(Piloto piloto, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha) { this.piloto = piloto; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
+    public record Modo(@NotBlank String modo) { }
+    public record Paro(boolean paro) { }
+    public record Dice(@NotBlank @Size(max = 3000) String texto, boolean persona) { }
+
+    @GetMapping public Map<String, Object> ver() {
+        var m = new LinkedHashMap<String, Object>(); String t = permiso.telefono();
+        m.put("modo", piloto.modo()); m.put("paro", piloto.paro()); m.put("paroFijo", permiso.paroFijo()); m.put("faltan", permiso.faltan()); m.put("envia", permiso.envia()); m.put("error", piloto.error()); m.put("telefono", t == null ? null : t.substring(t.length() - 4)); m.put("conLlave", permiso.conLlave());
+        m.put("consumoHoy", jdbc.queryForObject("select coalesce(sum(costo_usd), 0) from consumo where uso = 'piloto' and en >= ?", java.math.BigDecimal.class, Piloto.ts(d.reloj.hoy())));
+        m.put("inventario", jdbc.queryForMap("select count(*) filter (where estado = 'ACTIVA') activas, max(actualizada_en) actualizado from propiedad where not prueba"));
+        m.put("caso", piloto.caso(false).map(this::caso).orElse(null)); m.put("ensayo", piloto.caso(true).map(this::caso).orElse(null));
+        m.put("eventos", jdbc.queryForList("select tipo, detalle, en from piloto_evento where caso_id is null order by id desc limit 15")); return m;
+    }
+    private Map<String, Object> caso(Piloto.Caso c) {
+        var m = new LinkedHashMap<String, Object>(); m.put("id", c.id()); m.put("estado", c.estado()); m.put("motivo", c.motivo()); m.put("desde", c.desde()); m.put("pensando", c.espera() != null); m.put("perfil", c.perfil()); m.put("cita", c.cita()); m.put("resumen", c.resumen()); m.put("opciones", piloto.opciones(c));
+        m.put("mensajes", jdbc.queryForList("select id, autor, texto, via, entrega, en from piloto_mensaje where caso_id = ? and en >= ? order by en desc, id desc limit 80", c.id(), Piloto.ts(c.desde())).reversed());
+        m.put("porSalir", jdbc.queryForObject("select count(*) from piloto_envio where caso_id = ? and estado in ('PENDIENTE','ENVIANDO')", Long.class, c.id()));
+        m.put("tiempos", jdbc.queryForMap("select extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= ? and autor = 'BOT') - x.en)::int ia, extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= x.en and autor = 'PERSONA') - x.en)::int persona from (select min(en) en from piloto_mensaje where caso_id = ? and en >= ? and autor = 'CLIENTE') x", c.id(), Piloto.ts(c.desde()), c.id(), c.id(), Piloto.ts(c.desde())));
+        m.put("eventos", jdbc.queryForList("select tipo, detalle, en from piloto_evento where caso_id = ? and en >= ? order by id desc limit 40", c.id(), Piloto.ts(c.desde()))); return m;
+    }
+    /** Las cuentas de WhatsApp que alcanza la llave: sirve para elegir la correcta. No lee conversaciones. */
+    @GetMapping("/cuentas") public List<Map<String, String>> cuentas() {
+        if (!permiso.conLlave()) throw new IllegalArgumentException("Falta ZERNIO_API_KEY en Render"); var r = new ArrayList<Map<String, String>>();
+        try { zernio.cuentas().path("data").forEach(a -> r.add(Map.of("id", a.path("id").asString(""), "perfil", a.path("profileId").asString(""), "nombre", a.path("displayName").asString(a.path("username").asString("")), "estado", a.path("status").asString("")))); } catch (Zernio.Error e) { throw new IllegalArgumentException(e.getMessage()); } return r;
+    }
+    @PostMapping("/modo") public void modo(@Valid @RequestBody Modo x, @AuthenticationPrincipal Usuario u) { piloto.modo(x.modo, u.nombre); d.auditar(u, "PILOTO_MODO", x.modo, ""); }
+    @PostMapping("/paro") public void paro(@RequestBody Paro x, @AuthenticationPrincipal Usuario u) { piloto.paro(x.paro, u.nombre); d.auditar(u, "PILOTO_PARO", x.paro ? "puesto" : "quitado", ""); }
+    @PostMapping("/iniciar") public void iniciar(@AuthenticationPrincipal Usuario u) { try { piloto.iniciar(false, u.nombre); } catch (Zernio.Error | IllegalStateException e) { throw new IllegalArgumentException(e.getMessage()); } d.auditar(u, "PILOTO_INICIA", "real", ""); }
+    @PostMapping("/ensayo") public void ensayo(@AuthenticationPrincipal Usuario u) { piloto.iniciar(true, u.nombre); }
+    @PostMapping("/ensayo/mensajes") public void dice(@Valid @RequestBody Dice x) { piloto.ensayar(x.texto.strip(), x.persona); }
+    @PostMapping("/casos/{id}/reanudar") public void reanudar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.reanudar(id, u.nombre); d.auditar(u, "PILOTO_REANUDA", String.valueOf(id), ""); }
+    @PostMapping("/casos/{id}/pausar") public void pausar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.pausar(id, u.nombre); d.auditar(u, "PILOTO_PAUSA", String.valueOf(id), ""); }
+    @GetMapping("/fichas/{clave}") public ResponseEntity<byte[]> ficha(@PathVariable String clave) {
+        Propiedad p = propiedades.porClave(clave).filter(x -> Recomendador.impedimento(x) == null).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no se puede ofrecer"));
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).header("Content-Disposition", "inline; filename=\"" + Ficha.nombre(p) + "\"").body(ficha.pdf(p));
+    }
+}

@@ -13,8 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @ConditionalOnProperty(name = "jlprime.tareas", matchIfMissing = true)
 public class Tareas {
-    private final Motor motor; private final Citas citas; private final Buzon buzon; private final Recepcion recepcion; private final Repos.Sesiones sesiones; private final Reloj reloj; private final Agente agente; private final Reportes reportes; private final Sincronizador c21; private final Whatsapp wa; private final Portal portal; private final Cloudinary fotos; private final Anterior anterior;
-    public Tareas(Motor motor, Citas citas, Buzon buzon, Recepcion recepcion, Repos.Sesiones sesiones, Reloj reloj, Agente agente, Reportes reportes, Sincronizador c21, Whatsapp wa, Portal portal, Cloudinary fotos, Anterior anterior) { this.anterior = anterior; this.portal = portal; this.fotos = fotos; this.c21 = c21; this.wa = wa; this.agente = agente; this.reportes = reportes; this.motor = motor; this.citas = citas; this.buzon = buzon; this.recepcion = recepcion; this.sesiones = sesiones; this.reloj = reloj; }
+    private final Motor motor; private final Citas citas; private final Buzon buzon; private final Recepcion recepcion; private final Repos.Sesiones sesiones; private final Reloj reloj; private final Agente agente; private final Reportes reportes; private final Sincronizador c21; private final Whatsapp wa; private final Portal portal; private final Cloudinary fotos; private final Anterior anterior; private final com.jlprime.api.piloto.Piloto piloto;
+    public Tareas(Motor motor, Citas citas, Buzon buzon, Recepcion recepcion, Repos.Sesiones sesiones, Reloj reloj, Agente agente, Reportes reportes, Sincronizador c21, Whatsapp wa, Portal portal, Cloudinary fotos, Anterior anterior, com.jlprime.api.piloto.Piloto piloto) { this.piloto = piloto; this.anterior = anterior; this.portal = portal; this.fotos = fotos; this.c21 = c21; this.wa = wa; this.agente = agente; this.reportes = reportes; this.motor = motor; this.citas = citas; this.buzon = buzon; this.recepcion = recepcion; this.sesiones = sesiones; this.reloj = reloj; }
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class) public void alArrancar() { Thread.startVirtualThread(() -> { buzon.llave(); wa.plantillas(); }); }
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 3_600_000) public void llave() { buzon.llave(); }
     @Scheduled(fixedDelay = 20_000, initialDelay = 5_000) public void reparto() { motor.vuelta(); }
@@ -23,6 +23,8 @@ public class Tareas {
     @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void entrada() { recepcion.vuelta(); }
     @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void salida() { for (int i = 0; i < 20 && buzon.uno(); i++) { } }
     @Scheduled(fixedDelay = 500, initialDelay = 6_000) public void agente() { agente.atender(); }
+    /** En su propio hilo: mientras piensa o envía no detiene lo demás. */
+    @Scheduled(fixedDelay = 1_000, initialDelay = 20_000) public void piloto() { Thread.startVirtualThread(piloto::vuelta); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000) public void seguimientos() { agente.seguimientos(); agente.vigilar(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 50_000) public void alertas() { reportes.alertas(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 45_000) public void reportes() { reportes.vuelta(); }

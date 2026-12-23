@@ -30,11 +30,11 @@ public class Herramientas {
     }
 
     // ---------- Definiciones para el modelo ----------
-    private static Map<String, Object> texto(String que) { return Map.of("type", List.of("string", "null"), "description", que); }
-    private static Map<String, Object> exige(String que) { return Map.of("type", "string", "description", que); }
-    private static Map<String, Object> numero(String que) { return Map.of("type", List.of("number", "null"), "description", que); }
-    private static Map<String, Object> una(String que, String... v) { return Map.of("type", "string", "enum", List.of(v), "description", que); }
-    private static Map<String, Object> f(String nombre, String que, Object... campos) {
+    public static Map<String, Object> texto(String que) { return Map.of("type", List.of("string", "null"), "description", que); }
+    public static Map<String, Object> exige(String que) { return Map.of("type", "string", "description", que); }
+    public static Map<String, Object> numero(String que) { return Map.of("type", List.of("number", "null"), "description", que); }
+    public static Map<String, Object> una(String que, String... v) { return Map.of("type", "string", "enum", List.of(v), "description", que); }
+    public static Map<String, Object> f(String nombre, String que, Object... campos) {
         Map<String, Object> p = new LinkedHashMap<>();
         for (int i = 0; i < campos.length; i += 2) p.put((String) campos[i], campos[i + 1]);
         return Map.of("type", "function", "name", nombre, "description", que, "strict", true, "parameters", Map.of("type", "object", "properties", p, "required", List.copyOf(p.keySet()), "additionalProperties", false));

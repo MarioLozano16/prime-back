@@ -52,6 +52,16 @@ class ApiTest extends Base {
         web.perform(post("/api/v1/auth/refrescar").with(csrf()).cookie(c)).andExpect(status().isUnauthorized());
         web.perform(get("/api/v1/leads").cookie(n)).andExpect(status().isUnauthorized());
     }
+    @Test void elPilotoEsSoloDeDireccionYNaceApagado() throws Exception {
+        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false"); Cookie[] ad = admin(), of = usuario(ad, "OFICINA", null);
+        web.perform(get("/api/v1/piloto").cookie(of)).andExpect(status().isForbidden()); web.perform(j(post("/api/v1/piloto/paro"), "{\"paro\":true}").cookie(of)).andExpect(status().isForbidden());
+        web.perform(get("/api/v1/piloto").cookie(ad)).andExpect(status().isOk()).andExpect(jsonPath("$.modo").value("APAGADO")).andExpect(jsonPath("$.envia").value(false)).andExpect(jsonPath("$.faltan[0]").value("ZERNIO_ENABLED"));
+        web.perform(j(post("/api/v1/piloto/modo"), "{\"modo\":\"RESPONDE\"}").cookie(ad)).andExpect(status().isBadRequest()); web.perform(j(post("/api/v1/piloto/iniciar"), "{}").cookie(ad)).andExpect(status().isBadRequest());
+        web.perform(j(post("/api/v1/piloto/ensayo"), "{}").cookie(ad)).andExpect(status().isOk()); web.perform(j(post("/api/v1/piloto/ensayo/mensajes"), "{\"texto\":\"Hola\",\"persona\":false}").cookie(ad)).andExpect(status().isOk());
+        web.perform(get("/api/v1/piloto").cookie(ad)).andExpect(jsonPath("$.ensayo.mensajes[0].texto").value("Hola")).andExpect(jsonPath("$.caso").isEmpty());
+        web.perform(j(post("/api/v1/piloto/paro"), "{\"paro\":true}").cookie(ad)).andExpect(status().isOk()); web.perform(j(post("/api/v1/piloto/ensayo/mensajes"), "{\"texto\":\"Hola\",\"persona\":false}").cookie(ad)).andExpect(status().isBadRequest());
+        Cookie[] demo = web.perform(j(post("/api/v1/auth/demo"), "{\"rol\":\"ADMIN\"}")).andExpect(status().isOk()).andReturn().getResponse().getCookies(); web.perform(get("/api/v1/piloto").cookie(demo)).andExpect(status().is4xxClientError()); web.perform(j(post("/api/v1/piloto/paro"), "{\"paro\":false}").cookie(demo)).andExpect(status().is4xxClientError());
+    }
     @Test void seisIntentosBloquean() throws Exception {
         admin(); for (int i = 0; i < 6; i++) entrar("admin@ejemplo.test", "incorrecta-xx", 401);
         entrar("admin@ejemplo.test", CLAVE, 401);

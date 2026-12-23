@@ -1,0 +1,67 @@
+package com.jlprime.api.piloto;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.*;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.*;
+import tools.jackson.databind.*;
+
+/** La API oficial de Zernio, versión 2. Solo lee la conversación que se le pide y escribe en ella: no lista la bandeja, no marca leído y no toca webhooks. */
+@Component
+public class Zernio {
+    public static class Error extends RuntimeException {
+        public final int codigo; public final boolean reintentar;
+        public Error(String m, int codigo, boolean reintentar) { super(m); this.codigo = codigo; this.reintentar = reintentar; }
+        /** No se sabe si el mensaje salió. La guía de Zernio pide revisar la conversación, no repetirlo. */
+        public boolean dudoso() { return codigo == 0 || codigo >= 500 || codigo == 409 && getMessage().contains("idempotency_conflict"); }
+    }
+    private final RestClient http, archivos; private final String llave; private final ObjectMapper json = new ObjectMapper();
+    public Zernio(@Value("${jlprime.zernio.api-key:}") String llave, @Value("${jlprime.zernio.url:https://api.zernio.com/v2}") String url) {
+        this.llave = llave.strip();
+        var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()); f.setReadTimeout(Duration.ofSeconds(30));
+        http = RestClient.builder().requestFactory(f).baseUrl(url).build(); archivos = RestClient.builder().requestFactory(f).build();
+    }
+    public JsonNode cuenta(String id) { return leer("/accounts/{a}?include=metadata", id); }
+    /** Las cuentas de WhatsApp que alcanza la llave, para saber cuál poner en la configuración. */
+    public JsonNode cuentas() { return leer("/accounts?platform=whatsapp&limit=20"); }
+    public JsonNode conversacion(String id, String cuenta) { return leer("/conversations/{c}?accountId={a}", id, cuenta); }
+    /** Los más nuevos primero. Leerlos no los marca como leídos. */
+    public JsonNode mensajes(String conversacion, String cuenta) { return leer("/conversations/{c}/messages?accountId={a}&sort=sent-desc&limit=50", conversacion, cuenta); }
+    public List<String> texto(String conversacion, String cuenta, String texto, String clave) { return enviar(Map.of("conversationId", conversacion, "accountId", cuenta, "message", texto), MediaType.APPLICATION_JSON, clave); }
+    public List<String> imagen(String conversacion, String cuenta, String url, String pie, String clave) {
+        var m = new LinkedHashMap<String, Object>(Map.of("conversationId", conversacion, "accountId", cuenta, "attachmentUrl", url, "attachmentType", "image")); if (!pie.isBlank()) m.put("message", pie);
+        return enviar(m, MediaType.APPLICATION_JSON, clave);
+    }
+    public List<String> pdf(String conversacion, String cuenta, byte[] datos, String nombre, String pie, String clave) {
+        var m = new LinkedMultiValueMap<String, Object>(); m.add("conversationId", conversacion); m.add("accountId", cuenta); m.add("message", pie);
+        var h = new HttpHeaders(); h.setContentType(MediaType.APPLICATION_PDF); m.add("attachment", new HttpEntity<>(new ByteArrayResource(datos) { @Override public String getFilename() { return nombre; } }, h));
+        return enviar(m, MediaType.MULTIPART_FORM_DATA, clave);
+    }
+    /** Baja una nota de voz. La llave solo viaja a Zernio. */
+    public byte[] audio(String url) {
+        URI u = URI.create(url); String h = u.getHost() == null ? "" : u.getHost().toLowerCase();
+        if (!"https".equals(u.getScheme()) || u.getUserInfo() != null || !h.matches("(.+\\.)?(zernio\\.com|fbsbx\\.com|whatsapp\\.net)")) throw new IllegalArgumentException("La dirección del audio no es de Zernio ni de WhatsApp");
+        var q = archivos.get().uri(u); if (h.equals("api.zernio.com")) q.header("Authorization", "Bearer " + llave);
+        byte[] b = q.retrieve().body(byte[].class); if (b == null || b.length > 6_000_000) throw new IllegalArgumentException("La nota de voz no se puede leer"); return b;
+    }
+    private JsonNode leer(String ruta, Object... v) { return hacer(() -> http.get().uri(ruta, v).header("Authorization", "Bearer " + llave).retrieve().body(String.class)); }
+    /** Con la misma clave, Zernio devuelve el primer resultado en vez de enviar otra vez. */
+    private List<String> enviar(Object cuerpo, MediaType tipo, String clave) {
+        JsonNode r = hacer(() -> http.post().uri("/messages").header("Authorization", "Bearer " + llave).header("Idempotency-Key", clave).contentType(tipo).body(cuerpo).retrieve().body(String.class));
+        var ids = new LinkedHashSet<String>(); r.path("messageIds").forEach(x -> ids.add(x.asString(""))); ids.add(r.path("messageId").asString("")); ids.remove(""); return List.copyOf(ids);
+    }
+    private JsonNode hacer(java.util.function.Supplier<String> x) {
+        try { String r = x.get(); return json.readTree(r == null || r.isBlank() ? "{}" : r); }
+        catch (RestClientResponseException e) {
+            int c = e.getStatusCode().value(); String cual = "";
+            try { cual = json.readTree(e.getResponseBodyAsString()).at("/error/code").asString(""); } catch (RuntimeException z) { }        // su texto puede traer datos: solo se guarda el código
+            throw new Error("Zernio respondió " + c + (cual.matches("[a-z_]{3,60}") ? " (" + cual + ")" : ""), c, c == 429 || c >= 500);
+        } catch (RestClientException e) { throw new Error("Sin respuesta de Zernio", 0, true); }
+    }
+}

@@ -72,6 +72,18 @@ jlprime:
   cloudinary-llave: ${CLOUDINARY_API_KEY:}
   cloudinary-secreto: ${CLOUDINARY_API_SECRET:}
   cloudinary-nube: ${CLOUDINARY_CLOUD_NAME:}
+  # Piloto en el número institucional por Zernio. Todo apagado: además hay que encenderlo en Salvia.
+  zernio:
+    enabled: ${ZERNIO_ENABLED:false}
+    pilot-enabled: ${ZERNIO_PILOT_ENABLED:false}
+    send-enabled: ${ZERNIO_SEND_ENABLED:false}
+    emergency-stop: ${ZERNIO_EMERGENCY_STOP:false}
+    api-key: ${ZERNIO_API_KEY:}
+    account-id: ${ZERNIO_ACCOUNT_ID:}
+    profile-id: ${ZERNIO_PROFILE_ID:}
+    numero: ${ZERNIO_NUMERO:}
+    test-phone: ${ZERNIO_TEST_PHONE:}
+    conversation-id: ${ZERNIO_CONVERSATION_ID:}
   c21:
     enabled: ${C21_ENABLED:false}
     base-url: ${C21_API_BASE_URL:}
