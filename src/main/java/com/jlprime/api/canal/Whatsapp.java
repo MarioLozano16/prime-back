@@ -26,8 +26,10 @@ public class Whatsapp {
     public java.time.Instant vence() { return vence; }
     private void anotar(RestClientResponseException e) { if (codigo(e).contains("código 190")) sinLlave = true; }
     private final Config.Whatsapp cfg; private final RestClient http;
-    @org.springframework.beans.factory.annotation.Autowired public Whatsapp(Config cfg) { this(cfg, "https://graph.facebook.com"); }
-    public Whatsapp(Config cfg, String url) {
+    private final String pin;
+    @org.springframework.beans.factory.annotation.Autowired public Whatsapp(Config cfg, @org.springframework.beans.factory.annotation.Value("${jlprime.whatsapp-pin:}") String pin) { this(cfg, "https://graph.facebook.com", pin); }
+    public Whatsapp(Config cfg, String url, String pin) {
+        this.pin = pin == null ? "" : pin.strip();
         this.cfg = cfg.whatsapp();
         var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()); f.setReadTimeout(Duration.ofSeconds(20));
         this.http = RestClient.builder().requestFactory(f).baseUrl(url).build();
@@ -92,7 +94,8 @@ public class Whatsapp {
         if (!listo()) { LOG.warn("WhatsApp sin configurar"); return; }
         String paso = "token y número";
         try {
-            ver(cfg.phoneId(), cfg.token()); sinLlave = false; LOG.info("WhatsApp, {}: bien", paso);
+            JsonNode num = ver(cfg.phoneId() + "?fields=platform_type,name_status,quality_rating", cfg.token()); sinLlave = false; LOG.info("WhatsApp, {}: bien; plataforma={} nombre={} calidad={}", paso, num.path("platform_type").asString("?"), num.path("name_status").asString("?"), num.path("quality_rating").asString("?"));
+            if (num.path("platform_type").asString("").equals("NOT_APPLICABLE")) activar();
             paso = "app del token"; JsonNode app = ver("app", cfg.token()); String id = app.path("id").asString(""); LOG.info("WhatsApp, {}: {} ({})", paso, app.path("name").asString("?"), id);
             paso = "webhook de esa app";       // Solo contesta si META_APP_SECRET es de la misma app que el token.
             for (JsonNode w : ver(id + "/subscriptions", id + "|" + cfg.appSecret()).path("data")) {
@@ -116,6 +119,14 @@ public class Whatsapp {
             if (bien) LOG.info("WhatsApp, {}: bien", paso); else LOG.warn("WhatsApp, {}: NO", paso);
         } catch (RestClientResponseException e) { anotar(e); LOG.warn("WhatsApp, {}: Meta respondió {}{}", paso, e.getStatusCode().value(), codigo(e));
         } catch (RuntimeException e) { LOG.warn("WhatsApp, {}: {}", paso, e.getClass().getSimpleName()); }
+    }
+    /** Un número recién verificado no manda ni recibe hasta activarlo. El PIN queda como su verificación en dos pasos. Solo toca el número configurado y solo si no está en ninguna plataforma. */
+    private void activar() {
+        if (!pin.matches("\\d{6}")) { LOG.warn("WhatsApp: el número está verificado pero sin activar. Falta WHATSAPP_PIN, de 6 dígitos"); return; }
+        try {
+            boolean bien = json(http.post().uri("/{v}/{id}/register", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).body(Map.of("messaging_product", "whatsapp", "pin", pin)).retrieve()).path("success").asBoolean(false);
+            if (bien) LOG.info("WhatsApp: número activado"); else LOG.warn("WhatsApp: Meta no activó el número");
+        } catch (RestClientResponseException e) { LOG.warn("WhatsApp: no se activó el número, Meta respondió {}{}", e.getStatusCode().value(), codigo(e)); }
     }
     /** Lo que se manda fuera de las 24 horas necesita plantilla aprobada. En la cuenta del piloto crea las que falten y dice cómo va cada una; en la institucional solo mira. */
     public void plantillas() {
