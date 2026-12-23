@@ -21,6 +21,7 @@
 | Si en 21Online ya lo atiende alguien (lista teléfono y asesor), va con esa persona; si no recibe aquí, decide la oficina | Probada; falta la lista real: 21Online no la exporta | `Datos.cartera`, `Directorio` |
 | Nadie sin respuesta: la IA retoma si puede; si le toca a una persona, a los 10 min se avisa a su asesor y a los 30 a dirección | Probada | `Agente.vigilar` |
 | Alertas urgentes a dirección por WhatsApp, juntas, máximo una cada 5 min | Probada con envíos simulados | `Reportes.alertas` |
+| El asesor atiende desde su WhatsApp: al aceptar, responde al bot y su texto llega al cliente con su nombre; lo que diga el cliente le regresa. Aceptar no cuenta como atender. Con varios clientes debe citar el mensaje | Probada con envíos simulados | `Recepcion.delAsesor`, `Datos.reenviar` |
 | Mismo cliente por teléfono o correo, nunca por nombre | Probada | `Coordinador.llega` |
 | Dos propiedades: se queda el primero, se avisa al segundo captador | Implementada | `Coordinador.llega` |
 | Quejas, gerencia e inversionistas: a dirección, sin reloj | Probada | `Motor.direccion` |

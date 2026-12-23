@@ -72,6 +72,7 @@ public class Coordinador {
         if (nuevo && !c.prueba && leads.llegaronDesde(d.reloj.ahora().minus(Duration.ofMinutes(15))) > 25) d.alertaDelDia("RAFAGA", "Llegaron más de 25 clientes en 15 minutos. Revisen si es una campaña o algo anormal.");
         boolean hablaPersona = !nuevo && hablaPersona(c.id);
         if (x.texto != null && !x.texto.isBlank()) guardar(l, "CLIENTE", x.texto, x.canal, null, null);
+        if (hablaPersona && l.asesorId != null && l.reparto.equals("ATENDIDO") && x.texto != null && !x.texto.isBlank() && !r.baja()) d.reenviar(l, asesores.findById(l.asesorId).orElseThrow(), c, x.texto);
         if (p != null) ligar(l, p);
         String dio = c.telefono == null ? Lectura.telefono(x.texto) : null;      // por redes el teléfono llega escrito en la plática
         if (dio != null) { if (clientes.findByTelefono(dio).isEmpty()) { c.telefono = dio; d.evento(l, "DATO", "Dio su teléfono", "cliente"); } else d.alerta(l, "POSIBLE_DUPLICADO", c.nombre + " dio un teléfono que ya es de otro cliente: revisen si es la misma persona", false); }

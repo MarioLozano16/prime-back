@@ -229,7 +229,7 @@ public class Agente {
     /** Red de seguridad: si la IA no pidió el reparto, se pide aquí. */
     private void repartir(Lead l) { if (!l.cerrado() && l.reparto.equals("PENDIENTE") && l.asignadoEn == null) motor.asignar(l); }
 
-    private static final Pattern CORTESIA = Pattern.compile("(?iu)[\\s\\p{P}\\p{So}\\p{Cn}\\p{Mn}\\p{Sk}\\p{Cf}]*((muchas |mil )?gracias|ok(ay)?|sale|va|perfecto|de acuerdo|est[aá] bien|igualmente|listo)?[\\s\\p{P}\\p{So}\\p{Cn}\\p{Mn}\\p{Sk}\\p{Cf}]*");
+    public static final Pattern CORTESIA = Pattern.compile("(?iu)[\\s\\p{P}\\p{So}\\p{Cn}\\p{Mn}\\p{Sk}\\p{Cf}]*+((muchas |mil )?gracias|ok(ay)?|sale|va|perfecto|de acuerdo|est[aá] bien|igualmente|listo|enterad[oa])?([\\s\\p{P}\\p{So}\\p{Cn}\\p{Mn}\\p{Sk}\\p{Cf}]++((muchas |mil )?gracias|ok(ay)?|sale|va|perfecto|de acuerdo|est[aá] bien|igualmente|listo|enterad[oa]))*+[\\s\\p{P}\\p{So}\\p{Cn}\\p{Mn}\\p{Sk}\\p{Cf}]*+");
     /** Nadie se queda sin respuesta: si la IA ya puede hablar, retoma; si le toca a una persona, a los 10 minutos se avisa a su asesor y a los 30 a dirección. */
     public void vigilar() {
         tx.executeWithoutResult(s -> {
@@ -247,7 +247,7 @@ public class Agente {
                 long van = Horario.minutos(en, ahora); if (van < 10) continue;
                 if (jdbc.queryForObject("select count(*) from alerta where lead_id = ? and tipo = 'SIN_RESPUESTA' and en >= ?", Long.class, l.id, java.sql.Timestamp.from(en)) == 0) {
                     d.alerta(l, "SIN_RESPUESTA", c.nombre + " escribió y nadie le ha contestado", false);
-                    if (l.asesorId != null) d.alAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "INFORMATIVO", "resumen_cliente", List.of(c.nombre, "Te escribió y sigue sin respuesta. Contéstale desde el CRM."), c.nombre + " te escribió y sigue sin respuesta. Contéstale desde el CRM.", Map.of());
+                    if (l.asesorId != null) d.alAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "INFORMATIVO", "resumen_cliente", List.of(c.nombre, "Te escribió y sigue sin respuesta. Responde a este mensaje y se lo entrego."), c.nombre + " te escribió y sigue sin respuesta. Responde a este mensaje y se lo entrego.", Map.of());
                 }
                 if (van >= 30) jdbc.update("update alerta set urgente = true where lead_id = ? and tipo = 'SIN_RESPUESTA' and not resuelta and not urgente", l.id);
             }

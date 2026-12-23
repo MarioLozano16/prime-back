@@ -88,6 +88,12 @@ public class Datos {
         Salida s = salida(l, a.telefono == null ? "" : a.telefono, "TEXTO", cuerpo, "INFORMATIVO", null, true, 30);
         s.para = "ASESOR"; s.asesorId = a.id; salidas.save(s);
     }
+    /** Lo que escribió el cliente mientras lo atiende una persona, a su asesor. Fuera de sus 24 horas va como plantilla. */
+    public void reenviar(Lead l, Asesor a, Cliente c, String texto) {
+        String t = texto.replaceAll("\\s+", " ").strip(), dice = "«" + (t.length() <= 500 ? t : t.substring(0, 499) + "…") + "»";
+        if (a.entranteEn != null && a.entranteEn.isAfter(reloj.ahora().minus(java.time.Duration.ofHours(23)))) textoAlAsesor(l, a, c.nombre + ": " + dice + "\n\nResponde a este mensaje y se lo entrego.");
+        else alAsesor(l, a, "INFORMATIVO", "resumen_cliente", java.util.List.of(c.nombre, dice + " Responde a este mensaje y se lo entrego."), c.nombre + ": " + dice, Map.of());
+    }
     public Salida alCliente(Lead l, Cliente c, String tipo, String cuerpo, String uso, Map<String, Object> extra, boolean automatica) {
         String canal = tipo.equals("PLANTILLA") ? "WHATSAPP" : c.ultimoCanal;      // las plantillas solo existen en WhatsApp
         Salida s = salida(l, c.destino(canal), tipo, cuerpo, uso, extra, automatica, automatica ? 30 : 60); s.canal = canal;

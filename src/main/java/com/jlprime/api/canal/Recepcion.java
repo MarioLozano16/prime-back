@@ -77,10 +77,16 @@ public class Recepcion {
         String id = boton(m);
         Asesor a = asesor(n);
         if (a != null) {
-            if (id.equals("acepto_lista")) motor.aceptarLista(a.id);
-            else if (id.matches("acepto:\\d{1,18}")) { Long l = Long.valueOf(id.substring(7)); if (motor.aceptar(l, a.id)) motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l); }
+            a.entranteEn = d.reloj.ahora();
+            if (id.equals("acepto_lista")) motor.aceptarLista(a.id).forEach(l -> motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l));
+            else if (id.matches("acepto:\\d{1,18}")) {
+                Long l = Long.valueOf(id.substring(7));
+                if (motor.aceptar(l, a.id)) motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l);
+                else leads.findById(l).filter(x -> !a.id.equals(x.asesorId)).ifPresent(x -> d.textoAlAsesor(x, a, "Ese cliente ya no está contigo: se terminó el tiempo para aceptarlo."));
+            }
             else if (id.matches("no:\\d{1,18}")) motor.noDisponible(Long.valueOf(id.substring(3)), a.id);
-            else citas.respuesta(id, a.id, null);
+            else if (!id.isEmpty()) citas.respuesta(id, a.id, null);
+            else if (!List.of("reaction", "system").contains(m.path("type").asString(""))) delAsesor(a, m);
             return;
         }
         if (!permitido(n) || List.of("reaction", "system").contains(m.path("type").asString(""))) return;
@@ -89,6 +95,28 @@ public class Recepcion {
         Lead l = bot.llega(new Coordinador.Llegada("WHATSAPP", n.path("nombre").asString(""), m.path("from").asString(""), null, t, null, null, anuncio.isEmpty() ? null : "Anuncio: " + anuncio.substring(0, Math.min(600, anuncio.length())),
                 !anuncio.isEmpty() && url.length() <= 500 && url.matches("https://(www\\.)?(fb\\.me|facebook\\.com|instagram\\.com)/\\S*") ? url : null));
         citas.respuesta(id, null, l.clienteId);
+    }
+    /**
+     * El asesor contesta desde su WhatsApp y Salvia se lo entrega al cliente: es atención de verdad y queda en la conversación.
+     * Solo con clientes que ya aceptó, para que una respuesta automática de su teléfono no le llegue a nadie. Si hay duda de a quién, se pregunta.
+     */
+    private void delAsesor(Asesor a, JsonNode m) {
+        d.cerrojo();
+        List<Lead> suyos = leads.findByAsesorIdOrderByLlegoEnDesc(a.id, org.springframework.data.domain.PageRequest.of(0, 100)).stream().filter(l -> !l.cerrado() && List.of("ACEPTADO", "ATENDIDO").contains(l.reparto)).toList();
+        if (suyos.isEmpty()) return;
+        String cita = m.at("/context/id").asString("");
+        Long citado = cita.isEmpty() ? null : salidas.findByWaId(cita).filter(s -> s.para.equals("ASESOR") && a.id.equals(s.asesorId)).map(s -> s.leadId).orElse(null);
+        Lead l = citado != null ? suyos.stream().filter(x -> x.id.equals(citado)).findFirst().orElse(null) : cita.isEmpty() && suyos.size() == 1 ? suyos.getFirst() : null;
+        if (l == null) {
+            d.textoAlAsesor(suyos.getFirst(), a, citado != null ? "No lo entregué: ese cliente ya no está contigo." : "No lo entregué: tienes varios clientes y no sé para quién es. Mantén presionado el mensaje de ese cliente, toca «Responder» y escribe ahí."); return;
+        }
+        Cliente c = clientes.findById(l.clienteId).orElseThrow(); String t = m.path("type").asString("").equals("text") ? m.at("/text/body").asString("").strip() : "";
+        String no = t.isEmpty() ? "por aquí solo se entregan mensajes de texto" : l.reparto.equals("ACEPTADO") && com.jlprime.api.bot.Agente.CORTESIA.matcher(t).matches() ? "escribe el mensaje que quieres que reciba " + c.nombre
+                : c.baja ? c.nombre + " pidió no recibir mensajes" : c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(d.reloj.ahora().minus(java.time.Duration.ofHours(24))) ? "pasaron más de 24 horas desde que " + c.nombre + " escribió y WhatsApp ya no lo permite. Pide a la oficina que lo contacte" : null;
+        if (no != null) { d.textoAlAsesor(l, a, "No lo entregué: " + no + "."); return; }
+        t = t.substring(0, Math.min(3900, t.length()));
+        Salida s = d.alCliente(l, c, "TEXTO", "*" + a.nombre + "*\n" + t, "PERSONA", null, false);
+        bot.guardar(l, "PERSONA", t, s.canal, null, s.id); motor.atendido(l, a.nombre);
     }
     private Optional<Cliente> conocido(JsonNode n) { String id = n.at("/m/sender/id").asString(""); return n.path("canal").asString("").equals("FACEBOOK") ? clientes.findByFacebookId(id) : clientes.findByInstagramId(id); }
 

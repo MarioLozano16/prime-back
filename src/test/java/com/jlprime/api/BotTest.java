@@ -148,4 +148,25 @@ class BotTest extends Base {
         manda(evento("m1", "5217771110001", "Hola"), 200); pasan(6); web.perform(get("/actuator/health/operacion")).andExpect(status().isServiceUnavailable());
         recepcion.vuelta(); web.perform(get("/actuator/health/operacion")).andExpect(status().isOk());
     }
+    private void toca(String clave, String tel, String boton) throws Exception { manda(evento(clave, "521" + tel, "x").replace("\"type\":\"text\",\"text\":{\"body\":\"x\"}", "\"type\":\"button\",\"button\":{\"payload\":\"" + boton + "\",\"text\":\"x\"}"), 200); recepcion.vuelta(); envia(); }
+    private void escribe(String clave, String tel, String texto, String cita) throws Exception { String e = evento(clave, "521" + tel, texto); manda(cita == null ? e : e.replace("\"type\":\"text\"", "\"context\":{\"id\":\"" + cita + "\"},\"type\":\"text\""), 200); recepcion.vuelta(); envia(); }
+    private List<String> para(String quien) { return enviados.stream().filter(x -> x.para.equals(quien)).map(x -> x.cuerpo).toList(); }
+    @Test void elAsesorAtiendeDesdeSuWhatsappYCuentaComoAtencion() throws Exception {
+        dice("m1", "Hola, busco casa"); envia(); Lead l = leads.findAll().getFirst(); String tel = asesores.findById(l.asesorId).orElseThrow().telefono; enviados.clear();
+        escribe("a0", tel, "Gracias por comunicarte, en breve te atiendo", null); assertThat(enviados).isEmpty();                                    // sin aceptar no se entrega nada
+        toca("b1", tel, "acepto:" + l.id); enviados.clear();
+        escribe("a1", tel, "ok gracias", null); assertThat(para("CLIENTE")).isEmpty(); assertThat(ver(l).reparto).isEqualTo("ACEPTADO"); enviados.clear();
+        escribe("a2", tel, "Buenas tardes, ¿qué zona le gusta?", null);
+        assertThat(para("CLIENTE")).singleElement().asString().contains("¿qué zona le gusta?", asesores.findById(l.asesorId).orElseThrow().nombre); assertThat(ver(l).reparto).isEqualTo("ATENDIDO"); assertThat(faltas.count()).isZero(); assertThat(clientes.count()).isEqualTo(1);
+        enviados.clear(); dice("m2", "Me gusta Burgos"); envia(); assertThat(para("CLIENTE")).isEmpty(); assertThat(para("ASESOR")).singleElement().asString().contains("Me gusta Burgos", "se lo entrego").doesNotContain("7770009999");
+        jdbc.update("update asesor set entrante_en = null"); enviados.clear(); dice("m3", "¿Sigue ahí?"); envia(); assertThat(enviados.stream().filter(x -> x.para.equals("ASESOR"))).singleElement().satisfies(x -> assertThat(x.tipo).isEqualTo("PLANTILLA"));
+    }
+    @Test void conVariosClientesNoAdivinaAQuienVa() throws Exception {
+        dice("m1", "Hola"); envia(); Lead l = leads.findAll().getFirst(); Asesor a = asesores.findById(l.asesorId).orElseThrow(); toca("b1", a.telefono, "acepto:" + l.id);
+        Lead otro = llega("7771110077", "Busco terreno", null); jdbc.update("update lead set asesor_id = ?, reparto = 'ACEPTADO', reloj_en = ?, aceptado_en = ? where id = ?", a.id, java.sql.Timestamp.from(reloj.t), java.sql.Timestamp.from(reloj.t), otro.id); envia(); enviados.clear();
+        escribe("a1", a.telefono, "¿Cuándo lo visitamos?", null); assertThat(para("CLIENTE")).isEmpty(); assertThat(para("ASESOR")).singleElement().asString().contains("varios clientes");
+        String wa = salidas.findAll().stream().filter(x -> x.para.equals("ASESOR") && l.id.equals(x.leadId) && x.waId != null).findFirst().orElseThrow().waId; enviados.clear();
+        escribe("a2", a.telefono, "¿Cuándo lo visitamos?", wa); assertThat(enviados.stream().filter(x -> x.para.equals("CLIENTE"))).singleElement().satisfies(x -> assertThat(x.leadId).isEqualTo(l.id));
+        jdbc.update("update cliente set ultimo_entrante_en = ? where id = ?", java.sql.Timestamp.from(reloj.t.minusSeconds(90000)), l.clienteId); enviados.clear(); escribe("a3", a.telefono, "¿Sigue interesado?", wa); assertThat(para("CLIENTE")).isEmpty(); assertThat(para("ASESOR").getFirst()).contains("24 horas");
+    }
 }

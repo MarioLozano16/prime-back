@@ -10,5 +10,5 @@ import java.util.UUID;
     public String nombre, telefono, correo, puesto, estado = "ACTIVO";
     public boolean recibe = true, prueba;
     public LocalDate pausadoEl;
-    public Instant ultimoEn, leidoEn, creadoEn = Instant.now();
+    public Instant ultimoEn, entranteEn, leidoEn, creadoEn = Instant.now();
 }

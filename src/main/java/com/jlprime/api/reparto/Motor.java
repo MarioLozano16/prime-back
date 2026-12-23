@@ -157,7 +157,7 @@ public class Motor {
                 + "\nPresupuesto: " + (l.presupuesto == null ? "por confirmar" : String.format(Locale.US, "$%,.0f MXN", l.presupuesto)) + "\nZona: " + (l.zona == null ? "por confirmar" : l.zona)
                 + "\nOrigen: " + (l.canal.equals("WHATSAPP") ? "WhatsApp" : l.canal.charAt(0) + l.canal.substring(1).toLowerCase()) + (l.origen == null ? "" : " · " + l.origen.replaceAll("\\s+", " "))
                 + (l.origenUrl == null ? "" : "\nAnuncio: " + l.origenUrl) + (ultimo == null || ultimo.isBlank() ? "" : "\nSolicitud: «" + (ultimo.length() <= 200 ? ultimo : ultimo.substring(0, 199) + "…") + "»")
-                + "\nContéstale desde el CRM; tienes " + l.plazoMin + " minutos: " + enlace + "\n\nPor favor registra el resultado de tu primer contacto.\n\nCENTURY 21 JL Prime");
+                + "\n\nContéstale respondiendo a este mensaje: lo que escribas se lo entrego yo, con tu nombre. Tienes " + l.plazoMin + " minutos.\nFicha: " + enlace + "\n\nPor favor registra el resultado de tu primer contacto.\n\nCENTURY 21 JL Prime");
     }
     private Map<String, String> botones(Lead l) {
         Map<String, String> b = new LinkedHashMap<>();
@@ -252,11 +252,11 @@ public class Motor {
         d.evento(l, "ACEPTADO", "Aceptó el cliente", "asesor");
         return true;
     }
-    public int aceptarLista(Long asesorId) {
+    public List<Long> aceptarLista(Long asesorId) {
         d.cerrojo();
-        int n = 0;
+        List<Long> n = new ArrayList<>();
         for (Lead l : leads.enReparto()) if (asesorId.equals(l.asesorId) && l.reparto.equals("AVISADO") && l.relojEn != null) {
-            n++;
+            n.add(l.id);
             l.reparto = "ACEPTADO"; l.aceptadoEn = d.reloj.ahora();           // conserva su turno de 10 minutos
             d.evento(l, "ACEPTADO", "Aceptó la lista de la mañana", "asesor");
         }
