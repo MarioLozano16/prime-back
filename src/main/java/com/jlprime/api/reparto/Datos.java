@@ -60,6 +60,8 @@ public class Datos {
     }
     /** Un aviso por cada cosa que pasó, sin cliente. */
     public void aviso(String tipo, String texto) { Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.en = reloj.ahora(); alertas.save(a); bus.publishEvent(new Cambio()); }
+    /** El asesor que ya atiende a este teléfono en 21Online, si consta. */
+    public java.util.Optional<Long> cartera(String telefono) { return telefono == null ? java.util.Optional.empty() : jdbc.queryForList("select asesor_id from cartera where telefono = ?", Long.class, telefono).stream().findFirst(); }
     /** Lo que el sistema avisó y ya se arregló solo. */
     public void resolver(String tipo) { if (jdbc.update("update alerta set resuelta = true where lead_id is null and tipo = ? and not resuelta", tipo) > 0) bus.publishEvent(new Cambio()); }
     public void auditar(Usuario u, String accion, String objeto, String detalle) {

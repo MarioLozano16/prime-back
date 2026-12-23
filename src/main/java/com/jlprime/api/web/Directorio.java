@@ -22,8 +22,8 @@ import tools.jackson.databind.*;
 public class Directorio {
     public record Renglon(String nombre, String accion, String motivo) { }
     public record Plan(String que, int total, Map<String, Long> cuenta, String huella, List<Renglon> filas) { }
-    private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Datos d; private final ObjectMapper json;
-    public Directorio(Repos.Asesores asesores, Repos.Guardias guardias, Datos d, ObjectMapper json) { this.asesores = asesores; this.guardias = guardias; this.d = d; this.json = json; }
+    private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Datos d; private final ObjectMapper json; private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    public Directorio(Repos.Asesores asesores, Repos.Guardias guardias, Datos d, ObjectMapper json, org.springframework.jdbc.core.JdbcTemplate jdbc) { this.jdbc = jdbc; this.asesores = asesores; this.guardias = guardias; this.d = d; this.json = json; }
 
     @Transactional(readOnly = true) @PostMapping public Plan revisar(@RequestParam MultipartFile archivo) { return plan(leer(archivo), false); }
     @Transactional @PostMapping("/aplicar") public Plan aplicar(@RequestParam MultipartFile archivo, @RequestParam String huella, @AuthenticationPrincipal Usuario u) {
@@ -35,11 +35,12 @@ public class Directorio {
     private Plan plan(List<Map<String, String>> fs, boolean guarda) {
         if (fs.isEmpty()) throw new IllegalArgumentException("El archivo no trae personas ni guardias");
         boolean esGuardias = fs.getFirst().containsKey("fecha") && fs.getFirst().containsKey("asesor");
-        if (!esGuardias && !fs.getFirst().containsKey("nombre")) throw new IllegalArgumentException("Faltan columnas. Directorio: nombre, teléfono, correo, puesto, recibe. Guardias: fecha, asesor, inicio, fin.");
+        boolean esCartera = !esGuardias && fs.getFirst().containsKey("asesor") && (fs.getFirst().containsKey("teléfono") || fs.getFirst().containsKey("telefono"));
+        if (!esGuardias && !esCartera && !fs.getFirst().containsKey("nombre")) throw new IllegalArgumentException("Faltan columnas. Directorio: nombre, teléfono, correo, puesto, recibe. Guardias: fecha, asesor, inicio, fin. Clientes de 21Online: teléfono, asesor.");
         List<Asesor> gente = new ArrayList<>(asesores.findAll().stream().filter(a -> !a.prueba).toList()); List<Renglon> r = new ArrayList<>(); Set<String> vistos = new HashSet<>();
-        for (Map<String, String> f : fs) r.add(esGuardias ? guardia(f, gente, vistos, guarda) : persona(f, gente, vistos, guarda));
+        for (Map<String, String> f : fs) r.add(esGuardias ? guardia(f, gente, vistos, guarda) : esCartera ? cartera(f, gente, vistos, guarda) : persona(f, gente, vistos, guarda));
         Map<String, Long> cuenta = new LinkedHashMap<>(); for (String a : List.of("NUEVA", "CAMBIA", "IGUAL", "OMITIDA", "ERROR")) cuenta.put(a, r.stream().filter(x -> x.accion.equals(a)).count());
-        return new Plan(esGuardias ? "GUARDIAS" : "DIRECTORIO", fs.size(), cuenta, Integer.toHexString((r.toString() + fs).hashCode()), r);
+        return new Plan(esGuardias ? "GUARDIAS" : esCartera ? "CARTERA" : "DIRECTORIO", fs.size(), cuenta, Integer.toHexString((r.toString() + fs).hashCode()), r);
     }
     /** La misma persona se reconoce por teléfono o correo; por nombre solo si es idéntico y sus datos no se contradicen. */
     private Renglon persona(Map<String, String> f, List<Asesor> gente, Set<String> vistos, boolean guarda) {
@@ -61,6 +62,18 @@ public class Directorio {
             if (tel != null) a.telefono = tel; if (!correo.isEmpty()) a.correo = correo; if (!puesto.isEmpty()) a.puesto = puesto; a.recibe = recibe; a.leidoEn = d.reloj.ahora(); asesores.saveAndFlush(a);
         }
         return new Renglon(nombre, nuevo ? "NUEVA" : cambia ? "CAMBIA" : "IGUAL", nuevo ? (nota == null ? "" : nota + ". ") + "Entra apagado" : nota);
+    }
+    /** Quién atiende a cada cliente en 21Online. Solo se guarda el teléfono y su asesor: no crea clientes ni manda nada. */
+    private Renglon cartera(Map<String, String> f, List<Asesor> gente, Set<String> vistos, boolean guarda) {
+        String tel = Coordinador.telefono(v(f, "teléfono")), nombre = v(f, "asesor"), que = (tel == null ? "Sin teléfono válido" : "…" + tel.substring(tel.length() - 4)) + " · " + nombre;
+        if (nombre.isEmpty()) return new Renglon(que, "OMITIDA", "Sin asesor en 21Online");
+        if (tel == null) return new Renglon(que, "ERROR", "El teléfono no es válido");
+        List<Asesor> son = gente.stream().filter(a -> llano(a.nombre).equals(llano(nombre))).toList();
+        if (son.size() != 1) return new Renglon(que, "ERROR", son.isEmpty() ? "Ese asesor no está dado de alta" : "Hay dos personas con ese nombre");
+        if (!vistos.add(tel)) return new Renglon(que, "ERROR", "Ese teléfono se repite en el archivo");
+        Long antes = d.cartera(tel).orElse(null), id = son.getFirst().id;
+        if (guarda && !id.equals(antes)) jdbc.update("insert into cartera values (?, ?, ?) on conflict (telefono) do update set asesor_id = excluded.asesor_id, leido_en = excluded.leido_en", tel, id, java.sql.Timestamp.from(d.reloj.ahora()));
+        return new Renglon(que, antes == null ? "NUEVA" : antes.equals(id) ? "IGUAL" : "CAMBIA", son.getFirst().recibe ? null : "Ese asesor no recibe clientes: lo asigna la oficina");
     }
     private Renglon guardia(Map<String, String> f, List<Asesor> gente, Set<String> vistos, boolean guarda) {
         String nombre = v(f, "asesor"), dia = v(f, "fecha"), que = dia + " · " + nombre; LocalDate fecha; LocalTime ini, fin;

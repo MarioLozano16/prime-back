@@ -23,7 +23,8 @@ public class Tareas {
     @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void entrada() { recepcion.vuelta(); }
     @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void salida() { for (int i = 0; i < 20 && buzon.uno(); i++) { } }
     @Scheduled(fixedDelay = 500, initialDelay = 6_000) public void agente() { agente.atender(); }
-    @Scheduled(fixedDelay = 60_000, initialDelay = 30_000) public void seguimientos() { agente.seguimientos(); }
+    @Scheduled(fixedDelay = 60_000, initialDelay = 30_000) public void seguimientos() { agente.seguimientos(); agente.vigilar(); }
+    @Scheduled(fixedDelay = 60_000, initialDelay = 50_000) public void alertas() { reportes.alertas(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 45_000) public void reportes() { reportes.vuelta(); }
     @Scheduled(fixedDelay = 900_000, initialDelay = 90_000) public void inventario() { c21.vuelta(); }
     @Scheduled(fixedDelay = 600_000, initialDelay = 40_000) public void sitio() { portal.vuelta(); }

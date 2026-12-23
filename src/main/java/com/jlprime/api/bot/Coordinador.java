@@ -70,7 +70,7 @@ public class Coordinador {
         l = leads.saveAndFlush(l);
         if (nuevo) d.evento(l, "LLEGO", "Llegó por " + x.canal + (origen == null ? "" : " · " + origen.substring(0, Math.min(200, origen.length()))), "cliente");
         if (nuevo && !c.prueba && leads.llegaronDesde(d.reloj.ahora().minus(Duration.ofMinutes(15))) > 25) d.alertaDelDia("RAFAGA", "Llegaron más de 25 clientes en 15 minutos. Revisen si es una campaña o algo anormal.");
-        boolean hablaPersona = !nuevo && ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
+        boolean hablaPersona = !nuevo && hablaPersona(c.id);
         if (x.texto != null && !x.texto.isBlank()) guardar(l, "CLIENTE", x.texto, x.canal, null, null);
         if (p != null) ligar(l, p);
         String dio = c.telefono == null ? Lectura.telefono(x.texto) : null;      // por redes el teléfono llega escrito en la plática
@@ -103,8 +103,10 @@ public class Coordinador {
         int i = ms.size(); while (i > 0 && ms.get(i - 1).autor.equals("CLIENTE")) i--;
         Lectura r = Lectura.de(String.join("\n", ms.subList(i, ms.size()).stream().map(m -> m.texto).toList()));
         Propiedad p = r.clave() == null ? null : propiedades.porClave(r.clave()).filter(z -> z.prueba == c.prueba && !z.estado.equals("BORRADOR")).orElse(null);
-        reglas(l, c, r, p, true, ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24))));
+        reglas(l, c, r, p, true, hablaPersona(c.id));
     }
+    /** El último mensaje se quedó sin respuesta y ya nadie lo impide: la IA retoma. */
+    boolean retomar(Lead l, Cliente c) { if (!ia.listo() || !puedeHablar(l, c)) return false; if (l.reparto.equals("ATENDIDO")) motor.volvio(l); turno(l); return true; }
     private void turno(Lead l) {
         java.time.Instant ahora = d.reloj.ahora();
         Turno t = turnos.findByLeadIdAndEstado(l.id, "PENDIENTE").orElseGet(Turno::new);
@@ -116,7 +118,7 @@ public class Coordinador {
     public boolean puedeHablar(Lead l, Cliente c) { return permitido(l, c) && !"DIRECCION".equals(l.nivel); }
     /** Lo que calla a cualquier respuesta automática. En los casos de prueba no hace falta encender el bot. */
     boolean permitido(Lead l, Cliente c) {
-        return (c.ultimoCanal.equals("WHATSAPP") || redes.responde()) && (c.prueba || d.botActivo()) && !l.botPausado && !c.baja && !l.cerrado() && !Horario.cerrado(d.reloj.mx().toLocalDate()) && !ultimoDePersona(c.id).isAfter(d.reloj.ahora().minus(Duration.ofHours(24)));
+        return (c.ultimoCanal.equals("WHATSAPP") || redes.responde()) && (c.prueba || d.botActivo()) && !l.botPausado && !c.baja && !l.cerrado() && !hablaPersona(c.id);
     }
     /** Se queda la primera propiedad; al captador de la segunda solo se le avisa. */
     public void ligar(Lead l, Propiedad p) {
@@ -146,6 +148,7 @@ public class Coordinador {
     public String ultimoDelCliente(Long lead) {
         return leads.findById(lead).map(l -> mensajes.findByClienteIdOrderByEnAscIdAsc(l.clienteId).stream().filter(m -> m.autor.equals("CLIENTE")).reduce((a, b) -> b).map(m -> m.texto.replaceAll("\\s+", " ").strip()).orElse(null)).orElse(null);
     }
+    private boolean hablaPersona(Long cliente) { return ultimoDePersona(cliente).isAfter(d.reloj.ahora().minus(Horario.calla(d.reloj.mx()))); }
     private java.time.Instant ultimoDePersona(Long cliente) {
         return mensajes.findByClienteIdOrderByEnAscIdAsc(cliente).stream().filter(m -> m.autor.equals("PERSONA")).map(m -> m.en).max(Comparator.naturalOrder()).orElse(java.time.Instant.EPOCH);
     }
@@ -166,7 +169,7 @@ public class Coordinador {
     private void contestar(Lead l, Cliente c, Lectura r, Propiedad p, boolean hablaPersona) {
         if (hablaPersona || !puedeHablar(l, c)) return;
         List<String> partes = new ArrayList<>();
-        if (!l.saludado) partes.add(d.saludo().orElse("¡Hola! 🏡✨ Gracias por escribir a CENTURY 21 JL Prime."));
+        if (!l.saludado) partes.add(d.saludo().orElse("¡Hola! 🏡✨ Soy Centurionsito, el asistente digital de CENTURY 21 JL Prime."));
         if (r.humano() && !l.colega) {
             d.alerta(l, "PIDE_ASESOR", c.nombre + " pide hablar con un asesor", false);
             partes.add("Claro, ya avisamos a su asesor para que le escriba por este medio.");

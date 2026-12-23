@@ -8,7 +8,7 @@ public final class Horario {
     public static final LocalTime ABRE = LocalTime.of(9, 0), RELOJ_NOCHE = LocalTime.of(9, 10), CIERRA = LocalTime.of(20, 0), FIN_GUARDIA = LocalTime.of(17, 45);
     private Horario() { }
 
-    /** 25 de diciembre y 1 de enero: todo se detiene. */
+    /** 25 de diciembre y 1 de enero descansan las personas; el bot atiende siempre. */
     public static boolean cerrado(LocalDate d) {
         return d.getMonthValue() == 12 && d.getDayOfMonth() == 25 || d.getDayOfYear() == 1;
     }
@@ -23,6 +23,16 @@ public final class Horario {
     public static boolean guardias(ZonedDateTime t) { return abierto(t) && t.toLocalTime().isBefore(finGuardia(t.toLocalDate())); }
     /** La oficina asigna a mano de lunes a sábado. */
     public static boolean oficina(ZonedDateTime t) { return guardias(t) && t.getDayOfWeek() != DayOfWeek.SUNDAY; }
+
+    /** La próxima vez que hay personas: hoy si aún no abre; si no, el siguiente día que se trabaja. */
+    public static ZonedDateTime abre(ZonedDateTime t) {
+        LocalDate d = t.toLocalTime().isBefore(ABRE) ? t.toLocalDate() : t.toLocalDate().plusDays(1);
+        while (cerrado(d)) d = d.plusDays(1);
+        return d.atTime(ABRE).atZone(ZONA);
+    }
+    public static String cuandoAbre(ZonedDateTime t) { return abre(t).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'a las' H:mm", java.util.Locale.of("es", "MX"))); }
+    /** Cuánto calla el bot después de que escribe una persona. Con la oficina cerrada, una hora: nadie más va a contestar. */
+    public static Duration calla(ZonedDateTime t) { return abierto(t) ? Duration.ofHours(24) : Duration.ofHours(1); }
 
     /** Minutos que corrieron con la oficina abierta: de noche los relojes se detienen. */
     public static long minutos(Instant desde, Instant hasta) {

@@ -53,22 +53,40 @@ public class Reportes {
             r.cobertura = (piloto ? "Piloto: solo cuenta lo que llega del número de prueba; los canales de la oficina todavía no están conectados aquí." : "Cuenta lo que llega a este sistema.")
                     + (wa.listo() ? "" : " WhatsApp está desconectado: faltan datos.") + (perdidos > 0 ? " Hay " + perdidos + " mensaje(s) sin procesar: faltan datos." : "");
             boolean tarde = d.reloj.mx().toLocalDateTime().isAfter(a.plusHours(2));
-            r.nota = Horario.cerrado(hoy) ? "No se envió: día cerrado" : tarde ? "No se envió: se generó más de dos horas después del corte" : null;
+            r.nota = Horario.cerrado(hoy) && tipo.equals("MANANA") ? "No se envió: día cerrado" : tarde ? "No se envió: se generó más de dos horas después del corte" : null;
             reportes.saveAndFlush(r);
             if (r.nota == null) enviar(r, e, piloto ? " · piloto" : perdidos > 0 ? " · datos incompletos" : "");
         }); } catch (DataIntegrityViolationException e) { }          // otra copia de la app ya lo hizo
     }
     /** Una salida por reporte y teléfono. Dentro de las 24 horas va como texto; fuera, con la plantilla aprobada. */
     private void enviar(Reporte r, Escrito e, String marca) {
-        Collection<String> van = !wa.solo().isEmpty() ? wa.solo() : Arrays.stream(d.ajuste("reportes_telefonos").split("[,\\s]+")).filter(x -> x.matches("\\d{10}")).toList();
+        Collection<String> van = destinos();
         if (van.isEmpty()) { r.nota = "No se envió: falta el WhatsApp de Dirección en Ajustes"; return; }
         List<String> datos = new ArrayList<>(e.datos); datos.set(0, datos.getFirst() + marca);
-        for (String tel : new LinkedHashSet<>(van)) {
+        String cuerpo = e.texto.replaceFirst(Pattern.quote(e.datos.getFirst()), Matcher.quoteReplacement(datos.getFirst()));
+        for (String tel : van) aDireccion(tel, "REPORTE", r.id, e.plantilla, datos, cuerpo);
+    }
+    private Collection<String> destinos() { return !wa.solo().isEmpty() ? wa.solo() : new LinkedHashSet<>(Arrays.stream(d.ajuste("reportes_telefonos").split("[,\\s]+")).filter(x -> x.matches("\\d{10}")).toList()); }
+    /** Cada minuto: las alertas urgentes nuevas, juntas en un solo mensaje y como mucho uno cada cinco minutos. Siguen en el CRM hasta que alguien las resuelva. */
+    public void alertas() {
+        tx.executeWithoutResult(s -> {
+            d.cerrojo(); Timestamp ahora = Timestamp.from(d.reloj.ahora());
+            List<Map<String, Object>> nuevas = jdbc.queryForList("select a.id, a.texto, c.nombre from alerta a left join lead l on l.id = a.lead_id left join cliente c on c.id = l.cliente_id where a.urgente and not a.resuelta and a.avisada_en is null and a.tipo <> 'ALERTA_NO_SALIO' and not coalesce(c.prueba, false) order by a.id");
+            if (nuevas.isEmpty()) return;
+            Collection<String> van = destinos();
+            if (!van.isEmpty()) {
+                if (n("select count(*) from salida where uso = 'ALERTA' and creada_en > ?", Timestamp.from(d.reloj.ahora().minus(Duration.ofMinutes(5)))) > 0) return;
+                String lista = nuevas.stream().limit(6).map(x -> { String t = String.valueOf(x.get("texto")).replaceAll("\\s+", " "), quien = (String) x.get("nombre"); t = quien == null || t.contains(quien) ? t : quien + ": " + t; return t.length() > 140 ? t.substring(0, 139) + "…" : t; }).collect(Collectors.joining(" · ")) + (nuevas.size() > 6 ? " · y " + (nuevas.size() - 6) + " más" : "");
+                for (String tel : van) aDireccion(tel, "ALERTA", null, "alerta_direccion", List.of(String.valueOf(nuevas.size()), lista), "⚠️ Incidencias por atender: " + nuevas.size() + "\n\n" + lista + "\n\nRevísalas en Alertas, dentro del CRM.\n\nCENTURY 21 JL Prime");
+            }
+            for (Map<String, Object> x : nuevas) jdbc.update("update alerta set avisada_en = ? where id = ?", ahora, x.get("id"));
+        });
+    }
+    private void aDireccion(String tel, String uso, Long reporte, String plantilla, List<String> datos, String cuerpo) {
             boolean abierta = n("select count(*) from cliente where telefono = ? and ultimo_entrante_en > ?", tel, Timestamp.from(d.reloj.ahora().minus(Duration.ofHours(24)))) > 0;
-            Salida s = new Salida(); s.para = "DIRECCION"; s.telefono = tel; s.uso = "REPORTE"; s.reporteId = r.id; s.automatica = true; s.tipo = abierta ? "TEXTO" : "PLANTILLA";
-            s.cuerpo = e.texto.replaceFirst(Pattern.quote(e.datos.getFirst()), Matcher.quoteReplacement(datos.getFirst())); s.extra = Map.of("plantilla", e.plantilla, "parametros", datos);
+            Salida s = new Salida(); s.para = "DIRECCION"; s.telefono = tel; s.uso = uso; s.reporteId = reporte; s.automatica = true; s.tipo = abierta ? "TEXTO" : "PLANTILLA";
+            s.cuerpo = cuerpo; s.extra = Map.of("plantilla", plantilla, "parametros", datos);
             s.creadaEn = s.noAntes = d.reloj.ahora(); s.venceEn = s.creadaEn.plus(Duration.ofHours(2)); salidas.save(s);
-        }
     }
 
     // ---------- Los dos formatos originales ----------

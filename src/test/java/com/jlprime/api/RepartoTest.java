@@ -106,7 +106,7 @@ class RepartoTest extends Base {
     @Test void navidadCierraYElRelojNoCorre() {
         guardia(asesor("G1", "7770000001"), "2026-12-25"); a("2026-12-25T11:00");
         Lead l = llega("7771110001", "Hola", null); corre(5);
-        assertThat(ver(l).reparto).isEqualTo("PENDIENTE"); envia(); assertThat(enviados).isEmpty();
+        assertThat(ver(l).reparto).isEqualTo("PENDIENTE"); envia(); assertThat(enviados).isNotEmpty().allSatisfy(s -> assertThat(s.para).isEqualTo("CLIENTE"));      // el bot sí contesta; las personas descansan
         assertThat(Horario.minutos(LocalDateTime.parse("2026-12-24T14:50").atZone(Horario.ZONA).toInstant(), LocalDateTime.parse("2026-12-26T09:05").atZone(Horario.ZONA).toInstant())).isEqualTo(15);
     }
     @Test void elClienteVuelveConSuMismoAsesorYNoSeLoQuitan() {
@@ -159,5 +159,24 @@ class RepartoTest extends Base {
         x = asesores.findById(x.id).orElseThrow(); x.estado = "PAUSA"; x.pausadoEl = LocalDate.parse("2026-12-16"); asesores.save(x);
         assertThat(motor.reiniciarFaltas(x.id, "Dirección")).isEqualTo(3); assertThat(asesores.findById(x.id).orElseThrow().estado).isEqualTo("ACTIVO");
         assertThat(faltas.findAll()).hasSize(3).allSatisfy(f -> assertThat(f.quitada).isTrue());
+    }
+    @Test void laProximaAperturaSaltaLosDiasCerrados() {
+        for (var x : Map.of("2026-12-24T16:00", "sábado 26 de diciembre a las 9:00", "2026-12-25T08:00", "sábado 26 de diciembre a las 9:00", "2026-12-31T21:00", "sábado 2 de enero a las 9:00", "2026-12-26T07:00", "sábado 26 de diciembre a las 9:00").entrySet())
+            assertThat(Horario.cuandoAbre(LocalDateTime.parse(x.getKey()).atZone(Horario.ZONA))).isEqualTo(x.getValue());
+    }
+    @Test void siVuelveDeNocheSuAsesorSeEnteraAlAbrirYNoPasaAOtro() {
+        Asesor uno = asesor("G1", "7770000001"); guardia(uno, HOY); guardia(asesor("G2", "7770000002"), "2026-12-18");
+        Lead l = llega("7771110001", "Hola", null); envia(); Lead x = ver(l); motor.atendido(x, "asesor"); leads.save(x);
+        a("2026-12-17T22:00"); enviados.clear(); llega("7771110001", "¿Sigue disponible?", null); motor.vuelta(); envia();
+        assertThat(ver(l).reparto).isEqualTo("PENDIENTE"); assertThat(de(l)).isEqualTo("G1"); assertThat(enviados).noneMatch(s -> s.para.equals("ASESOR"));
+        a("2026-12-18T09:00"); motor.vuelta(); envia();
+        assertThat(ver(l).nivel).isEqualTo("SU_ASESOR"); assertThat(de(l)).isEqualTo("G1"); assertThat(enviados.stream().filter(s -> s.para.equals("ASESOR"))).singleElement().satisfies(s -> assertThat(s.cuerpo).contains("volvió a escribir"));
+    }
+    @Test void respetaAQuienYaLoAtiendeEn21Online() {
+        Asesor suyo = asesor("Suyo", "7770000001"), otro = asesor("Otro", "7770000002"); guardia(otro, HOY);
+        jdbc.update("insert into cartera values ('7771110001', ?, now()), ('7771110002', ?, now())", suyo.id, suyo.id);
+        assertThat(de(llega("7771110001", "Busco casa", null))).isEqualTo("Suyo"); assertThat(de(llega("7771110003", "Busco casa", null))).isEqualTo("Otro");
+        suyo.estado = "APAGADO"; asesores.save(suyo); Lead l = llega("7771110002", "Busco casa", null);
+        assertThat(ver(l).reparto).isEqualTo("MANUAL"); assertThat(de(l)).isNull(); assertThat(alertas.findAll()).extracting(z -> z.tipo).contains("YA_EN_21ONLINE");
     }
 }

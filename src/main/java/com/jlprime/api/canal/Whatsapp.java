@@ -128,14 +128,14 @@ public class Whatsapp {
             if (bien) LOG.info("WhatsApp: número activado"); else LOG.warn("WhatsApp: Meta no activó el número");
         } catch (RestClientResponseException e) { LOG.warn("WhatsApp: no se activó el número, Meta respondió {}{}", e.getStatusCode().value(), codigo(e)); }
     }
-    /** Lo que se manda fuera de las 24 horas necesita plantilla aprobada. En la cuenta del piloto crea las que falten y dice cómo va cada una; en la institucional solo mira. */
+    /** Lo que se manda fuera de las 24 horas necesita plantilla aprobada. La cuenta configurada es la propia del bot, nunca la institucional: crea las que falten y dice cómo va cada una. */
     public void plantillas() {
         if (!listo() || Config.vacio(cfg.wabaId())) return;
         try {
             Map<String, String> hay = new TreeMap<>();
             for (JsonNode t : ver(cfg.wabaId() + "/message_templates?fields=name,status,language&limit=200", cfg.token()).path("data")) if (t.path("language").asString("").equals("es_MX")) hay.put(t.path("name").asString(""), t.path("status").asString(""));
             for (Plantilla p : Plantilla.TODAS) if (!hay.containsKey(p.nombre()))
-                if (cfg.solo().isEmpty()) hay.put(p.nombre(), "FALTA"); else try {
+                try {
                     hay.put(p.nombre(), json(http.post().uri("/{v}/{id}/message_templates", cfg.version(), cfg.wabaId()).header("Authorization", "Bearer " + cfg.token()).body(p.alta()).retrieve()).path("status").asString("ENVIADA"));
                 } catch (RestClientResponseException e) { hay.put(p.nombre(), "Meta respondió " + e.getStatusCode().value() + codigo(e)); }
             LOG.info("WhatsApp, plantillas: {}", hay);

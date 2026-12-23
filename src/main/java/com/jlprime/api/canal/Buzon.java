@@ -85,7 +85,7 @@ public class Buzon {
     private void fallo(Salida s, String error) {
         s.estado = "FALLIDA"; s.error = error; org.slf4j.LoggerFactory.getLogger(Buzon.class).warn("El envío {} falló: {}", s.id, error);
         if (s.leadId != null) leads.findById(s.leadId).ifPresent(l -> d.alerta(l, "ENVIO_FALLIDO", "Un mensaje de WhatsApp no salió: " + error, true));
-        if (s.para.equals("DIRECCION")) d.alertaDelDia("REPORTE_NO_SALIO", "El reporte a dirección no salió por WhatsApp: " + error);
+        if (s.para.equals("DIRECCION")) if (s.uso.equals("ALERTA")) d.alertaDelDia("ALERTA_NO_SALIO", "Una alerta a dirección no salió por WhatsApp: " + error); else d.alertaDelDia("REPORTE_NO_SALIO", "El reporte a dirección no salió por WhatsApp: " + error);
     }
 
     String impedimento(Salida s) {
@@ -107,7 +107,7 @@ public class Buzon {
         if (c.baja && s.automatica) return "El cliente pidió BAJA";
         if (s.automatica && !c.prueba && !d.botActivo()) return "El bot está apagado";
         if (s.uso.equals("BOT") && l != null && l.botPausado) return "El bot está en pausa en esta conversación";
-        if (s.uso.equals("BOT") && l != null && mensajes.existsByLeadIdAndAutorAndEnAfter(l.id, "PERSONA", s.creadaEn.minusSeconds(86400))) return "Ya le escribe una persona";
+        if (s.uso.equals("BOT") && l != null && mensajes.existsByLeadIdAndAutorAndEnAfter(l.id, "PERSONA", s.creadaEn.minus(Horario.calla(s.creadaEn.atZone(Horario.ZONA))))) return "Ya le escribe una persona";
         if (!s.tipo.equals("PLANTILLA") && (c.ultimoEntranteEn == null || c.ultimoEntranteEn.isBefore(ahora.minus(Duration.ofHours(24))))) return "Pasaron 24 horas: solo se puede con plantilla";
         return null;
     }

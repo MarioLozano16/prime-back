@@ -16,7 +16,11 @@
 | Faltas: 2.ª advierte, 3.ª pausa el día; varias en 10 min cuentan una; se pueden quitar | Probada | `Motor.falta` |
 | Sin falta si el aviso no salió | Probada | `Motor.avisoSalio` |
 | Noche: reparto parejo a las 9:00, un aviso, relojes desde 9:10 | Probada | `Motor.lista` |
-| 25 dic y 1 ene cerrado; 24 y 31 dic hasta 15:00 | Probada | `Horario` |
+| 25 dic y 1 ene no se reparte; 24 y 31 dic hasta 15:00. El bot sí atiende, los 365 días a toda hora | Probada | `Horario`, `Coordinador.permitido` |
+| Si vuelve a escribir con la oficina cerrada, su mismo asesor recibe el aviso al abrir | Probada | `Motor.volvio` |
+| Si en 21Online ya lo atiende alguien (lista teléfono y asesor), va con esa persona; si no recibe aquí, decide la oficina | Probada; falta la lista real: 21Online no la exporta | `Datos.cartera`, `Directorio` |
+| Nadie sin respuesta: la IA retoma si puede; si le toca a una persona, a los 10 min se avisa a su asesor y a los 30 a dirección | Probada | `Agente.vigilar` |
+| Alertas urgentes a dirección por WhatsApp, juntas, máximo una cada 5 min | Probada con envíos simulados | `Reportes.alertas` |
 | Mismo cliente por teléfono o correo, nunca por nombre | Probada | `Coordinador.llega` |
 | Dos propiedades: se queda el primero, se avisa al segundo captador | Implementada | `Coordinador.llega` |
 | Quejas, gerencia e inversionistas: a dirección, sin reloj | Probada | `Motor.direccion` |
@@ -35,12 +39,13 @@
 
 | Función original | Estado |
 |---|---|
+| Se llama Centurionsito y se presenta en el primer mensaje | Probada |
 | Contesta y pide un solo dato a la vez; no repite preguntas | Probada |
 | Aviso de privacidad en el primer mensaje; trato de usted; firma | Probada |
 | Propiedad por clave o enlace; solo inventario cargado | Probada |
 | Hasta 3 opciones, misma zona, ±10 % | Probada |
 | Pide asesor o visita: se avisa a una persona, no se confirma nada | Probada |
-| BAJA y queja lo callan; se pausa por conversación o en general; calla si escribe una persona | Probada |
+| BAJA y queja lo callan; se pausa por conversación o en general; calla 24 horas si escribe una persona, o una hora con la oficina cerrada | Probada |
 | Colega: comisión 50 % | Implementada |
 | Notas de voz: se transcriben | Implementada, sin probar con audio real |
 | Página de opciones con Me gusta / No me gusta | Pendiente |

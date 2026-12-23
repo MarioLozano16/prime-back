@@ -227,4 +227,25 @@ import tools.jackson.databind.*;
         try { doReturn(false).when(ia).listo(); cliente("Hola"); assertThat(ultimo()).startsWith("Hola, soy el asistente virtual.").contains("Aviso de privacidad"); }
         finally { jdbc.update("update ajuste set valor='-' where clave='saludo'"); }
     }
+    private void persona(Lead l) { jdbc.update("insert into mensaje(cliente_id, lead_id, autor, canal, texto, en) values (?,?,'PERSONA','WHATSAPP','Le escribo yo',?)", l.clienteId, l.id, java.sql.Timestamp.from(reloj.ahora())); Lead x = ver(l); motor.atendido(x, "asesor"); leads.save(x); }
+    @Test void conLaOficinaCerradaLaIaRetomaAunqueHayaEscritoUnaPersona() {
+        ia(dice("Buenas tardes")); Lead l = cliente("Hola"); a("2026-12-16T19:30"); persona(l);
+        a("2026-12-16T19:50"); llega("7771110001", "¿Aceptan mascotas?", null); piensa(); envia(); long antes = alCliente();
+        a("2026-12-16T20:10"); agente.vigilar(); piensa(); envia(); assertThat(alCliente()).isEqualTo(antes);            // todavía le toca a la persona
+        ia(dice("Lo confirma su asesor")); a("2026-12-16T20:35"); agente.vigilar(); piensa(); envia(); assertThat(alCliente()).isEqualTo(antes + 1); assertThat(ver(l).reparto).isEqualTo("PENDIENTE");
+        agente.vigilar(); piensa(); envia(); assertThat(alCliente()).isEqualTo(antes + 1);
+    }
+    @Test void enNavidadConversaYElRepartoEspera() {
+        a("2026-12-25T11:00"); ia(dice("¡Feliz Navidad! ¿Qué zona le interesa?")); Lead l = cliente("Busco casa"); envia();
+        assertThat(alCliente()).isEqualTo(1); assertThat(ver(l).reparto).isEqualTo("PENDIENTE"); assertThat(vistos.getFirst().toString()).contains("sábado 26 de diciembre a las 9:00", "Centurionsito");
+    }
+    @Test void siNadieContestaSeAvisaAlAsesorYLuegoADireccion() {
+        ia(dice("Buenos días")); Lead l = cliente("Hola"); persona(l); pasan(5); llega("7771110001", "¿A qué hora puedo ir?", null); envia(); enviados.clear();
+        pasan(9); agente.vigilar(); assertThat(sinRespuesta()).isEmpty();
+        pasan(1); agente.vigilar(); agente.vigilar(); envia(); assertThat(sinRespuesta()).singleElement().satisfies(x -> assertThat(x.urgente).isFalse()); assertThat(enviados.stream().filter(s -> s.para.equals("ASESOR"))).hasSize(1);
+        pasan(20); agente.vigilar(); assertThat(sinRespuesta()).singleElement().satisfies(x -> assertThat(x.urgente).isTrue());
+        persona(l); agente.vigilar(); assertThat(sinRespuesta()).singleElement().satisfies(x -> assertThat(x.resuelta).isTrue());
+        llega("7771110001", "Muchas gracias 🙏", null); pasan(60); agente.vigilar(); assertThat(sinRespuesta()).hasSize(1);
+    }
+    private List<Alerta> sinRespuesta() { return alertas.findAll().stream().filter(x -> x.tipo.equals("SIN_RESPUESTA")).toList(); }
 }

@@ -10,5 +10,5 @@ import java.util.UUID;
     public Long leadId, asesorId;
     public String tipo, texto;
     public boolean urgente, resuelta;
-    public Instant en;
+    public Instant en, avisadaEn;
 }

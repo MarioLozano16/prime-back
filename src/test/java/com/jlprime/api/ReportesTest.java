@@ -79,8 +79,8 @@ class ReportesTest extends Base {
         a("2026-12-22T09:20"); Lead l = llega("7771110001", "Busco casa", null); asesor("Ana Uno", "7770000001"); motor.vuelta(); assertThat(ver(l).reparto).isEqualTo("PENDIENTE"); assertThat(alertas.findAll()).extracting(z -> z.tipo).contains("SIN_CALENDARIO");
     }
     @Test void tardeYDiaCerradoSeGuardanSinEnviar() {
-        destino(); a("2026-12-22T15:00"); reportes.vuelta(); assertThat(de("MANANA").nota).contains("dos horas"); a("2026-12-25T20:31"); reportes.vuelta(); assertThat(de("NOCHE").nota).contains("día cerrado"); assertThat(salidas.count()).isZero();
-        a("2027-01-02T09:12"); reportes.vuelta(); assertThat(de("MANANA").texto).contains("01/01 20:30 a 02/01 09:00"); assertThat(salidas.count()).isEqualTo(1);
+        destino(); a("2026-12-22T15:00"); reportes.vuelta(); assertThat(de("MANANA").nota).contains("dos horas"); a("2026-12-25T20:31"); reportes.vuelta(); assertThat(de("NOCHE").nota).isNull(); assertThat(salidas.count()).isEqualTo(1); assertThat(de("MANANA").nota).isNotNull();
+        a("2027-01-02T09:12"); reportes.vuelta(); assertThat(de("MANANA").texto).contains("01/01 20:30 a 02/01 09:00"); assertThat(salidas.count()).isEqualTo(2);
     }
 
     @Test void directorioYGuardiasSeRevisanAntesYNadieQuedaPrendido() {
@@ -98,4 +98,29 @@ class ReportesTest extends Base {
         } finally { SecurityContextHolder.clearContext(); }
     }
     private static MockMultipartFile json(String t) { return new MockMultipartFile("archivo", "d.json", "application/json", t.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+    @Test void lasAlertasUrgentesLleganJuntasYUnaSolaVez() {
+        a("2026-12-16T11:00"); Lead l = llega("7771110001", "Hola", null), m = llega("7771110002", "Hola", null); envia(); jdbc.update("update alerta set avisada_en = now()"); enviados.clear(); destino();
+        dAlerta(l, "UNA", "Primera cosa", true); dAlerta(m, "DOS", "Segunda cosa", true); dAlerta(m, "TRES", "Sin prisa", false);
+        reportes.alertas(); envia(); reportes.alertas(); envia();
+        assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.para).isEqualTo("DIRECCION"); assertThat(s.extra.get("plantilla")).isEqualTo("alerta_direccion"); assertThat(s.cuerpo).contains("atender: 2", "Primera cosa", "Segunda cosa").doesNotContain("Sin prisa"); });
+        dAlerta(l, "CUATRO", "Otra más", true); pasan(1); reportes.alertas(); envia(); assertThat(enviados).hasSize(1); pasan(5); reportes.alertas(); envia(); assertThat(enviados).hasSize(2);
+    }
+    @Test void sinTelefonoDeDireccionLoViejoNoSeMandaDespues() {
+        Lead l = llega("7771110001", "Hola", null); envia(); enviados.clear(); dAlerta(l, "UNA", "Vieja", true); reportes.alertas(); destino(); pasan(10); reportes.alertas(); envia(); assertThat(enviados).isEmpty();
+    }
+    private void dAlerta(Lead l, String tipo, String texto, boolean urgente) { Alerta x = new Alerta(); x.leadId = l.id; x.tipo = tipo; x.texto = texto; x.urgente = urgente; x.en = reloj.ahora(); alertas.save(x); }
+    @Test void laCarteraDe21OnlineSeImportaSinCrearClientes() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("x", "x", AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
+        try {
+            asesor("Ana Uno", "7770000001"); var f = excel(List.of("Cliente", "Teléfono", "Asesor"), List.of("Uno", "+527771110001", "ANA UNO"), List.of("Dos", "7771110002", ""), List.of("Tres", "7771110003", "Nadie"));
+            Directorio.Plan p = directorio.revisar(f); assertThat(p.que()).isEqualTo("CARTERA"); assertThat(p.cuenta()).containsEntry("NUEVA", 1L).containsEntry("OMITIDA", 1L).containsEntry("ERROR", 1L);
+            directorio.aplicar(f, p.huella(), null); assertThat(jdbc.queryForObject("select count(*) from cartera", Long.class)).isEqualTo(1); assertThat(clientes.count()).isZero(); assertThat(directorio.revisar(f).cuenta()).containsEntry("IGUAL", 1L);
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+    @SafeVarargs private static MockMultipartFile excel(List<String>... filas) {
+        StringBuilder h = new StringBuilder("<worksheet><sheetData>"); int n = 0;
+        for (List<String> f : filas) { n++; h.append("<row>"); for (int i = 0; i < f.size(); i++) h.append("<c r=\"").append((char) ('A' + i)).append(n).append("\" t=\"inlineStr\"><is><t>").append(f.get(i)).append("</t></is></c>"); h.append("</row>"); }
+        var b = new java.io.ByteArrayOutputStream(); try (var z = new java.util.zip.ZipOutputStream(b)) { z.putNextEntry(new java.util.zip.ZipEntry("xl/worksheets/sheet1.xml")); z.write(h.append("</sheetData></worksheet>").toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+        return new MockMultipartFile("archivo", "c.xlsx", null, b.toByteArray());
+    }
 }

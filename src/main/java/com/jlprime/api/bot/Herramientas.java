@@ -181,7 +181,7 @@ public class Herramientas {
         ZonedDateTime t = d.reloj.mx();
         long guardia = guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> asesores.findById(g.asesorId).orElseThrow())
                 .filter(x -> x.prueba == c.prueba && x.recibe && x.estado.equals("ACTIVO")).count();
-        return Map.of("oficina_abierta", Horario.abierto(t), "asesores_de_guardia", guardia, "nota", Horario.abierto(t) ? "" : "La oficina abre a las 9:00; el cliente queda en la lista y se asigna al abrir.");
+        return Map.of("oficina_abierta", Horario.abierto(t), "asesores_de_guardia", guardia, "nota", Horario.abierto(t) ? "" : "La oficina abre el " + Horario.cuandoAbre(t) + "; el cliente queda en la lista y se asigna al abrir. Tú sigues atendiéndolo.");
     }
     private Object repartir(Lead l) {
         if (l.reparto.equals("PENDIENTE")) { motor.asignar(l); d.evento(l, "REPARTO_IA", "La IA pidió el reparto", "IA"); }
@@ -193,7 +193,7 @@ public class Herramientas {
             case "ACEPTADO" -> "Un asesor aceptó y está por escribirle";
             case "ATENDIDO" -> "Un asesor ya le escribió";
             case "MANUAL" -> "La oficina lo está asignando";
-            default -> Horario.abierto(d.reloj.mx()) ? "En espera de asesor" : "Se asigna cuando abra la oficina, a las 9:00";
+            default -> Horario.abierto(d.reloj.mx()) ? "En espera de asesor" : "Se asigna cuando abra la oficina, el " + Horario.cuandoAbre(d.reloj.mx());
         };
         return Map.of("estado", e, "tiene_asesor", l.asesorId != null);
     }

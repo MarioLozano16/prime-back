@@ -23,7 +23,7 @@ public class Motor {
         this.clientes = clientes; this.eventos = eventos; this.faltas = faltas; this.salidas = salidas; this.d = d;
     }
 
-    /** Una revisión completa. De noche y en días cerrados no hace nada. */
+    /** Una revisión completa. De noche y en días cerrados no hace nada: el bot sigue conversando y el reparto espera. */
     public void vuelta() {
         d.cerrojo();
         ZonedDateTime t = d.reloj.mx();
@@ -47,11 +47,22 @@ public class Motor {
         ZonedDateTime t = d.reloj.mx();
         if (!Horario.abierto(t)) return;                         // espera a las 9:00
         if (l.tipo.equals("INVERSIONISTA")) { direccion(l, "INVERSIONISTA", "Un inversionista espera a dirección"); return; }
+        if (l.asesorId != null && l.atendidoEn != null) {        // volvió a escribir con la oficina cerrada: sigue siendo de su asesor
+            Asesor suyo = asesores.findById(l.asesorId).orElseThrow();
+            if (suyo.recibe && !suyo.estado.equals("APAGADO")) { dar(l, suyo, "SU_ASESOR", d.numero("guardia_minutos")); avisar(l, suyo, " Tu cliente volvió a escribir"); return; }
+        }
         Set<Long> pasaron = new HashSet<>(eventos.yaPasaron(l.id));
 
         if (pasaron.isEmpty()) {
             Asesor suyo = suAsesor(l);
             if (suyo != null) { dar(l, suyo, "SU_ASESOR", d.numero("guardia_minutos")); avisar(l, suyo, ""); return; }
+            Asesor de21 = d.cartera(clientes.findById(l.clienteId).orElseThrow().telefono).flatMap(asesores::findById).filter(a -> a.prueba == prueba(l)).orElse(null);
+            if (de21 != null && de21.recibe && !de21.estado.equals("APAGADO")) { dar(l, de21, "SU_ASESOR", d.numero("guardia_minutos")); avisar(l, de21, " Ya es tu cliente en 21Online"); return; }
+            if (de21 != null) {                                  // tiene dueño pero no recibe aquí: decide una persona, no se le da a otro
+                l.reparto = "MANUAL"; l.nivel = "MANUAL"; l.asesorId = null; l.relojEn = d.reloj.ahora(); l.recordatorios = 0;
+                d.evento(l, "A_LA_OFICINA", "En 21Online ya lo atiende " + de21.nombre + ", que no recibe clientes aquí", "sistema");
+                d.alerta(l, "YA_EN_21ONLINE", "En 21Online este cliente ya es de " + de21.nombre + ", que aquí no recibe clientes: asígnenlo a mano", true); return;
+            }
         }
         Propiedad p = l.propiedadId == null ? null : propiedades.findById(l.propiedadId).orElseThrow();
         boolean ofrece = l.tipo.equals("VENDEDOR") || l.tipo.equals("ARRENDADOR");
@@ -277,6 +288,9 @@ public class Motor {
         if (l.etapa.equals("OTRO")) return;                       // no es cliente: que vuelva a escribir no molesta a nadie
         Asesor a = l.asesorId == null ? null : asesores.findById(l.asesorId).orElse(null);
         if (a == null) { l.reparto = "PENDIENTE"; return; }
+        if (!Horario.abierto(d.reloj.mx())) {                    // de noche no se molesta al asesor: al abrir se le avisa primero a él
+            l.reparto = "PENDIENTE"; l.relojEn = null; d.evento(l, "EN_ESPERA", "Volvió a escribir con la oficina cerrada; " + a.nombre + " recibe el aviso al abrir", "sistema"); return;
+        }
         dar(l, a, "SU_ASESOR", d.numero("guardia_minutos"));
         avisar(l, a, " Tu cliente volvió a escribir");
     }
