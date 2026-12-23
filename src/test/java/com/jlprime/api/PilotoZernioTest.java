@@ -25,12 +25,12 @@ import tools.jackson.databind.*;
 @SuppressWarnings("unchecked") class PilotoZernioTest extends Base {
     static final String YO = "5217775554321", CONV = "conv1";
     @Autowired Piloto piloto; @Autowired Permiso permiso; @Autowired ObjectMapper json; @MockitoBean Zernio z; @MockitoSpyBean Ficha ficha; @MockitoSpyBean com.jlprime.api.c21.Cloudinary fotos;
-    final List<Map<String, Object>> chat = new ArrayList<>(); final List<String> salio = new ArrayList<>(), claves = new ArrayList<>(); final Deque<Supplier<Object>> guion = new ArrayDeque<>(); final List<String> vistos = new ArrayList<>(), modelos = new ArrayList<>();
+    final List<Map<String, Object>> chat = new ArrayList<>(); final List<String> salio = new ArrayList<>(), claves = new ArrayList<>(), diag = new ArrayList<>(); final Deque<Supplier<Object>> guion = new ArrayDeque<>(); final List<String> vistos = new ArrayList<>(), modelos = new ArrayList<>();
     Map<String, Object> cuenta, conversacion; int n; Runnable alEnviar = () -> { };
 
     @BeforeEach void preparar() {
         jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false, dueno = null, hasta = null");
-        chat.clear(); salio.clear(); claves.clear(); guion.clear(); vistos.clear(); modelos.clear(); n = 0; alEnviar = () -> { };
+        chat.clear(); salio.clear(); diag.clear(); claves.clear(); guion.clear(); vistos.clear(); modelos.clear(); n = 0; alEnviar = () -> { };
         cuenta = new HashMap<>(Map.of("id", "cta", "platform", "whatsapp", "profileId", "perfil", "username", "+52 1 777 000 0099")); conversacion = new HashMap<>(Map.of("id", CONV, "platform", "whatsapp", "accountId", "cta", "platformConversationId", YO, "participantId", YO));
         when(z.cuenta("cta")).thenAnswer(i -> json.valueToTree(cuenta)); when(z.conversacion(any(), any())).thenAnswer(i -> json.valueToTree(conversacion)); when(z.buscar(any(), any())).thenAnswer(i -> json.valueToTree(Map.of("data", List.of(conversacion))));
         when(z.mensajes(any(), any())).thenAnswer(i -> json.valueToTree(Map.of("data", chat.reversed())));
@@ -39,7 +39,7 @@ import tools.jackson.databind.*;
         doAnswer(i -> { modelos.add(i.getArgument(0)); vistos.add(i.getArgument(2).toString()); Object o = guion.isEmpty() ? di("Con gusto le ayudo.") : guion.poll().get(); if (o instanceof RuntimeException e) throw e; return new OpenAi.Respuesta(json.valueToTree(o), true, 1000, 100, new BigDecimal("0.0002")); }).when(ia).responder(any(), any(), any(), any(), anyBoolean(), any(), any());
         for (int i = 1; i <= 18; i++) { Propiedad p = propiedad("70000" + i, null); p.zona = "Palmira, Cuernavaca"; p.precio = BigDecimal.valueOf(3_000_000L + i * 50_000); p.recamaras = 3; p.banos = new BigDecimal("2.5"); p.superficieM2 = BigDecimal.valueOf(200 + i); p.caracteristicas = "Jardín amplio"; p.fichaUrl = "https://ejemplo.test/p/70000" + i; propiedades.save(p); }
     }
-    List<String> sale(String que, String texto, String clave) { alEnviar.run(); String id = "wamid.b" + ++n; if (claves.contains(clave)) return List.of(id); claves.add(clave); salio.add(que + ": " + texto); chat.add(m(id, "outgoing", texto, "api")); return List.of(id); }
+    List<String> sale(String que, String texto, String clave) { alEnviar.run(); String id = "wamid.b" + ++n; if (claves.contains(clave)) return List.of(id); claves.add(clave); (texto.startsWith("🧪") ? diag : salio).add(que + ": " + texto); chat.add(m(id, "outgoing", texto, "api")); return List.of(id); }
     Map<String, Object> m(String id, String dir, String texto, String via) {
         var r = new HashMap<String, Object>(Map.of("id", id, "conversationId", CONV, "accountId", "cta", "platform", "whatsapp", "direction", dir, "message", texto, "sentAt", reloj.t.toString())); if (via != null) r.put("sentVia", via); if (dir.equals("incoming")) r.put("senderPhoneNumber", "+" + YO); return r;
     }
@@ -218,6 +218,76 @@ import tools.jackson.databind.*;
         ia(usa("registrar_perfil", Map.of("olvidar", List.of("presupuesto")), "recomendar", Map.of("cantidad", 3)), presenta()); dice("no tengo máximo"); assertThat(salio.toString()).contains("Clave 700061");
         ia(usa("buscar_por_nombre", Map.of("texto", "hospital Salvador días Mirón 40")), usa("consultar_propiedad", Map.of("clave", "700049", "enviar", true)), di("Creo que es esta.")); int antes = salio.size(); dice("el hospital de Salvador días Mirón 40"); assertThat(salio.subList(antes, salio.size()).toString()).contains("Clave 700049"); assertThat(salio.getLast()).contains("¿Cuál le llamó");
     }
+    // ---------- Reparto simulado y comandos ----------
+    /** Nada comercial cambió: ni prospectos, ni salidas, ni eventos, ni alertas, ni asesores. */
+    String huella() { return jdbc.queryForMap("select (select count(*) from lead) a, (select count(*) from cliente) b, (select count(*) from salida) c, (select count(*) from lead_evento) d, (select count(*) from alerta) e, (select count(*) from cita) f, (select count(*) from cartera) g, (select coalesce(string_agg(md5(x::text), ',' order by id), '') from asesor x) h, (select coalesce(string_agg(md5(x::text), ',' order by id), '') from lead x) i").toString(); }
+    Propiedad de(String clave, Asesor cap) { Propiedad p = propiedades.porClave(clave).orElseThrow(); p.captadorId = cap == null ? null : cap.id; return propiedades.save(p); }
+    String asigna() { diag.clear(); dice("/asignacion"); return String.join("\n", diag); }
+    void interesa(String... claves) { for (String k : claves) { ia(usa("confirmar_interes", Map.of("clave", k), "responder_cliente", Map.of("mensaje", "Con gusto."))); dice("me interesa la " + k); } }
+
+    @Test void s01_clienteNuevoVaConElCaptadorDeLoQueConfirmoYNoCambiaNada() {
+        Asesor cap = asesor("Captadora Uno", "7770000001"), g = asesor("Guardia Dos", "7770000002"); guardia(g, "2026-12-16"); de("700003", cap); String antes = huella(); prende(); dice("/cliente_nuevo");
+        ia(busca(3), presenta()); dice("casa en Palmira"); assertThat(asigna()).contains("Se propondría a: Guardia Dos", "las que solo se le mostraron no cuentan");
+        interesa("700003"); assertThat(asigna()).contains("Se propondría a: Captadora Uno", "Captó el inmueble de interés confirmado", "Verificada", "Asignaciones reales realizadas: 0");
+        diag.clear(); ia(usa("solicitar_cita", Map.of("accion", "SOLICITAR", "lugar", "PROPIEDAD", "claves", List.of("700003"), "cuando", "sábado"), "entregar", Map.of("motivo", "VISITA", "detalle", "Quiere verla")), di("Un asesor le confirma.")); dice("quiero verla el sábado");
+        assertThat(diag).hasSize(1); assertThat(diag.getFirst()).contains("SIMULACIÓN DE ASIGNACIÓN", "Operación: Compra", "ID: 700003", "Asesor propuesto: Captadora Uno", "Nivel de interés: Alto", "Notificaciones enviadas al equipo: 0"); assertThat(huella()).isEqualTo(antes);
+        dice("gracias"); assertThat(diag).hasSize(1); assertThat(vistos.toString()).doesNotContain("SIMULACIÓN", "Captadora Uno", "/asignacion");
+    }
+    @Test void s02_clienteProtegidoConservaASuAsesorAunqueLeGusteLaDeOtro() {
+        Asesor suya = asesor("Asesora Suya", "7770000001"), cap = asesor("Captador Otro", "7770000002"); de("700003", cap); jdbc.update("insert into cartera values ('5217775554321', ?, now())", suya.id); String antes = huella();
+        prende(); interesa("700003"); assertThat(asigna()).contains("Se propondría a: Asesora Suya", "Ya es su cliente"); assertThat(vistos.getLast()).contains("\"ya_tiene_asesor\":true").doesNotContain("Asesora Suya");
+        dice("/cliente_nuevo"); interesa("700003"); assertThat(asigna()).contains("Se propondría a: Captador Otro");
+        dice("/identidad_real"); suya.recibe = false; asesores.save(suya); assertThat(asigna()).contains("Pasaría a: Oficina", "no se le da a otro"); suya.recibe = true; asesores.save(suya); assertThat(huella()).isEqualTo(antes);
+    }
+    @Test void s03_clienteExistenteSimulado() {
+        asesor("Samuel Prueba", "7770000001"); String antes = huella(); prende(); dice("/cliente_existente samuel"); assertThat(diag.getLast()).contains("Samuel Prueba", "relación simulada"); assertThat(asigna()).contains("Se propondría a: Samuel Prueba");
+        dice("/cliente_existente nadie"); assertThat(diag.getLast()).contains("No hay un asesor con ese nombre"); assertThat(huella()).isEqualTo(antes);
+    }
+    @Test void s04_captadorNoDisponiblePasaALaGuardiaYSinGuardiasALaOficina() {
+        Asesor cap = asesor("Captador Ausente", "7770000001"); cap.estado = "PAUSA"; asesores.save(cap); Asesor g = asesor("Guardia Dos", "7770000002"); de("700003", cap); prende(); interesa("700003");
+        assertThat(asigna()).contains("Pasaría a: Oficina", "Captador Ausente, que captó la 700003, no está disponible", "No hay calendario de guardias"); guardia(g, "2026-12-16"); assertThat(asigna()).contains("Se propondría a: Guardia Dos", "Asesor de guardia");
+    }
+    @Test void s05_variasFavoritasRespondeLaPrimeraConfirmada() {
+        Asesor a = asesor("Captadora A", "7770000001"), b = asesor("Captador B", "7770000002"); de("700003", a); de("700005", b); prende(); interesa("700005", "700003"); assertThat(asigna()).contains("Se propondría a: Captador B", "se avisaría también a Captadora A");
+    }
+    @Test void s06_quejaInversionYDuenoNoVanConCaptador() {
+        Asesor cap = asesor("Captadora Uno", "7770000001"); de("700003", cap); prende(); interesa("700003"); ia(usa("registrar_perfil", Map.of("motivo_contacto", "INVERTIR")), di("Claro.")); dice("quiero invertir"); assertThat(asigna()).contains("Pasaría a: Dirección");
+        ia(usa("registrar_perfil", Map.of("motivo_contacto", "VENDER")), di("Claro.")); dice("mejor vendo la mía"); assertThat(asigna()).contains("Ofrece su inmueble").doesNotContain("Captadora Uno");
+    }
+    @Test void s07_conLasCuentasApagadasProponeYDiceQueFaltaVerificar() { Asesor cap = asesor("Captadora Uno", "7770000001"); cap.estado = "APAGADO"; asesores.save(cap); de("700003", cap); prende(); interesa("700003"); assertThat(asigna()).contains("Se propondría a: Captadora Uno", "Pendiente: las cuentas"); }
+    @Test void s08_cadaTipoDeInmuebleEsOtraBusqueda() {
+        Propiedad o = propiedad("700070", null); o.tipo = "Edificio"; o.zona = "Reforma, Cuernavaca"; o.precio = new BigDecimal(15_000_000); o.fichaUrl = "https://ejemplo.test/p/700070"; o.titulo = "Edificio en venta en Reforma"; o.descripcion = "Inmueble médico-comercial."; propiedades.save(o);
+        prende(); ia(busca(3), presenta()); dice("casa en Palmira hasta 3.8, 3 recámaras");
+        ia(usa("registrar_perfil", Map.of("tipo_inmueble", "Casa")), di("Bien.")); dice("sí, casa");
+        ia(usa("registrar_perfil", Map.of("operacion", "VENTA", "tipo_inmueble", "Ospital", "presupuesto", 3_800_000, "recamaras", 3, "zonas", List.of("Palmira")), "recomendar", Map.of("cantidad", 3)), presenta()); dice("mejor un ospital"); assertThat(salio.toString()).contains("Clave 700070");
+        var p = json.readTree(perfil()); assertThat(p.has("presupuesto")).isFalse(); assertThat(p.has("recamaras")).isFalse(); assertThat(p.has("zonas")).isFalse(); assertThat(p.path("otras_busquedas").toString()).contains("3800000", "Palmira");
+        ia(usa("registrar_perfil", Map.of("tipo_inmueble", "Casa")), di("Volvemos a la casa.")); dice("volvamos a la casa"); p = json.readTree(perfil()); assertThat(p.path("presupuesto").asInt()).isEqualTo(3_800_000); assertThat(p.path("recamaras").asInt()).isEqualTo(3); assertThat(p.path("zonas").toString()).contains("Palmira");
+        ia(usa("registrar_perfil", Map.of("olvidar", List.of("presupuesto"))), di("Sin máximo.")); dice("sin máximo"); p = json.readTree(perfil()); assertThat(p.has("presupuesto")).isFalse(); assertThat(p.path("sin_maximo").asBoolean()).isTrue();
+    }
+    @Test void s09_toleraErroresDeOrtografiaSinConfundir() {
+        Propiedad o = propiedad("700071", null); o.tipo = "Edificio"; o.zona = "Acapantzingo, Cuernavaca"; o.titulo = "Edificio en venta en Acapantzingo"; o.descripcion = "Inmueble médico-comercial sobre avenida Salvador Díaz Mirón."; Propiedad h = propiedad("700072", null); h.tipo = "Inmueble productivo"; h.titulo = "Inmueble productivo en Centro"; h.descripcion = "Actualmente opera como hotel con 20 habitaciones."; propiedades.saveAll(List.of(o, h));
+        for (String t : List.of("edifisio", "Edificio", "ospital", "clinica")) assertThat(com.jlprime.api.bot.Busqueda.tipo(t, o)).as(t).isTrue(); for (String t : List.of("hotel", "hoteles")) { assertThat(com.jlprime.api.bot.Busqueda.tipo(t, h)).as(t).isTrue(); assertThat(com.jlprime.api.bot.Busqueda.tipo(t, o)).as(t).isFalse(); } assertThat(com.jlprime.api.bot.Busqueda.tipo("bodega", h)).isFalse();
+        for (String t : List.of("Acapansingo", "akapantzingo")) assertThat(com.jlprime.api.bot.Busqueda.zonaParecida(t, o.zona)).as(t).isTrue(); assertThat(com.jlprime.api.bot.Busqueda.zonaParecida("Palmira", o.zona)).isFalse();
+        assertThat(com.jlprime.api.bot.Busqueda.porTexto(propiedades.findAll(), "salbador dias miron").getFirst().clave).isEqualTo("700071");
+    }
+    @Test void s10_noEntregaPorFaltaDeInventarioSiAcabaDeMandarOpciones() { prende(); ia(usa("registrar_perfil", Map.of("operacion", "VENTA", "zonas", List.of("Palmira")), "recomendar", Map.of("cantidad", 3), "entregar", Map.of("motivo", "SIN_INVENTARIO", "detalle", "pocas")), presenta()); dice("casa en Palmira"); assertThat(estado()).isEqualTo("IA"); assertThat(diag).isEmpty(); }
+    @Test void s11_pideUnaPersonaYSeEntregaDeInmediato() { prende(); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "Quiere hablar con alguien")), di("Con gusto, un asesor le da continuidad.")); dice("quiero hablar con una persona"); assertThat(estado()).isEqualTo("ENTREGADO"); assertThat(diag).hasSize(1); }
+    @Test void s12_comandosDeConsulta() {
+        prende(); dice("/estado"); assertThat(diag.getLast()).contains("RESPONDE", "identidad real", "18 propiedades activas", "Asignaciones y avisos reales: bloqueados"); dice("/perfil"); dice("/resumen"); assertThat(diag.getLast()).contains("SIMULACIÓN DE ASIGNACIÓN", "ninguno confirmado"); dice("/Asignación"); assertThat(diag.getLast()).contains("Motivo:"); dice("/otra"); assertThat(diag.getLast()).contains("no existe", "/reiniciar"); assertThat(salio).isEmpty(); assertThat(vistos).isEmpty();
+    }
+    @Test void s13_reiniciarNoPierdeLoQueEscribeEnseguidaNiBorraElHistorial() {
+        prende(); ia(busca(3), presenta()); dice("casa en Palmira"); long antes = jdbc.queryForObject("select count(*) from piloto_mensaje", Long.class); vistos.clear(); escribe("/reiniciar"); pasa(1); escribe("Busco terreno"); vueltas();
+        assertThat(vistos).hasSize(1); assertThat(vistos.getFirst()).contains("Busco terreno").doesNotContain("casa en Palmira", "/reiniciar"); assertThat(perfil()).isEqualTo("{}"); assertThat(jdbc.queryForObject("select count(*) from piloto_mensaje", Long.class)).isGreaterThan(antes);
+    }
+    @Test void s14_reiniciarMientrasPiensaDescartaLoPensado() { prende(); guion.add(() -> { pasa(1); escribe("/reiniciar"); return di("Respuesta vieja"); }); dice("Hola"); assertThat(salio.toString()).doesNotContain("Respuesta vieja"); assertThat(diag).hasSize(1); }
+    @Test void s15_detenerCallaYNingunComandoRevive() { prende(); dice("/detener"); assertThat(estado()).isEqualTo("PAUSA"); dice("Hola"); dice("/reiniciar"); assertThat(salio).isEmpty(); assertThat(diag).isEmpty(); assertThat(estado()).isEqualTo("PAUSA"); }
+    @Test void s16_siLaTomoUnaPersonaNingunComandoLaDevuelve() { prende(); persona("Yo le atiendo"); vueltas(); dice("/reiniciar"); dice("/cliente_nuevo"); dice("/estado"); assertThat(estado()).isEqualTo("HUMANO"); assertThat(diag).isEmpty(); assertThat(salio).isEmpty(); }
+    @Test void s17_comandosDeOtroTelefonoNoHacenNada() { prende(); var x = m("wamid.z", "incoming", "/estado", null); x.put("senderPhoneNumber", "+5215535554321"); chat.add(x); vueltas(); assertThat(diag).isEmpty(); assertThat(salio).isEmpty(); assertThat(eventos("COMANDO")).isZero(); assertThat(estado()).isEqualTo("PAUSA"); }
+    @Test void s18_elEnsayoHaceTodoSinTocarZernio() {
+        Asesor cap = asesor("Captadora Uno", "7770000001"); de("700003", cap); String antes = huella(); piloto.iniciar(true, "D"); piloto.ensayar("/cliente_nuevo", false); vueltas(); ia(usa("confirmar_interes", Map.of("clave", "700003"), "entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "La quiere")), di("Un asesor le da continuidad.")); piloto.ensayar("me interesa la 700003, páseme con alguien", false); vueltas();
+        assertThat(jdbc.queryForList("select texto from piloto_mensaje where autor = 'DIAGNOSTICO' order by id", String.class).getLast()).contains("Asesor propuesto: Captadora Uno"); verifyNoInteractions(z); assertThat(huella()).isEqualTo(antes); assertThat(estadoEnsayo()).isEqualTo("ENTREGADO");
+    }
+    String estadoEnsayo() { return jdbc.queryForObject("select estado from piloto_caso where simulado", String.class); }
     @Test void demasiadosMensajesSinRevisarLoPausan() { prende(); for (int i = 0; i < 50; i++) escribe("x" + i); vueltas(); assertThat(salio).isEmpty(); assertThat(estado()).isEqualTo("PAUSA"); }
     @Test void soloDireccionLoVe() throws Exception { web.perform(get("/api/v1/piloto")).andExpect(status().isUnauthorized()); web.perform(post("/api/v1/piloto/paro").contentType("application/json").content("{\"paro\":true}").with(csrf())).andExpect(status().isUnauthorized()); }
 }

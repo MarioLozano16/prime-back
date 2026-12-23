@@ -42,6 +42,7 @@ public class Recomendador {
         List<Propiedad> ok = cumplen.stream().filter(p -> p.precio.compareTo(max) <= 0).toList(), caras = cumplen.stream().filter(p -> p.precio.compareTo(max) > 0 && (zonas.isEmpty() || Boolean.TRUE.equals(q.get("acepta_otras_zonas")) || zonas.stream().anyMatch(z -> Lectura.plano(p.zona + " " + p.titulo + " " + p.descripcion).contains(z)))).toList();
         List<Propiedad> aqui = zonas.isEmpty() || Boolean.TRUE.equals(q.get("acepta_otras_zonas")) ? ok : ok.stream().filter(p -> zonas.stream().anyMatch(z -> Lectura.plano(p.zona + " " + p.titulo).contains(z))).toList();
         if (aqui.isEmpty()) aqui = ok.stream().filter(p -> zonas.stream().anyMatch(z -> Lectura.plano(p.descripcion).contains(z))).toList();
+        if (aqui.isEmpty()) aqui = ok.stream().filter(p -> zonas.stream().anyMatch(z -> Busqueda.zonaParecida(z, p.zona + " " + p.titulo))).toList();
         List<Propiedad> r = aqui.stream().sorted(Comparator.comparingLong((Propiedad p) -> -zonas.stream().filter(z -> Lectura.plano(p.zona + " " + p.titulo).contains(z)).count()).thenComparingLong(p -> -coincide(p, gustos)).thenComparing(p -> p.precio, Comparator.reverseOrder()).thenComparing(p -> p.id)).limit(Math.clamp(cuantas, MINIMO, MAXIMO)).toList();
         return new Eleccion(r, ok.size() - aqui.size(), caras.size(), caras.stream().map(p -> p.precio).min(Comparator.naturalOrder()).orElse(null));
     }

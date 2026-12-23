@@ -28,7 +28,7 @@ public class Piloto {
     public static final String ENSAYO = "ensayo";
     /** El saludo automático que ya existe en la cuenta. No es una persona. */
     private static final String SALUDO = "hola gracias por comunicarte con century 21 jl prime en unos momentos uno de nuestros asesores te brindara atencion personalizada";
-    public record Caso(long id, String conversacion, String telefono, boolean simulado, String estado, String motivo, int prueba, Map<String, Object> perfil, Map<String, Object> origen, Map<String, Object> cita, String resumen, boolean saludado, Instant desde, Instant espera, Instant noAntes, int fallos) {
+    public record Caso(long id, String conversacion, String telefono, boolean simulado, String estado, String motivo, int prueba, Map<String, Object> perfil, Map<String, Object> origen, Map<String, Object> cita, String resumen, boolean saludado, Instant desde, Instant espera, Instant noAntes, int fallos, String escenario, Long protegido) {
         boolean puedeHablar() { return estado.equals("IA") || estado.equals("ENTREGADO"); }
     }
     public record Mensaje(long id, String autor, String texto, Instant en) { }
@@ -36,11 +36,11 @@ public class Piloto {
     public record Turno(String mensaje, List<Propiedad> opciones, int ronda, List<String[]> fotos, String cierre, String entrega) { }
     record Envio(long id, String tipo, String texto, Long propiedad, BigDecimal precio, String url, String llave, String estado, int intentos, Instant creado, Instant enviado) { }
 
-    private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
+    private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Simulador simulador; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
     private final ObjectMapper json = new ObjectMapper(); private final String yo = UUID.randomUUID().toString(); private final AtomicBoolean ocupado = new AtomicBoolean(); private final long pausa;
     private Instant leerDesde = Instant.EPOCH, verConversacion = Instant.EPOCH; private String error;
-    public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa) {
-        this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
+    public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Simulador simulador, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa) {
+        this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.simulador = simulador; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
     }
 
     // ---------- Interruptores ----------
@@ -70,16 +70,46 @@ public class Piloto {
     public Optional<Caso> caso(boolean simulado) { return jdbc.query("select * from piloto_caso where simulado = ? and (simulado or telefono = ?) order by id desc limit 1", this::fila, simulado, permiso.telefono()).stream().findFirst(); }
     Caso caso(long id) { return jdbc.query("select * from piloto_caso where id = ?", this::fila, id).getFirst(); }
     private Caso fila(ResultSet r, int i) throws SQLException {
-        return new Caso(r.getLong("id"), r.getString("conversacion_id"), r.getString("telefono"), r.getBoolean("simulado"), r.getString("estado"), r.getString("motivo"), r.getInt("prueba"), mapa(r.getString("perfil")), mapa(r.getString("origen")), mapa(r.getString("cita")), r.getString("resumen"), r.getBoolean("saludado"), en(r, "desde"), en(r, "espera_desde"), en(r, "no_antes"), r.getInt("fallos"));
+        return new Caso(r.getLong("id"), r.getString("conversacion_id"), r.getString("telefono"), r.getBoolean("simulado"), r.getString("estado"), r.getString("motivo"), r.getInt("prueba"), mapa(r.getString("perfil")), mapa(r.getString("origen")), mapa(r.getString("cita")), r.getString("resumen"), r.getBoolean("saludado"), en(r, "desde"), en(r, "espera_desde"), en(r, "no_antes"), r.getInt("fallos"), r.getString("escenario"), (Long) r.getObject("protegido_id"));
     }
     /** Empieza una prueba limpia: lo anterior se conserva, pero ya no cuenta como conversación. */
     public void iniciar(boolean simulado, String quien) {
         if (simulado) jdbc.update("insert into piloto_caso(conversacion_id, telefono, simulado, desde, creado_en) values (?, '-', true, ?, ?) on conflict (conversacion_id) do nothing", ENSAYO, ts(reloj.ahora()), ts(reloj.ahora()));
         else if (caso(false).isEmpty()) { if (!cerrado().isEmpty()) throw new IllegalArgumentException("El piloto está cerrado: " + String.join(", ", cerrado())); abrir(); }
         Caso c = caso(simulado).orElseThrow(); cancelar(c.id, "Prueba nueva"); if (!simulado) deNuevo();
-        jdbc.update("update piloto_caso set estado = 'IA', motivo = null, prueba = prueba + 1, perfil = '{}', origen = case when simulado then '{}'::jsonb else origen end, cita = null, resumen = null, saludado = false, desde = ?, espera_desde = null, no_antes = null, fallos = 0, humano_en = null where id = ?", ts(reloj.ahora()), c.id);
+        limpia(c.id, reloj.ahora());
         evento(c.id, "INICIO", quien + " inició una prueba nueva");
     }
+    private void limpia(long id, Instant desde) { jdbc.update("update piloto_caso set estado = 'IA', motivo = null, prueba = prueba + 1, perfil = '{}', origen = case when simulado then '{}'::jsonb else origen end, cita = null, resumen = null, saludado = false, desde = ?, espera_desde = null, no_antes = null, fallos = 0, humano_en = null where id = ?", ts(desde), id); }
+
+    // ---------- Comandos privados ----------
+    static final String COMANDOS = "/reiniciar, /cliente_nuevo, /cliente_existente, /perfil, /asignacion, /resumen, /estado y /detener";
+    /** Llega aquí solo después de comprobar el teléfono completo, o desde el ensayo de Dirección. La IA nunca los ve. */
+    private void comando(long id, String texto, Instant en) {
+        String[] x = texto.strip().split("\\s+", 2); String que = Lectura.plano(x[0]), dato = x.length > 1 ? x[1] : null; Caso c = caso(id); evento(id, "COMANDO", que.replaceAll("[^a-z_/]", ""));
+        if (que.equals("/detener")) { detener(id, "PAUSA", "La detuvo el teléfono autorizado con /detener"); return; }
+        if (!c.puedeHablar()) { evento(id, "COMANDO_NO", "No se atendió: " + c.motivo); return; }       // la tomó una persona o está en pausa: solo Dirección la devuelve
+        String r;
+        switch (que) {
+            case "/reiniciar" -> { limpiaPorComando(c, en); r = "Prueba limpia. Lo anterior se conserva en Salvia, pero ya no cuenta. Escenario: " + escenario(caso(id)); }
+            case "/cliente_nuevo" -> { limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'NUEVO', protegido_id = null where id = ?", id); r = "Desde ahora se le atiende como cliente nuevo, sin asesor ni historial. Sus registros reales no cambian."; }
+            case "/cliente_existente" -> {
+                Asesor a; try { a = simulador.protector(dato); } catch (IllegalArgumentException e) { r = e.getMessage() + ". Ejemplo: /cliente_existente Samuel"; break; }
+                limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'EXISTENTE', protegido_id = ? where id = ?", a.id, id); r = "Desde ahora se le atiende como cliente que ya tiene asesor: " + a.nombre + " (relación simulada). Sus registros reales no cambian.";
+            }
+            case "/identidad_real" -> { limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'REAL', protegido_id = null where id = ?", id); r = "Desde ahora se respeta su relación comercial real."; }
+            case "/perfil" -> r = "Escenario: " + escenario(c) + "\n" + Simulador.corto(Conversador.resumen(c, c.motivo == null ? "aún no se entrega" : c.motivo, opciones(c)));
+            case "/asignacion" -> { var a = simulador.decidir(c); r = (a.asesorId() == null ? "Pasaría a: " : "Se propondría a: ") + a.quien() + "\nMotivo: " + a.motivo() + "\nDisponibilidad: " + a.disponibilidad() + "\n• " + String.join("\n• ", a.pasos()) + Simulador.SELLO; }
+            case "/resumen" -> r = simulador.diagnostico(c, opciones(c));
+            case "/estado" -> { String no = openai.motivo(c.simulado); r = "Piloto: " + (c.simulado ? "ensayo aislado, nada sale de Salvia" : modo() + (permiso.envia() ? "" : ", envío bloqueado")) + "\nConversación: " + c.estado + "\nEscenario: " + escenario(c) + "\nIA: " + (no == null ? "lista" : no) + "\nInventario: " + jdbc.queryForObject("select count(*) from propiedad where estado = 'ACTIVA' and not prueba", Long.class) + " propiedades activas\nZernio: " + (!permiso.faltan().isEmpty() ? "sin configurar" : error == null ? "sin errores" : error) + "\nOtros clientes: bloqueados\nAsignaciones y avisos reales: bloqueados"; }
+            default -> r = "Ese comando no existe. Puede usar " + COMANDOS + ".";
+        }
+        poner(caso(id), "DIAGNOSTICO", r.startsWith("🧪") ? r : "🧪 " + r, null, null);
+    }
+    /** Cuenta desde el comando, no desde ahora: lo que escriba enseguida no se pierde. */
+    private void limpiaPorComando(Caso c, Instant en) { cancelar(c.id, "Prueba nueva"); limpia(c.id, en.plusMillis(1)); evento(c.id, "INICIO", "El teléfono autorizado inició una prueba nueva"); }
+    private static String escenario(Caso c) { return switch (c.escenario) { case "NUEVO" -> "cliente nuevo (simulado)"; case "EXISTENTE" -> "cliente con asesor (simulado)"; default -> "identidad real"; }; }
+
     /** Solo una persona de Dirección devuelve la conversación a la IA. */
     public void reanudar(long id, String quien) {
         Caso c = caso(id); if (c.estado.equals("BAJA")) throw new IllegalArgumentException("El cliente pidió que no le escriban");
@@ -141,7 +171,7 @@ public class Piloto {
         if (dir.equals("incoming")) {
             if (!permiso.delAutorizado(m, c.conversacion)) { if (!viejo) detener(c.id, "PAUSA", "Llegó un mensaje de alguien que no es el teléfono autorizado"); return; }
             if (texto.isEmpty()) texto = viejo ? "[Archivo]" : adjunto(m);
-            String dijo = texto; tx.executeWithoutResult(s -> { guardar(c.id, id, "CLIENTE", dijo, via, en); if (!viejo) escribio(c.id, dijo); }); return;
+            String dijo = texto; boolean orden = dijo.startsWith("/"); tx.executeWithoutResult(s -> { guardar(c.id, id, orden ? "COMANDO" : "CLIENTE", dijo, via, en); if (viejo) return; if (orden) comando(c.id, dijo, en); else escribio(c.id, dijo); }); return;
         }
         if (!m.path("conversationId").asString("").equals(c.conversacion)) return;
         if (jdbc.queryForObject("select count(*) from piloto_envio where caso_id = ? and ? = any(externos)", Long.class, c.id, id) > 0) return;
@@ -170,8 +200,8 @@ public class Piloto {
     /** En el ensayo el cliente, o el asesor, se escriben desde Salvia. Nada sale. */
     public void ensayar(String texto, boolean persona) {
         Caso c = caso(true).orElseThrow(() -> new IllegalArgumentException("Primero inicie un ensayo")); if (paro()) throw new IllegalArgumentException("Está puesto el paro de emergencia");
-        guardar(c.id, ENSAYO + ":" + UUID.randomUUID(), persona ? "PERSONA" : "CLIENTE", texto, "ensayo", reloj.ahora());
-        if (persona) detener(c.id, "HUMANO", "Contestó una persona (ensayo)"); else escribio(c.id, texto);
+        boolean orden = !persona && texto.startsWith("/"); Instant ya = reloj.ahora(); guardar(c.id, ENSAYO + ":" + UUID.randomUUID(), persona ? "PERSONA" : orden ? "COMANDO" : "CLIENTE", texto, "ensayo", ya);
+        if (orden) tx.executeWithoutResult(s -> comando(c.id, texto, ya)); else if (persona) detener(c.id, "HUMANO", "Contestó una persona (ensayo)"); else escribio(c.id, texto);
     }
 
     // ---------- Pensar y contestar ----------
@@ -185,7 +215,7 @@ public class Piloto {
         catch (RuntimeException e) { LOG.error("Piloto: el turno falló: {}", e.getClass().getSimpleName(), sinDatos(e)); no = "Error interno"; if (c.fallos < 2) { jdbc.update("update piloto_caso set fallos = fallos + 1, no_antes = ? where id = ?", ts(reloj.ahora().plusSeconds(8)), c.id); return; } }
         if (!apartar()) return;
         if (!c.simulado) { if (!cerrado().isEmpty()) return; leer(c); }       // pudo contestar una persona mientras pensaba
-        Caso ya = caso(c.id); if (!ya.puedeHablar() || paro()) return;
+        Caso ya = caso(c.id); if (!ya.puedeHablar() || paro() || ya.prueba != c.prueba) return;       // con /reiniciar, lo pensado ya no aplica
         if (t != null && ultimo(c.id) > visto && c.fallos < 2) { jdbc.update("update piloto_caso set fallos = fallos + 1 where id = ?", c.id); return; }       // escribió otra vez: se contesta todo junto
         if (t == null && jdbc.queryForObject("select count(*) from piloto_evento where caso_id = ? and tipo = 'SIN_IA' and en >= ?", Long.class, c.id, ts(reloj.hoy().isAfter(c.desde) ? reloj.hoy() : c.desde)) > 0) { jdbc.update("update piloto_caso set espera_desde = null, fallos = 0 where id = ?", c.id); evento(c.id, "CALLADO", "Escribió otra vez y no se contestó: " + no); return; }
         if (t == null) { evento(c.id, "SIN_IA", no); t = new Turno("Gracias por su mensaje. En este momento tengo una demora para consultar la información; un asesor de la oficina le da continuidad por este medio.", List.of(), 0, List.of(), null, "La IA no pudo contestar: " + no); }
@@ -194,7 +224,7 @@ public class Piloto {
     private long ultimo(long caso) { return jdbc.queryForObject("select coalesce(max(id), 0) from piloto_mensaje where caso_id = ? and autor = 'CLIENTE'", Long.class, caso); }
     private long turnosHoy(long caso) { return jdbc.queryForObject("select count(*) from piloto_evento where caso_id = ? and tipo = 'RESPUESTA' and en >= ?", Long.class, caso, ts(reloj.hoy())); }
     private boolean pendientes(long caso) { return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from piloto_envio where caso_id = ? and estado in ('PENDIENTE','ENVIANDO'))", Boolean.class, caso)); }
-    public List<Mensaje> historia(Caso c) { return jdbc.query("select id, autor, texto, en from piloto_mensaje where caso_id = ? and en >= ? and (? or via is distinct from 'borrador') order by en, id", (r, i) -> new Mensaje(r.getLong(1), r.getString(2), r.getString(3), en(r, "en")), c.id, ts(c.desde), !modo().equals("RESPONDE")); }
+    public List<Mensaje> historia(Caso c) { return jdbc.query("select id, autor, texto, en from piloto_mensaje where caso_id = ? and en >= ? and autor not in ('COMANDO','DIAGNOSTICO') and (? or via is distinct from 'borrador') order by en, id", (r, i) -> new Mensaje(r.getLong(1), r.getString(2), r.getString(3), en(r, "en")), c.id, ts(c.desde), !modo().equals("RESPONDE")); }
     public List<Map<String, Object>> opciones(Caso c) { return jdbc.queryForList("select o.ronda, o.numero, row_number() over (partition by o.ronda order by o.numero) lugar, p.id propiedad_id, split_part(p.clave, '--', 1) clave, p.titulo, p.zona, o.estado, o.motivo from piloto_opcion o join propiedad p on p.id = o.propiedad_id where o.caso_id = ? and o.prueba = ? and exists (select 1 from piloto_envio e where e.caso_id = o.caso_id and e.prueba = o.prueba and e.propiedad_id = o.propiedad_id and e.tipo = 'FICHA' and e.estado not in ('CANCELADO','FALLIDO')) order by o.numero", c.id, c.prueba); }
     private void encolar(Caso c, Turno t) {
         String m = t.mensaje; if (!c.saludado) m += aviso;
@@ -208,7 +238,7 @@ public class Piloto {
         }
         for (String[] f : t.fotos) poner(c, "IMAGEN", f[2], propiedades.findById(Long.valueOf(f[0])).orElseThrow(), f[1]);
         if (t.cierre != null && !t.cierre.isBlank()) poner(c, "TEXTO", t.cierre, null, null);
-        if (t.entrega != null) { jdbc.update("update piloto_caso set estado = 'ENTREGADO', motivo = ?, resumen = ? where id = ? and estado in ('IA','ENTREGADO')", t.entrega, Conversador.resumen(caso(c.id), t.entrega, opciones(c)), c.id); evento(c.id, "ENTREGA", t.entrega); }
+        if (t.entrega != null) { jdbc.update("update piloto_caso set estado = 'ENTREGADO', motivo = ?, resumen = ? where id = ? and estado in ('IA','ENTREGADO')", t.entrega, Conversador.resumen(caso(c.id), t.entrega, opciones(c)), c.id); evento(c.id, "ENTREGA", t.entrega); if (!c.estado.equals("ENTREGADO")) poner(c, "DIAGNOSTICO", simulador.diagnostico(caso(c.id), opciones(c)), null, null); }
         jdbc.update("update piloto_caso set espera_desde = null, fallos = 0 where id = ?", c.id); evento(c.id, "RESPUESTA", t.opciones.isEmpty() ? "Contestó" : "Contestó con " + t.opciones.size() + " propiedades");
     }
     private void poner(Caso c, String tipo, String texto, Propiedad p, String url) {
@@ -246,7 +276,7 @@ public class Piloto {
     }
     private byte[] hoja(Caso c, Envio e) { Propiedad p = propiedades.findById(e.propiedad).orElseThrow(); try { return ficha.pdf(p); } catch (RuntimeException x) { evento(c.id, "SIN_FICHA", "No se pudo hacer el PDF de " + p.clave + ": va solo el texto con la liga"); return null; } }
     private List<String> manda(Caso c, Envio e, byte[] pdf) {
-        if (e.tipo.equals("TEXTO")) return zernio.texto(c.conversacion, permiso.cuenta(), e.texto, e.llave);
+        if (e.tipo.equals("TEXTO") || e.tipo.equals("DIAGNOSTICO")) return zernio.texto(c.conversacion, permiso.cuenta(), e.texto, e.llave);
         if (e.tipo.equals("IMAGEN")) return zernio.imagen(c.conversacion, permiso.cuenta(), e.url, e.texto, e.llave);
         if (pdf == null) return zernio.texto(c.conversacion, permiso.cuenta(), e.texto, e.llave);
         return zernio.pdf(c.conversacion, permiso.cuenta(), pdf, Ficha.nombre(propiedades.findById(e.propiedad).orElseThrow()), e.texto, e.llave);
@@ -254,7 +284,7 @@ public class Piloto {
     private void salio(Caso c, Envio e, List<String> ids, String estado, Instant en) {
         tx.executeWithoutResult(s -> {
             jdbc.update("update piloto_envio set estado = ?, externos = ?, error = null, enviado_en = ? where id = ?", ps -> { ps.setString(1, estado); ps.setArray(2, ps.getConnection().createArrayOf("text", ids.toArray())); ps.setTimestamp(3, ts(reloj.ahora())); ps.setLong(4, e.id); });
-            guardar(c.id, ids.isEmpty() ? "envio:" + e.id : ids.getFirst(), "BOT", (e.tipo.equals("IMAGEN") ? "📷 " : e.tipo.equals("FICHA") ? "📄 " : "") + e.texto, estado.toLowerCase(), en);
+            guardar(c.id, ids.isEmpty() ? "envio:" + e.id : ids.getFirst(), e.tipo.equals("DIAGNOSTICO") ? "DIAGNOSTICO" : "BOT", (e.tipo.equals("IMAGEN") ? "📷 " : e.tipo.equals("FICHA") ? "📄 " : "") + e.texto, estado.toLowerCase(), en);
             if (e.texto.contains(aviso)) jdbc.update("update piloto_caso set saludado = true where id = ? and prueba = (select prueba from piloto_envio where id = ?)", c.id, e.id);
         });
     }
@@ -263,7 +293,7 @@ public class Piloto {
         if (paro()) return "Paro de emergencia"; if (!c.puedeHablar()) return c.motivo == null ? "La conversación no está con Centurionsito" : c.motivo;
         if (!c.simulado) { List<String> f = cerrado(); if (!f.isEmpty()) return "El piloto está cerrado: " + String.join(", ", f); if (!vigente(c)) return "No es el teléfono autorizado"; }
         if (e.creado.isBefore(reloj.ahora().minus(Duration.ofMinutes(15)))) return "Venció antes de salir";
-        Timestamp u = jdbc.queryForObject("select max(en) from piloto_mensaje where caso_id = ? and autor = 'CLIENTE'", Timestamp.class, c.id); if (u == null || u.toInstant().isBefore(reloj.ahora().minus(Duration.ofHours(23)))) return "Pasaron 24 horas desde su último mensaje";
+        Timestamp u = jdbc.queryForObject("select max(en) from piloto_mensaje where caso_id = ? and autor in ('CLIENTE','COMANDO')", Timestamp.class, c.id); if (u == null || u.toInstant().isBefore(reloj.ahora().minus(Duration.ofHours(23)))) return "Pasaron 24 horas desde su último mensaje";
         if (e.propiedad != null) {
             Propiedad p = propiedades.findById(e.propiedad).orElseThrow(); String no = Recomendador.impedimento(p); if (no != null) return p.clave + ": " + no; if (p.precio.compareTo(e.precio) != 0) return p.clave + ": cambió de precio";
             if (e.tipo.equals("FICHA")) return null;      // el texto lo armó el sistema con la ficha

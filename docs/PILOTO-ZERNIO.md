@@ -51,3 +51,14 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 - Falta comprobar en real que Zernio muestre lo que una persona conteste desde el teléfono de WhatsApp Business.
 - Las notas internas de 21Online no tienen API conocida; por eso se usa el resumen en el chat.
 - Pruebas: `PilotoZernioTest` cubre los escenarios que se pueden simular y `ZernioTest` lo que viaja a Zernio.
+
+## Reparto simulado y comandos
+
+- `Simulador` calcula a quién le tocaría el cliente con las reglas de `Motor.asignar`: su asesor, captador de la **primera propiedad que confirmó**, guardia, menos clientes abiertos y oficina. Solo lee. Lo que la IA sugirió no cuenta como interés.
+- Al entregar, manda un mensaje de diagnóstico (🧪) solo al teléfono autorizado o al ensayo. La IA no ve ni los comandos ni el diagnóstico.
+- Comandos: `/reiniciar`, `/cliente_nuevo`, `/cliente_existente [nombre]`, `/identidad_real`, `/perfil`, `/asignacion`, `/resumen`, `/estado`, `/detener`. Se atienden después de comprobar el teléfono completo. Si una persona tomó la conversación o está en pausa, ninguno la devuelve: eso se hace en Salvia.
+- Antes de abrir el piloto a clientes hay que quitar el diagnóstico y los comandos.
+
+## Por qué el número institucional no se puede aislar (23 dic 2026)
+
+21Online asigna y avisa por su cuenta con cada contacto nuevo, sin pasar por Salvia, y quien ve el canal puede contestar. La cuenta de Dirección no puede consultar quién recibe esos mensajes (403). La prueba completa se hace en «Prueba aislada», en Inteligencia: mismo motor, inventario y reglas, sin Zernio.
