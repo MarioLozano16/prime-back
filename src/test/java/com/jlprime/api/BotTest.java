@@ -161,6 +161,28 @@ class BotTest extends Base {
         enviados.clear(); dice("m2", "Me gusta Burgos"); envia(); assertThat(para("CLIENTE")).isEmpty(); assertThat(para("ASESOR")).singleElement().asString().contains("Me gusta Burgos", "se lo entrego").doesNotContain("7770009999");
         jdbc.update("update asesor set entrante_en = null"); enviados.clear(); dice("m3", "¿Sigue ahí?"); envia(); assertThat(enviados.stream().filter(x -> x.para.equals("ASESOR"))).singleElement().satisfies(x -> assertThat(x.tipo).isEqualTo("PLANTILLA"));
     }
+    private void responde(String clave, String tel, String boton, String cita) throws Exception { manda(evento(clave, "521" + tel, "x").replace("\"type\":\"text\",\"text\":{\"body\":\"x\"}", "\"context\":{\"id\":\"" + cita + "\"},\"type\":\"button\",\"button\":{\"payload\":\"" + boton + "\",\"text\":\"x\"}"), 200); recepcion.vuelta(); envia(); }
+    private String ultimo(Lead l, Long asesor) { return salidas.findAll().stream().filter(x -> x.para.equals("ASESOR") && l.id.equals(x.leadId) && asesor.equals(x.asesorId) && x.waId != null).reduce((x, y) -> y).orElseThrow().waId; }
+    @Test void todoPasaPorElDispositivoDeGuardiaYNuncaPorElPersonal() throws Exception {
+        String g = "7770005555"; jdbc.update("update ajuste set valor=? where clave='guardia_telefono'", g);
+        dice("m1", "Hola, busco casa"); envia(); Lead l = leads.findAll().getFirst(); Asesor uno = asesores.findById(l.asesorId).orElseThrow();
+        assertThat(enviados.stream().filter(x -> x.para.equals("ASESOR"))).singleElement().satisfies(x -> { assertThat(x.telefono).isEqualTo(g); assertThat(x.extra.get("parametros").toString()).contains("(para " + uno.nombre + ")"); });
+        String aviso = ultimo(l, uno.id); enviados.clear();
+        toca("p1", uno.telefono, "acepto:" + l.id); assertThat(ver(l).reparto).isEqualTo("AVISADO");                           // desde el personal no cuenta
+        escribe("g0", g, "Buenas tardes", null); assertThat(para("CLIENTE")).isEmpty(); assertThat(para("ASESOR")).singleElement().asString().contains("no sé para qué cliente"); enviados.clear();
+        responde("g1", g, "acepto:" + l.id, aviso); assertThat(ver(l).reparto).isEqualTo("ACEPTADO"); assertThat(para("ASESOR")).singleElement().asString().startsWith("*Para " + uno.nombre + "*");
+        escribe("g2", g, "Buenas tardes, ¿qué zona le gusta?", ultimo(l, uno.id)); assertThat(para("CLIENTE")).singleElement().asString().contains(uno.nombre, "¿qué zona le gusta?"); assertThat(ver(l).reparto).isEqualTo("ATENDIDO");
+        assertThat(enviados).filteredOn(x -> x.para.equals("ASESOR")).allMatch(x -> x.telefono.equals(g)); assertThat(clientes.count()).isEqualTo(1);
+    }
+    @Test void elBotonViejoDeOtroAsesorNoAceptaPorElNuevo() throws Exception {
+        String g = "7770005555"; jdbc.update("update ajuste set valor=? where clave='guardia_telefono'", g); asesor("Otro Más", "7770000077");
+        dice("m1", "Hola"); envia(); Lead l = leads.findAll().getFirst(); Long primero = l.asesorId; String viejo = ultimo(l, primero); corre(12);
+        assertThat(ver(l).asesorId).isNotEqualTo(primero); enviados.clear(); responde("g1", g, "acepto:" + l.id, viejo); assertThat(ver(l).reparto).isEqualTo("AVISADO"); assertThat(para("ASESOR").getFirst()).contains("ya no está contigo");
+    }
+    @Test void sinTelefonoDeGuardiaNoSeUsaElPersonalYDireccionSeEntera() throws Exception {
+        jdbc.update("update ajuste set valor='-' where clave='guardia_telefono'"); dice("m1", "Hola"); envia();
+        assertThat(para("ASESOR")).isEmpty(); assertThat(faltas.count()).isZero(); assertThat(alertas.findAll()).anyMatch(x -> x.tipo.equals("SIN_TELEFONO_DE_GUARDIA") && x.urgente);
+    }
     @Test void conVariosClientesNoAdivinaAQuienVa() throws Exception {
         dice("m1", "Hola"); envia(); Lead l = leads.findAll().getFirst(); Asesor a = asesores.findById(l.asesorId).orElseThrow(); toca("b1", a.telefono, "acepto:" + l.id);
         Lead otro = llega("7771110077", "Busco terreno", null); jdbc.update("update lead set asesor_id = ?, reparto = 'ACEPTADO', reloj_en = ?, aceptado_en = ? where id = ?", a.id, java.sql.Timestamp.from(reloj.t), java.sql.Timestamp.from(reloj.t), otro.id); envia(); enviados.clear();

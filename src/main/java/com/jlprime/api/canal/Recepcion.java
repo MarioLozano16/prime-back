@@ -30,14 +30,14 @@ public class Recepcion {
         for (Entrada e : entradas.siguientes(d.reloj.ahora(), org.springframework.data.domain.PageRequest.of(0, 20))) {
             try {
                 JsonNode n = json.valueToTree(e.cuerpo);
-                String t = e.clase.equals("MENSAJE") ? asesor(n) == null && permitido(n) ? voz(n.path("m")) : texto(n.path("m")) : "";   // la red, fuera de la transacción
+                String t = e.clase.equals("MENSAJE") ? !interno(n) && permitido(n) ? voz(n.path("m")) : texto(n.path("m")) : "";   // la red, fuera de la transacción
                 JsonNode hoja = e.clase.equals("FORMULARIO") ? redes.formulario(n.path("leadgen_id").asString("")) : null;
                 String nombre = e.clase.equals("RED") && !n.at("/m/message/is_echo").asBoolean(false) && conocido(n).isEmpty() ? redes.nombre(n.path("canal").asString(""), n.at("/m/sender/id").asString("")) : "";
                 tx.executeWithoutResult(s -> {
                     switch (e.clase) { case "ESTADO" -> estado(n); case "RED" -> red(n, nombre); case "FORMULARIO" -> formulario(hoja); case "COMENTARIO" -> comentario(n); default -> mensaje(n, t); }
                     Entrada x = entradas.findById(e.id).orElseThrow(); x.estado = "HECHA";
                 });
-                if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo, asesor(n) == null && ia.listo()));      // aparte, para no retrasar la respuesta
+                if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo, !interno(n) && ia.listo()));      // aparte, para no retrasar la respuesta
             } catch (RuntimeException ex) {
                 LoggerFactory.getLogger(Recepcion.class).error("Entrada {} falló: {}", e.id, ex.toString().split("\n")[0].replaceAll("\\d{7,}", "…"));
                 tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); boolean hoja = x.clase.equals("FORMULARIO"); if (hoja) x.noAntes = d.reloj.ahora().plusSeconds(Math.min(21600, 30L << Math.min(12, x.intentos))); if (++x.intentos >= (hoja ? 20 : 5)) { x.estado = "FALLIDA"; if (hoja) d.aviso("FORMULARIO_SIN_LEER", "Llegó un formulario de Meta que no se pudo leer en varios intentos. Búsquenlo en el Centro de clientes potenciales de Meta con el número " + String.valueOf(x.cuerpo.get("leadgen_id")).replaceAll("\\D", "")); if (x.clase.equals("RED")) d.alertaDelDia("RED_SIN_PROCESAR", "Llegó un mensaje de Facebook o Instagram que el sistema no pudo procesar. Revisen la bandeja de la página."); if (x.clase.equals("MENSAJE")) d.alertaDelDia("MENSAJE_SIN_PROCESAR", "Llegó un mensaje de WhatsApp que el sistema no pudo procesar. Revisen la Bandeja y los registros."); } });
@@ -48,6 +48,8 @@ public class Recepcion {
         String tel = Coordinador.telefono(n.at("/m/from").asString(""));
         return tel == null ? null : asesores.findByTelefono(tel).orElse(null);
     }
+    private boolean deGuardia(JsonNode n) { String tel = Coordinador.telefono(n.at("/m/from").asString("")); return tel != null && d.guardia().filter(tel::equals).isPresent(); }
+    private boolean interno(JsonNode n) { return deGuardia(n) || asesor(n) != null; }
     private boolean permitido(JsonNode n) { return solo.isEmpty() || solo.contains(Coordinador.telefono(n.at("/m/from").asString(""))); }
 
     /** Una nota de voz se transcribe; si no se puede, queda registrada como nota de voz. */
@@ -75,14 +77,25 @@ public class Recepcion {
     private void mensaje(JsonNode n, String t) {
         JsonNode m = n.path("m");
         String id = boton(m);
-        Asesor a = asesor(n);
-        if (a != null) {
+        boolean guardia = deGuardia(n); Asesor a = guardia ? null : asesor(n);
+        if (guardia) {
+            asesores.findAll().stream().filter(x -> !x.prueba).forEach(x -> x.entranteEn = d.reloj.ahora());      // comparten dispositivo: las 24 horas se abren para todos
+            if (List.of("reaction", "system").contains(m.path("type").asString(""))) return;
+            Salida cita = salidas.findByWaId(m.at("/context/id").asString("")).filter(s -> s.para.equals("ASESOR") && s.asesorId != null).orElse(null);      // el mensaje que se responde dice de quién es
+            if (cita == null) {
+                salidas.findFirstByParaAndTelefonoAndAsesorIdIsNotNullOrderByIdDesc("ASESOR", d.guardia().orElseThrow()).ifPresent(s -> d.textoAlAsesor(leads.findById(s.leadId).orElseThrow(), asesores.findById(s.asesorId).orElseThrow(),
+                        "No lo entregué: no sé para qué cliente es. Mantén presionado el mensaje de ese cliente, toca «Responder» y escribe ahí."));
+                return;
+            }
+            a = asesores.findById(cita.asesorId).orElseThrow();
+        } else if (a != null && !a.prueba && d.guardia().isPresent()) return;       // desde su teléfono personal no se atiende: todo pasa por el dispositivo de guardia
+        if (a != null) { final Asesor suyo = a;
             a.entranteEn = d.reloj.ahora();
             if (id.equals("acepto_lista")) motor.aceptarLista(a.id).forEach(l -> motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l));
             else if (id.matches("acepto:\\d{1,18}")) {
                 Long l = Long.valueOf(id.substring(7));
                 if (motor.aceptar(l, a.id)) motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l);
-                else leads.findById(l).filter(x -> !a.id.equals(x.asesorId)).ifPresent(x -> d.textoAlAsesor(x, a, "Ese cliente ya no está contigo: se terminó el tiempo para aceptarlo."));
+                else leads.findById(l).filter(x -> !suyo.id.equals(x.asesorId)).ifPresent(x -> d.textoAlAsesor(x, suyo, "Ese cliente ya no está contigo: se terminó el tiempo para aceptarlo."));
             }
             else if (id.matches("no:\\d{1,18}")) motor.noDisponible(Long.valueOf(id.substring(3)), a.id);
             else if (!id.isEmpty()) citas.respuesta(id, a.id, null);
@@ -102,13 +115,14 @@ public class Recepcion {
      */
     private void delAsesor(Asesor a, JsonNode m) {
         d.cerrojo();
-        List<Lead> suyos = leads.findByAsesorIdOrderByLlegoEnDesc(a.id, org.springframework.data.domain.PageRequest.of(0, 100)).stream().filter(l -> !l.cerrado() && List.of("ACEPTADO", "ATENDIDO").contains(l.reparto)).toList();
-        if (suyos.isEmpty()) return;
+        List<Lead> suyos = leads.findByAsesorIdOrderByLlegoEnDesc(a.id, org.springframework.data.domain.PageRequest.of(0, 100)).stream().filter(l -> atiende(l) && (l.externoId == null || l.aceptadoEn != null)).toList();
         String cita = m.at("/context/id").asString("");
         Long citado = cita.isEmpty() ? null : salidas.findByWaId(cita).filter(s -> s.para.equals("ASESOR") && a.id.equals(s.asesorId)).map(s -> s.leadId).orElse(null);
-        Lead l = citado != null ? suyos.stream().filter(x -> x.id.equals(citado)).findFirst().orElse(null) : cita.isEmpty() && suyos.size() == 1 ? suyos.getFirst() : null;
+        if (citado == null && suyos.isEmpty()) return;
+        Lead l = citado != null ? leads.findById(citado).filter(x -> a.id.equals(x.asesorId) && atiende(x)).orElse(null) : cita.isEmpty() && suyos.size() == 1 ? suyos.getFirst() : null;
         if (l == null) {
-            d.textoAlAsesor(suyos.getFirst(), a, citado != null ? "No lo entregué: ese cliente ya no está contigo." : "No lo entregué: tienes varios clientes y no sé para quién es. Mantén presionado el mensaje de ese cliente, toca «Responder» y escribe ahí."); return;
+            if (citado != null && leads.findById(citado).filter(x -> a.id.equals(x.asesorId) && x.reparto.equals("AVISADO")).isPresent()) { d.textoAlAsesor(leads.findById(citado).orElseThrow(), a, "No lo entregué: primero toca «Acepto el lead»."); return; }
+            d.textoAlAsesor(citado != null ? leads.findById(citado).orElseThrow() : suyos.getFirst(), a, citado != null ? "No lo entregué: ese cliente ya no está contigo." : "No lo entregué: tienes varios clientes y no sé para quién es. Mantén presionado el mensaje de ese cliente, toca «Responder» y escribe ahí."); return;
         }
         Cliente c = clientes.findById(l.clienteId).orElseThrow(); String t = m.path("type").asString("").equals("text") ? m.at("/text/body").asString("").strip() : "";
         String no = t.isEmpty() ? "por aquí solo se entregan mensajes de texto" : l.reparto.equals("ACEPTADO") && com.jlprime.api.bot.Agente.CORTESIA.matcher(t).matches() ? "escribe el mensaje que quieres que reciba " + c.nombre
@@ -118,6 +132,7 @@ public class Recepcion {
         Salida s = d.alCliente(l, c, "TEXTO", "*" + a.nombre + "*\n" + t, "PERSONA", null, false);
         bot.guardar(l, "PERSONA", t, s.canal, null, s.id); motor.atendido(l, a.nombre);
     }
+    private static boolean atiende(Lead l) { return !l.cerrado() && List.of("ACEPTADO", "ATENDIDO").contains(l.reparto); }
     private Optional<Cliente> conocido(JsonNode n) { String id = n.at("/m/sender/id").asString(""); return n.path("canal").asString("").equals("FACEBOOK") ? clientes.findByFacebookId(id) : clientes.findByInstagramId(id); }
 
     /** Un mensaje directo de Messenger o Instagram, o el eco de lo que alguien contestó desde la página. */

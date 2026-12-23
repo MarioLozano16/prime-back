@@ -18,9 +18,10 @@
 | Noche: reparto parejo a las 9:00, un aviso, relojes desde 9:10 | Probada | `Motor.lista` |
 | 25 dic y 1 ene no se reparte; 24 y 31 dic hasta 15:00. El bot sí atiende, los 365 días a toda hora | Probada | `Horario`, `Coordinador.permitido` |
 | Si vuelve a escribir con la oficina cerrada, su mismo asesor recibe el aviso al abrir | Probada | `Motor.volvio` |
-| Si en 21Online ya lo atiende alguien (lista teléfono y asesor), va con esa persona; si no recibe aquí, decide la oficina | Probada; falta la lista real: 21Online no la exporta | `Datos.cartera`, `Directorio` |
+| Si en 21Online ya lo atiende alguien (lista teléfono y asesor), va con esa persona; si no recibe aquí, decide la oficina | Probada; la lista sale del «Exportar CSV» del Pipeline | `Datos.cartera`, `Prospectos21` |
 | Nadie sin respuesta: la IA retoma si puede; si le toca a una persona, a los 10 min se avisa a su asesor y a los 30 a dirección | Probada | `Agente.vigilar` |
 | Alertas urgentes a dirección por WhatsApp, juntas, máximo una cada 5 min | Probada con envíos simulados | `Reportes.alertas` |
+| Los avisos a todos los asesores llegan al dispositivo de guardia (ajuste `guardia_telefono`), con el nombre de cada quien; nunca a su teléfono personal. Lo que se responde ahí cuenta para el asesor del mensaje citado. Sin ese número no se avisa a nadie y dirección se entera | Probada con envíos simulados | `Datos.telefono`, `Recepcion.mensaje` |
 | El asesor atiende desde su WhatsApp: al aceptar, responde al bot y su texto llega al cliente con su nombre; lo que diga el cliente le regresa. Aceptar no cuenta como atender. Con varios clientes debe citar el mensaje | Probada con envíos simulados | `Recepcion.delAsesor`, `Datos.reenviar` |
 | Mismo cliente por teléfono o correo, nunca por nombre | Probada | `Coordinador.llega` |
 | Dos propiedades: se queda el primero, se avisa al segundo captador | Implementada | `Coordinador.llega` |

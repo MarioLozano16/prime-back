@@ -76,8 +76,19 @@ public class Datos {
         s.creadaEn = s.noAntes = reloj.ahora(); s.venceEn = s.creadaEn.plusSeconds(venceMin * 60L);
         return s;
     }
+    /** El dispositivo de guardia, si los avisos van ahí. */
+    public java.util.Optional<String> guardia() { return java.util.Optional.of(ajuste("guardia_telefono").strip()).filter(t -> t.matches("\\d{10}")); }
+    /** A dónde se le avisa a un asesor: al dispositivo de guardia. Sin él no se usa su teléfono personal: queda sin canal y dirección se entera. */
+    private String telefono(Asesor a) {
+        if (a.prueba || ajuste("guardia_telefono").strip().equals("personal")) return a.telefono == null ? "" : a.telefono;
+        return guardia().orElseGet(() -> { alertaDelDia("SIN_TELEFONO_DE_GUARDIA", "Falta el WhatsApp del dispositivo de guardia: los avisos a los asesores no están saliendo. Se pone en Ajustes, en «guardia_telefono»."); return ""; });
+    }
     public Salida alAsesor(Lead l, Asesor a, String uso, String plantilla, java.util.List<String> parametros, String cuerpo, Map<String, String> botones) {
-        Salida s = salida(l, a.telefono == null ? "" : a.telefono, "PLANTILLA", cuerpo, uso,
+        if (!a.prueba && guardia().isPresent()) {                // un solo dispositivo para todos: cada aviso dice de quién es
+            parametros = new java.util.ArrayList<>(parametros); int i = plantilla.equals("lista_leads_asesor") ? 1 : 0; parametros.set(i, parametros.get(i) + " (para " + a.nombre + ")");
+            cuerpo = "Para " + a.nombre + ". " + cuerpo;
+        }
+        Salida s = salida(l, telefono(a), "PLANTILLA", cuerpo, uso,
                 Map.of("plantilla", plantilla, "parametros", parametros, "botones", botones), true, 30);
         s.para = "ASESOR"; s.asesorId = a.id;
         bus.publishEvent(new Cambio());
@@ -85,7 +96,7 @@ public class Datos {
     }
     /** Mensaje libre: solo cuando el asesor acaba de tocar un botón, que abre sus 24 horas. */
     public void textoAlAsesor(Lead l, Asesor a, String cuerpo) {
-        Salida s = salida(l, a.telefono == null ? "" : a.telefono, "TEXTO", cuerpo, "INFORMATIVO", null, true, 30);
+        Salida s = salida(l, telefono(a), "TEXTO", !a.prueba && guardia().isPresent() ? "*Para " + a.nombre + "*\n" + cuerpo : cuerpo, "INFORMATIVO", null, true, 30);
         s.para = "ASESOR"; s.asesorId = a.id; salidas.save(s);
     }
     /** Lo que escribió el cliente mientras lo atiende una persona, a su asesor. Fuera de sus 24 horas va como plantilla. */

@@ -37,7 +37,7 @@ public class Buzon {
             String no = impedimento(x);
             if (no != null) { x.estado = "CANCELADA"; x.error = no; }
             else if (prueba(x)) { x.estado = "SIMULADA"; aviso(x, true); }
-            else if (x.para.equals("ASESOR") && x.telefono.isBlank()) { x.estado = "SIN_CANAL"; x.error = "El asesor no tiene WhatsApp registrado"; aviso(x, false); }
+            else if (x.para.equals("ASESOR") && x.telefono.isBlank()) { x.estado = "SIN_CANAL"; x.error = "No hay WhatsApp al que avisarle"; aviso(x, false); }
             else if (!x.canal.equals("WHATSAPP") && !redes.listo()) { x.estado = "SIN_CANAL"; x.error = "La página de Facebook e Instagram no está conectada"; }
             else if (x.canal.equals("WHATSAPP") && !wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
             else if (x.canal.equals("WHATSAPP") && !cfg.solo().isEmpty() && !cfg.solo().contains(x.telefono)) { x.estado = "SIN_CANAL"; x.error = "Piloto: solo se envía al número autorizado"; aviso(x, false); }
@@ -95,7 +95,7 @@ public class Buzon {
         Lead l = s.leadId == null ? null : leads.findById(s.leadId).orElse(null);
         if (s.para.equals("ASESOR")) {
             Asesor a = asesores.findById(s.asesorId).orElseThrow();
-            if (!a.prueba && wa.listo() && s.telefono.isBlank()) return "El asesor no tiene WhatsApp registrado";
+            if (!a.prueba && wa.listo() && s.telefono.isBlank()) return "Falta el WhatsApp del dispositivo de guardia, o el del asesor";
             if (!a.recibe || a.estado.equals("APAGADO")) return "El asesor ya no recibe avisos";
             if (List.of("AVISO", "RECORDATORIO").contains(s.uso) && (l == null || !s.asesorId.equals(l.asesorId) || !l.reparto.equals("AVISADO"))) return "El cliente ya no está con ese asesor";
             return null;

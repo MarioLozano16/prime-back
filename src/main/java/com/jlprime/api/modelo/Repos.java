@@ -57,7 +57,7 @@ public interface Repos {
     interface Salidas extends JpaRepository<Salida, Long> {
         @Query(value = "select * from salida where estado = 'PENDIENTE' and no_antes <= ?1 order by id limit 1 for update skip locked", nativeQuery = true)
         Optional<Salida> siguiente(Instant ahora);
-        Optional<Salida> findByWaId(String w);
+        Optional<Salida> findByWaId(String w); Optional<Salida> findFirstByParaAndTelefonoAndAsesorIdIsNotNullOrderByIdDesc(String para, String telefono);
         /** El eco de algo que mandó este sistema. */
         @Query("select count(s) > 0 from Salida s where s.telefono = ?1 and (s.waId = ?2 or s.creadaEn > ?4 and locate(?3, s.cuerpo) > 0)") boolean nuestra(String destino, String id, String texto, Instant desde);
         List<Salida> findByEstado(String e); List<Salida> findByReporteId(Long r); List<Salida> findByReporteIdIn(java.util.Collection<Long> r);
