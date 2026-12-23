@@ -23,7 +23,13 @@
 | Dirección escribe y no detiene el reloj | Probada | `Api.escribir` |
 | Dos revisiones a la vez no asignan doble | Probada | `Datos.cerrojo` |
 | Comentarios de Facebook e Instagram solo avisan a Marketing | Pendiente | requiere conectar esos canales |
-| Reportes a dirección 9:00 y 20:30 | Probada (en el CRM, no por WhatsApp) | `Reportes` |
+| Reportes a dirección 9:00 (la noche) y 20:30 (24 horas), con el texto original | Probada; el envío real depende del token y de plantillas aprobadas | `Reportes`, `Plantilla` |
+| De qué anuncio o portal llegó el cliente: solo lo que consta en el mensaje | Probada | `Recepcion`, `Lectura.portal` |
+| Al aceptar, el asesor recibe quién es, qué casa, qué escribió y dónde contestar | Probada | `Motor.datosAlAsesor` |
+| Más de 25 clientes en 15 minutos, o un mensaje sin procesar: alerta a dirección | Probada la primera | `Datos.alertaDelDia` |
+| Sin calendario de guardias cargado, el cliente espera y se avisa a la oficina | Probada | `Motor.asignar` |
+| «No disponible» no quita un cliente que ya era de ese asesor | Probada | `Motor.noDisponible` |
+| Directorio y guardias desde un archivo; nadie nuevo queda recibiendo clientes | Probada | `Directorio` |
 
 ## Bot
 
