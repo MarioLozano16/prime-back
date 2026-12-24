@@ -1,28 +1,30 @@
-# Ticket para 21Online (sin enviar)
+# Solicitud para 21Online (sin enviar)
 
 21Online › ícono «?» › Reportar problema. Área: Soporte técnico. Prioridad: Normal. Quitar la captura de pantalla adjunta.
 
-**Título:** Solicitud de activación de API Externa – CENTURY 21 JL Prime (Lic. 656)
+**Título:** API Externa con permiso de asignación – CENTURY 21 JL Prime (Lic. 656)
 
 **Descripción:**
 
-Buen día. Solicito la activación de la API Externa para CENTURY 21 JL Prime, licencia 656, Cuernavaca. Queremos conectar nuestro CRM interno con 21Online por un medio oficial, sin usar sesiones de usuario. En una primera etapa sería solo de lectura.
+Buen día. Solicito la API Externa de app.21online.lat para CENTURY 21 JL Prime, licencia 656, Cuernavaca. Nuestro CRM atiende el primer contacto por WhatsApp, determina qué asesor corresponde y necesita dejarlo asignado en 21Online de servidor a servidor, sin usar la sesión de una persona. Los asesores seguirán trabajando en la Bandeja Omnicanal.
 
-Les agradeceré indicarnos:
+Necesitamos una credencial de servicio exclusiva de la oficina, que podamos renovar y cancelar, con estos permisos:
 
-1. Activación de la API Externa para nuestra oficina y requisitos para obtenerla.
-2. Documentación técnica, dirección base y método de autenticación.
-3. Credencial exclusiva para la integración, con permisos de solo lectura, y cómo se renueva o se cancela.
-4. Alcance de lectura disponible para nuestra oficina:
-   - Propiedades: ID, clave, exclusividad, precios, estatus, características, fotografías, ficha, ubicación y asesor.
-   - Asesores: directorio activo, zonas, especialidades, guardias y productividad.
-   - Leads: contacto, origen, historial, asesor asignado y etapa.
-   - Agenda: citas, visitas, seguimientos y calendarios.
-5. Consulta por fecha de modificación y paginación.
-6. Webhooks disponibles para propiedades, leads y citas.
-7. Límites de consumo.
-8. Requisitos para registrar más adelante leads, asignaciones, notas, seguimientos y citas.
-9. Ambiente de pruebas, si existe.
-10. Costos, contrato y condiciones de protección de datos personales.
+1. Buscar un prospecto por teléfono completo: ID, asesor asignado, etapa y fecha de modificación.
+2. Reasignar un prospecto a otro asesor de la oficina, y saber si la reasignación avisa al asesor.
+3. Agregar una nota interna al prospecto y leer las existentes.
+4. Leer el historial: cambios de asesor y mensajes, indicando si los escribió una persona.
+5. Consultar asesores activos, guardias vigentes y el asesor que captó cada propiedad.
+6. Consultar el estado de la notificación al asesor: enviada, entregada o leída.
+7. Webhooks de prospecto nuevo, cambio de asesor y mensaje enviado por una persona, con firma verificable.
 
-Si corresponde a otra área o al administrador de la organización, les pido canalizarlo o indicarme el contacto. Gracias.
+También les pido indicarnos:
+
+- Documentación, dirección base, método de autenticación y límites de consumo.
+- Si aceptan una clave de idempotencia o un campo de referencia externa, para no duplicar al reintentar.
+- Si es posible que la asignación automática inicial espere a nuestra asignación en conversaciones marcadas por nosotros, y cómo se marcan.
+- Si la credencial puede limitarse al inicio a un solo prospecto de prueba, o si hay un ambiente de pruebas.
+- Si la API de plus.21onlinemx.com escribe sobre los mismos prospectos que app.21online.lat.
+- Costos, contrato y condiciones de protección de datos personales. No contrataremos nada sin conocerlos.
+
+Si corresponde a otra área, les agradeceré canalizarlo o indicarme el contacto. Gracias.

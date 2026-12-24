@@ -36,11 +36,11 @@ public class Piloto {
     public record Turno(String mensaje, List<Propiedad> opciones, int ronda, List<String[]> fotos, List<Propiedad> pdfs, String cierre, String entrega) { }
     record Envio(long id, String tipo, String texto, Long propiedad, BigDecimal precio, String url, String llave, String estado, int intentos, Instant creado, Instant enviado) { }
 
-    private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Simulador simulador; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
+    private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Simulador simulador; private final Canalizador canalizador; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
     private final ObjectMapper json = new ObjectMapper(); private final String yo = "%013d-".formatted(System.currentTimeMillis()) + UUID.randomUUID(); private final AtomicBoolean ocupado = new AtomicBoolean(); private final long pausa;
     private Instant leerDesde = Instant.EPOCH, verConversacion = Instant.EPOCH; private String error;
-    public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Simulador simulador, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa) {
-        this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.simulador = simulador; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
+    public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Simulador simulador, Canalizador canalizador, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa) {
+        this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.simulador = simulador; this.canalizador = canalizador; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
     }
 
     // ---------- Interruptores ----------
@@ -100,10 +100,10 @@ public class Piloto {
                 limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'EXISTENTE', protegido_id = ? where id = ?", a.id, id); r = "Desde ahora se le atiende como cliente que ya tiene asesor: " + a.nombre + " (relación simulada). Sus registros reales no cambian.";
             }
             case "/identidad_real" -> { limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'REAL', protegido_id = null where id = ?", id); r = "Desde ahora se respeta su relación comercial real."; }
-            case "/perfil" -> r = "Escenario: " + escenario(c) + "\n" + Simulador.corto(Conversador.resumen(c, c.motivo == null ? "aún no se entrega" : c.motivo, opciones(c)));
-            case "/asignacion" -> { var a = simulador.decidir(c); r = (a.asesorId() == null ? "Pasaría a: " : "Se propondría a: ") + a.quien() + "\nMotivo: " + a.motivo() + "\nDisponibilidad: " + a.disponibilidad() + "\n• " + String.join("\n• ", a.pasos()) + Simulador.sello(c); }
-            case "/resumen" -> r = simulador.diagnostico(c, opciones(c));
-            case "/estado" -> { String no = openai.motivo(c.simulado); r = "Piloto: " + (c.simulado ? "ensayo aislado, nada sale de Salvia" : modo() + (permiso.envia() ? "" : ", envío bloqueado")) + "\nConversación: " + c.estado + "\nEscenario: " + escenario(c) + "\nIA: " + (no == null ? "lista" : no) + "\nInventario: " + jdbc.queryForObject("select count(*) from propiedad where estado = 'ACTIVA' and not prueba", Long.class) + " propiedades activas\nZernio: " + (!permiso.faltan().isEmpty() ? "sin configurar" : error == null ? "sin errores" : error) + "\nOtros clientes: bloqueados\nAsignaciones y avisos desde Salvia: bloqueados"; }
+            case "/perfil" -> r = "Escenario: " + escenario(c) + "\n" + Simulador.corto(Conversador.resumen(c, c.motivo, opciones(c)));
+            case "/asignacion" -> { var a = simulador.decidir(c); r = (a.asesorId() == null ? "Pasaría a: " : "Se propondría a: ") + a.quien() + "\nMotivo: " + a.motivo() + "\nDisponibilidad: " + a.disponibilidad() + "\n• " + String.join("\n• ", a.pasos()) + Simulador.sello(c, canalizador.situacion(c)); }
+            case "/resumen" -> r = simulador.diagnostico(c, opciones(c), canalizador.situacion(c));
+            case "/estado" -> { String no = openai.motivo(c.simulado); r = "Piloto: " + (c.simulado ? "ensayo aislado, nada sale de Salvia" : modo() + (permiso.envia() ? "" : ", envío bloqueado")) + "\nConversación: " + c.estado + "\nEscenario: " + escenario(c) + "\nIA: " + (no == null ? "lista" : no) + "\nInventario: " + jdbc.queryForObject("select count(*) from propiedad where estado = 'ACTIVA' and not prueba", Long.class) + " propiedades activas\nZernio: " + (!permiso.faltan().isEmpty() ? "sin configurar" : error == null ? "sin errores" : error) + "\nOtros clientes: bloqueados\nAsignaciones y avisos desde Salvia: bloqueados\nEtapa: " + canalizador.etapa(c); }
             default -> r = "Ese comando no existe. Puede usar " + COMANDOS + ".";
         }
         poner(caso(id), "DIAGNOSTICO", r.startsWith("🧪") ? r : "🧪 " + r, null, null);
@@ -120,7 +120,7 @@ public class Piloto {
     public void pausar(long id, String quien) { detener(id, "PAUSA", "La pausó " + quien); }
     private void detener(long id, String estado, String motivo) {
         int n = jdbc.update("update piloto_caso set estado = ?, motivo = ?, espera_desde = null, humano_en = case when ? = 'HUMANO' then coalesce(humano_en, ?) else humano_en end where id = ? and estado <> ? and estado <> 'BAJA'", estado, motivo, estado, ts(reloj.ahora()), id, estado);
-        cancelar(id, motivo); if (n > 0) evento(id, estado, motivo);
+        cancelar(id, motivo); if (n > 0 && estado.equals("HUMANO")) canalizador.humano(id); if (n > 0) evento(id, estado, motivo);
     }
     private void cancelar(Long caso, String motivo) { jdbc.update("update piloto_envio set estado = 'CANCELADO', error = ? where estado in ('PENDIENTE','ENVIANDO') and (?::bigint is null or caso_id = ?)", motivo, caso, caso); }
     private boolean vigente(Caso c) { return c.telefono.equals(permiso.telefono()); }
@@ -153,7 +153,13 @@ public class Piloto {
         if (c == null) { if (reloj.ahora().isBefore(leerDesde)) return; abrir(); c = caso(false).orElseThrow(); }
         if (reloj.ahora().isBefore(leerDesde) && (error != null || !toca(c))) return;
         leer(c); boolean viva = jdbc.queryForObject("select count(*) from piloto_mensaje where caso_id = ? and en > ?", Long.class, c.id, ts(reloj.ahora().minusSeconds(1200))) > 0;
-        leerDesde = reloj.ahora().plusSeconds(viva ? 4 : 12); error = null; atender(caso(c.id));
+        leerDesde = reloj.ahora().plusSeconds(viva ? 4 : 12); error = null; atender(caso(c.id)); canalizar(caso(c.id));
+    }
+    /** Lleva la entrega a 21Online. Se apoya en la base: tras un reinicio sigue donde iba. */
+    private void canalizar(Caso c) {
+        if (!c.estado.equals("ENTREGADO") || !vigente(c) || !modo().equals("RESPONDE") || !permiso.envia() || !cerrado().isEmpty()) return;
+        canalizador.preparar(c, opciones(c)); String antes = canalizador.etapa(c), aviso = canalizador.avanzar(c, permiso.telefono()), ahora = canalizador.etapa(c);
+        if (!antes.equals(ahora)) evento(c.id, ahora, canalizador.situacion(c).replace('\n', '.')); if (aviso != null) poner(c, "DIAGNOSTICO", "🧪 " + aviso, null, null);
     }
     /** Hay algo por contestar o por enviar en este momento. */
     private boolean toca(Caso c) { return c.espera != null && (c.noAntes == null || !reloj.ahora().isBefore(c.noAntes)) || Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from piloto_envio where caso_id = ? and estado in ('PENDIENTE','ENVIANDO') and no_antes <= ?)", Boolean.class, c.id, ts(reloj.ahora()))); }
@@ -245,7 +251,7 @@ public class Piloto {
         for (String[] f : t.fotos) poner(c, "IMAGEN", f[2], propiedades.findById(Long.valueOf(f[0])).orElseThrow(), f[1]);
         for (Propiedad p : t.pdfs) if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from piloto_envio where caso_id = ? and prueba = ? and propiedad_id = ? and tipo = 'FICHA' and url is null and estado not in ('CANCELADO','FALLIDO'))", Boolean.class, c.id, c.prueba, p.id))) poner(c, "FICHA", "Ficha en PDF · " + Filtro.sinContacto(p.titulo) + "\nClave " + Recomendador.clave(p) + ". Sujeta a disponibilidad.", p, null);
         if (t.cierre != null && !t.cierre.isBlank()) poner(c, "TEXTO", t.cierre, null, null);
-        if (t.entrega != null) { jdbc.update("update piloto_caso set estado = 'ENTREGADO', motivo = ?, resumen = ? where id = ? and estado in ('IA','ENTREGADO')", t.entrega, Conversador.resumen(caso(c.id), t.entrega, opciones(c)), c.id); evento(c.id, "ENTREGA", t.entrega); if (!c.estado.equals("ENTREGADO")) poner(c, "DIAGNOSTICO", simulador.diagnostico(caso(c.id), opciones(c)), null, null); }
+        if (t.entrega != null) { jdbc.update("update piloto_caso set estado = 'ENTREGADO', motivo = ?, resumen = ? where id = ? and estado in ('IA','ENTREGADO')", t.entrega, Conversador.resumen(caso(c.id), t.entrega, opciones(c)), c.id); evento(c.id, "ENTREGA", t.entrega); if (!c.estado.equals("ENTREGADO")) poner(c, "DIAGNOSTICO", simulador.diagnostico(caso(c.id), opciones(c), canalizador.situacion(caso(c.id))), null, null); }
         jdbc.update("update piloto_caso set espera_desde = null, fallos = 0 where id = ?", c.id); evento(c.id, "RESPUESTA", t.opciones.isEmpty() ? "Contestó" : "Contestó con " + t.opciones.size() + " propiedades");
     }
     private void poner(Caso c, String tipo, String texto, Propiedad p, String url) {

@@ -76,17 +76,24 @@ public class Simulador {
         return new Resultado(null, "Oficina", "Nadie más puede recibirlo: lo asigna la oficina", "No disponible", pasos);
     }
 
-    /** Solo para el teléfono autorizado o el ensayo. Jamás para un cliente. */
-    public String diagnostico(Piloto.Caso c, List<Map<String, Object>> opciones) {
-        Resultado r = decidir(c); Map<String, Object> p = c.perfil(); List<Propiedad> si = confirmadas(c); var x = new ArrayList<String>(); x.add(c.simulado() ? "🧪 SIMULACIÓN DE ASIGNACIÓN\n" : "🧪 PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n");
-        x.add("Cliente: " + (p.get("nombre") != null ? p.get("nombre") : c.contacto() != null ? c.contacto() + " (así aparece en WhatsApp)" : "Sin nombre todavía")); x.add("Operación: " + operacion(p));
-        if (si.isEmpty()) x.add("Inmueble: ninguno confirmado"); else { Propiedad q = si.getFirst(); x.add("Inmueble: " + q.tipo + " en " + q.zona); x.add("ID: " + Recomendador.clave(q)); x.add("Precio: " + (q.precioOculto ? "no se publica" : Recomendador.precio(q))); if (si.size() > 1) x.add("También le interesan: " + si.stream().skip(1).map(Recomendador::clave).collect(Collectors.joining(", "))); }
-        x.add((r.asesorId == null ? "Pasaría a: " : "Asesor propuesto: ") + r.quien); x.add("Motivo: " + r.motivo); x.add("Disponibilidad: " + r.disponibilidad);
-        boolean cita = c.cita() != null && !"CANCELADA".equals(c.cita().get("estado")); x.add("Nivel de interés: " + (cita ? "Alto" : si.isEmpty() ? "Inicial" : "Medio")); x.add("Siguiente acción: " + (cita ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"));
-        x.add("\nCómo se decidió:\n• " + String.join("\n• ", r.pasos)); x.add("\nResumen comercial:\n" + Conversador.resumen(c, c.motivo() == null ? "Aún no se entrega" : c.motivo(), opciones)); return corto(String.join("\n", x)) + sello(c);
+    /** La nota para el expediente: lo que la asesora necesita para no volver a preguntar. Nada de reparto ni de sistemas. */
+    public String nota(Piloto.Caso c, List<Map<String, Object>> opciones) { return "PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n\nNuevo prospecto atendido por Centurionsito\n\n" + datos(c, opciones); }
+    private String datos(Piloto.Caso c, List<Map<String, Object>> opciones) {
+        Map<String, Object> p = c.perfil(); List<Propiedad> si = confirmadas(c); var x = new ArrayList<String>(); boolean cita = c.cita() != null && !"CANCELADA".equals(c.cita().get("estado"));
+        x.add("Cliente: " + (p.get("nombre") != null ? p.get("nombre") : c.contacto() != null ? c.contacto() + " (así aparece en WhatsApp)" : "Sin nombre todavía")); if (!c.simulado()) x.add("Teléfono: +" + c.telefono());
+        x.add("Origen: WhatsApp institucional" + (c.origen() != null && c.origen().get("headline") != null ? ", anuncio «" + c.origen().get("headline") + "»" : "")); x.add("Operación: " + operacion(p));
+        if (si.isEmpty()) x.add("Propiedades que le interesaron: ninguna confirmada"); else { x.add("Propiedades que le interesaron:"); for (Propiedad q : si) x.add("• ID: " + Recomendador.clave(q) + ", " + q.tipo + " en " + q.zona + ", " + (q.precioOculto ? "precio no público" : Recomendador.precio(q))); }
+        x.add(Conversador.resumen(c, c.motivo(), opciones));
+        x.add("Nivel de interés: " + (cita ? "Alto" : si.isEmpty() ? "Inicial" : "Medio")); x.add("Siguiente acción: " + (cita ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"));
+        var falta = new ArrayList<String>(); if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo"))) falta.add("presupuesto"); if (Recomendador.lista(p.get("zonas")).isEmpty()) falta.add("zona"); if (p.get("forma_pago") == null) falta.add("forma de pago"); if (p.get("plazo") == null) falta.add("para cuándo"); if (!falta.isEmpty()) x.add("Falta preguntarle: " + String.join(", ", falta));
+        return String.join("\n", x);
     }
-    /** En el número real no se afirma que no hubo avisos: la entrega se hace en 21Online, que Salvia no ve. */
-    static String sello(Piloto.Caso c) { return c.simulado() ? SELLO : "\n\nEstado: PRUEBA INTERNA, por canalizar en 21Online\nSalvia no asignó ni avisó a nadie"; }
+    /** Solo para el teléfono autorizado o el ensayo. Jamás para un cliente. */
+    public String diagnostico(Piloto.Caso c, List<Map<String, Object>> opciones, String situacion) {
+        Resultado r = decidir(c); String t = (c.simulado() ? "🧪 SIMULACIÓN DE ASIGNACIÓN\n\n" + datos(c, opciones) : "🧪 " + nota(c, opciones)) + "\n\n" + (r.asesorId == null ? "Pasaría a: " : "Asesor propuesto: ") + r.quien + "\nMotivo: " + r.motivo + "\nDisponibilidad: " + r.disponibilidad;
+        return corto(t + "\n\nCómo se decidió:\n• " + String.join("\n• ", r.pasos)) + sello(c, situacion);
+    }
+    static String sello(Piloto.Caso c, String situacion) { return c.simulado() ? SELLO : "\n\nEstado: " + situacion; }
     static final String SELLO = "\n\nEstado: SIMULACIÓN\nNotificaciones enviadas al equipo: 0\nAsignaciones reales realizadas: 0";
     static String corto(String t) { return t.length() <= 3500 ? t : t.substring(0, 3500) + "…"; }
     static String operacion(Map<String, Object> p) {

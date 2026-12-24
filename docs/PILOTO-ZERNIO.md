@@ -74,3 +74,10 @@ Revisado el 24 de diciembre de 2026.
 - **21Online**: hace falta la «API Externa», con permiso para reasignar un prospecto y dejar una nota. No está habilitada. «Fuentes de leads» sirve para mandar prospectos nuevos; no se ha probado y podría duplicar al cliente.
 - **Salvia** ya sabe a quién le toca y corre sola en Render. Puede avisar por WhatsApp desde el número propio del bot, pero eso no reasigna en 21Online.
 - No se usa la sesión de una persona ni un navegador automático en el servidor.
+- **Plataforma anterior** (plus.21onlinemx.com): su API documenta escritura, pero al crear un prospecto no deja elegir al asesor. No se ha comprobado que comparta prospectos con la nueva.
+
+### Cola de entregas
+
+`piloto_canalizacion` guarda una entrega por prueba, con su estado, intentos y nota comercial; tras un reinicio sigue donde iba. `Canalizador` busca el expediente por teléfono completo, deja la nota una sola vez (lleva folio), asigna y relee el expediente antes de decir que quedó. Si ya lo atiende otra persona no se lo quita. Tras cinco fallas queda en `ERROR_ASIGNACION` y avisa al teléfono autorizado.
+
+La conexión es `Destino21`. Hoy solo existe `SinAcceso21`: la entrega queda en `PENDIENTE_ASIGNACION` y no se asigna ni se avisa a nadie. Mientras tanto Dirección asigna en 21Online y lo marca en la pantalla del piloto. Al recibir la credencial se escribe la conexión real y se reemplaza esa clase. La solicitud está en `TICKET-21ONLINE.md`.
