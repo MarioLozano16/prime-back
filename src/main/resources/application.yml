@@ -89,3 +89,4 @@ jlprime:
     base-url: ${C21_API_BASE_URL:}
     api-key: ${C21_API_KEY:}
     office-id: ${C21_OFFICE_ID:}
+    asignar: ${C21_ASSIGN_ENABLED:false}

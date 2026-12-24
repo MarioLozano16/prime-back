@@ -21,7 +21,7 @@ import tools.jackson.databind.*;
 
 /** El piloto en el número institucional, con Zernio y OpenAI de mentira. Los números de los nombres son los de la lista de 40 escenarios. */
 @TestPropertySource(properties = {"jlprime.zernio.enabled=true", "jlprime.zernio.pilot-enabled=true", "jlprime.zernio.send-enabled=true", "jlprime.zernio.api-key=falsa", "jlprime.zernio.account-id=cta", "jlprime.zernio.profile-id=perfil",
-        "jlprime.zernio.numero=+52 1 777 000 0099", "jlprime.zernio.test-phone=+52 777 555 4321", "jlprime.zernio.pausa-ms=0"})
+        "jlprime.zernio.numero=+52 1 777 000 0099", "jlprime.zernio.test-phone=+52 777 555 4321", "jlprime.zernio.pausa-ms=0", "jlprime.c21.asignar=true"})
 @SuppressWarnings("unchecked") class PilotoZernioTest extends Base {
     static final String YO = "5217775554321", CONV = "conv1";
     @Autowired Piloto piloto; @Autowired Permiso permiso; @Autowired ObjectMapper json; @MockitoBean Zernio z; @MockitoSpyBean Ficha ficha; @MockitoSpyBean com.jlprime.api.c21.Cloudinary fotos; @MockitoSpyBean Destino21 destino;
@@ -352,18 +352,29 @@ import tools.jackson.databind.*;
     }
     @Autowired Canalizador canal;
     @Test void c02_asignaUnaVezLoCompruebaYDistingueElAviso() {
-        var x = conecta(); Asesor cap = pide(); vueltas(); assertThat(entrega()).isEqualTo("ASIGNADO_EN_21ONLINE"); assertThat(x.asesor).isEqualTo(cap.id); assertThat(x.asignaciones).isEqualTo(1); assertThat(x.notas).hasSize(1);
-        assertThat(x.notas.getFirst()).contains("PRUEBA INTERNA DE DIRECCIÓN", "Nuevo prospecto atendido por Centurionsito", "Operación: ", "ID: 700003", "Motivo de canalización: Pidió hablar con un asesor", "Resumen: Quiere hablar con alguien sobre la casa", "Falta preguntarle:").doesNotContain("PIDE_PERSONA", "confirmadas", "null", "Salvia", "🧪");
+        var x = conecta(); Asesor cap = pide(); vueltas(); assertThat(entrega()).isEqualTo("ASIGNADO_EN_21ONLINE"); assertThat(x.asesor).isEqualTo(cap.id); assertThat(x.asignaciones).isEqualTo(1); assertThat(x.notas).hasSize(partes(x)).allMatch(n -> n.length() <= 500);
+        assertThat(String.join("\n", x.notas)).contains("PRUEBA INTERNA DE DIRECCIÓN", "Nuevo prospecto atendido por Centurionsito", "Operación: ", "ID: 700003", "Motivo de canalización: Pidió hablar con un asesor", "Resumen: Quiere hablar con alguien sobre la casa", "Falta preguntarle:").doesNotContain("PIDE_PERSONA", "confirmadas", "null", "Salvia", "🧪");
         assertThat(diag.getLast()).contains("comprobado en el expediente", "Falta comprobar el aviso"); x.aviso = Destino21.Aviso.ENVIADO; pasa(400); vueltas(); assertThat(entrega()).isEqualTo("NOTIFICACION_ENVIADA"); x.aviso = Destino21.Aviso.CONFIRMADO; pasa(100); vueltas(); assertThat(entrega()).isEqualTo("NOTIFICACION_CONFIRMADA");
-        dice("gracias"); pasa(1000); vueltas(); assertThat(x.asignaciones).isEqualTo(1); assertThat(x.notas).hasSize(1);
+        dice("gracias"); pasa(1000); vueltas(); assertThat(x.asignaciones).isEqualTo(1); assertThat(x.notas).hasSize(partes(x));
     }
     @Test void c03_siSeCortaAMediasNoRepiteNotaNiAsignacion() {
         var x = conecta(); doAnswer(i -> { x.notas.add(i.getArgument(1)); x.asesor = null; throw new Destino21.Error("Sin respuesta", true); }).when(destino).anotar(any(), any()); Asesor cap = pide(); assertThat(entrega()).isEqualTo("ASIGNACION_EN_PROCESO");
-        jdbc.update("update piloto_control set dueno = null"); pasa(100); vueltas(); assertThat(entrega()).isEqualTo("ASIGNADO_EN_21ONLINE"); assertThat(x.notas).hasSize(1); assertThat(x.asignaciones).isEqualTo(1); assertThat(x.asesor).isEqualTo(cap.id);
+        jdbc.update("update piloto_control set dueno = null"); for (int i = 0; i < 3; i++) { pasa(200); vueltas(); } assertThat(entrega()).isEqualTo("ASIGNADO_EN_21ONLINE"); assertThat(x.notas).hasSize(partes(x)).doesNotHaveDuplicates(); assertThat(x.asignaciones).isEqualTo(1); assertThat(x.asesor).isEqualTo(cap.id);
     }
-    @Test void c04_noDaPorHechoLoQueElExpedienteNoMuestra() { var x = conecta(); x.sordo = true; pide(); assertThat(entrega()).isEqualTo("ASIGNACION_EN_PROCESO"); for (int i = 0; i < 8; i++) { pasa(600); vueltas(); } assertThat(entrega()).isEqualTo("ERROR_ASIGNACION"); assertThat(x.asignaciones).isEqualTo(5); assertThat(x.notas).hasSize(1); assertThat(diag.getLast()).contains("No se pudo asignar", "a mano"); int n = diag.size(); pasa(600); vueltas(); assertThat(diag).hasSize(n); }
+    @Test void c04_noDaPorHechoLoQueElExpedienteNoMuestra() { var x = conecta(); x.sordo = true; pide(); assertThat(entrega()).isEqualTo("ASIGNACION_EN_PROCESO"); for (int i = 0; i < 8; i++) { pasa(600); vueltas(); } assertThat(entrega()).isEqualTo("ERROR_ASIGNACION"); assertThat(x.asignaciones).isEqualTo(5); assertThat(x.notas).hasSize(partes(x)); assertThat(diag.getLast()).contains("No se pudo asignar", "a mano"); int n = diag.size(); pasa(600); vueltas(); assertThat(diag).hasSize(n); }
     @Test void c05_noLeQuitaElClienteAQuienYaLoAtiende() { var x = conecta(); x.atiende = true; x.asesor = 999L; pide(); vueltas(); assertThat(entrega()).isEqualTo("ERROR_ASIGNACION"); assertThat(x.asignaciones).isZero(); assertThat(x.notas).isEmpty(); }
     @Test void c06_unExpedienteDeOtroTelefonoNoSeToca() { var x = conecta(); x.tel = "5217775554322"; pide(); for (int i = 0; i < 8; i++) { pasa(600); vueltas(); } assertThat(x.asignaciones).isZero(); assertThat(x.notas).isEmpty(); assertThat(entrega()).isEqualTo("ERROR_ASIGNACION"); }
+    int partes(Exp x) { String n = x.notas.getLast(); return Integer.parseInt(n.substring(n.lastIndexOf('/') + 1, n.length() - 1)); }
+    @Test void c08_laNotaLargaVaEnPartesYNoPierdeNada() {
+        String larga = "Cliente: Nora\n\n" + "palabra ".repeat(150).strip() + "\nFalta preguntarle: zona"; List<String> ps = org.springframework.test.util.ReflectionTestUtils.invokeMethod(Canalizador.class, "partes", larga, "Folio JLP-12345");
+        assertThat(ps).hasSizeGreaterThan(2).allMatch(p -> p.length() <= 500); assertThat(ps.getLast()).contains("Falta preguntarle: zona", "Folio JLP-12345 " + ps.size() + "/" + ps.size() + "."); assertThat(String.join(" ", ps).split("palabra", -1)).hasSize(151);
+    }
+    @Test void c09_alEncenderLaConexionNoSeMandaLoViejoNiLoYaAsignadoAMano() {
+        doReturn("sin acceso").when(destino).falta(); pide(); vueltas(); pasa(3 * 3600); var x = conecta(); vueltas(); assertThat(x.asignaciones).isZero(); assertThat(x.notas).isEmpty(); assertThat(entrega()).isEqualTo("ERROR_ASIGNACION"); assertThat(diag.getLast()).contains("pudo asignarse a mano");
+        canal.comprobar(jdbc.queryForObject("select id from piloto_canalizacion", Long.class), "ASIGNADO_EN_21ONLINE", "Dirección"); pasa(400); vueltas(); assertThat(x.asignaciones).isZero(); assertThat(x.notas).isEmpty();
+    }
+    @Test void c10_siYaEsSuyoNoSeReasigna() { var x = conecta(); doReturn("sin acceso").when(destino).falta(); Asesor cap = pide(); x.asesor = cap.id; doReturn(null).when(destino).falta(); pasa(100); vueltas(); assertThat(entrega()).isEqualTo("ASIGNADO_EN_21ONLINE"); assertThat(x.asignaciones).isZero(); }
+    @Test void c11_sinPermisoEnRenderNoAsigna() { var x = conecta(); org.springframework.test.util.ReflectionTestUtils.setField(canal, "permitido", false); try { pide(); vueltas(); assertThat(x.asignaciones).isZero(); assertThat(x.notas).isEmpty(); assertThat(entrega()).isEqualTo("PENDIENTE_ASIGNACION"); } finally { org.springframework.test.util.ReflectionTestUtils.setField(canal, "permitido", true); } }
     @Test void c07_elParoYUnaPersonaDetienenLaEntrega() {
         var x = conecta(); doReturn("sin acceso").when(destino).falta(); pide(); doReturn(null).when(destino).falta(); piloto.paro(true, "D"); pasa(100); vueltas(); assertThat(x.asignaciones).isZero(); piloto.paro(false, "D"); vueltas(); assertThat(x.asignaciones).isZero();
         piloto.modo("RESPONDE", "D"); persona("Yo le atiendo"); vueltas(); assertThat(x.asignaciones).isZero(); assertThat(entrega()).isEqualTo("ATENCION_HUMANA");

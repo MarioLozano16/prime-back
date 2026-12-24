@@ -317,7 +317,7 @@ public class Piloto {
 
     // ---------- Registro ----------
     private void guardar(long caso, String externo, String autor, String texto, String via, Instant en) { jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, via, en) values (?,?,?,?,?,?) on conflict (caso_id, externo_id) do nothing", caso, externo, autor, texto, via, ts(en)); }
-    void evento(Long caso, String tipo, String detalle) { jdbc.update("insert into piloto_evento(caso_id, tipo, detalle, en) values (?,?,?,?)", caso, tipo, detalle, ts(reloj.ahora())); }
+    void evento(Long caso, String tipo, String detalle) { jdbc.update("insert into piloto_evento(caso_id, tipo, detalle, en) values (?,?,?,?)", caso, tipo, detalle, ts(reloj.ahora())); if (List.of("NO_SALIO", "SIN_FICHA", "SIN_FOTO", "DUDOSO", "ERROR_ASIGNACION").contains(tipo)) LOG.warn("Piloto: {}", tipo); }
     static Timestamp ts(Instant i) { return Timestamp.from(i); }
     private static Instant en(ResultSet r, String k) throws SQLException { Timestamp t = r.getTimestamp(k); return t == null ? null : t.toInstant(); }
     private Map<String, Object> mapa(String s) { return s == null ? null : json.readValue(s, new tools.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() { }); }

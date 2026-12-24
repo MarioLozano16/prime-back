@@ -2,23 +2,30 @@
 
 21Online › ícono «?» › Reportar problema. Área: Soporte técnico. Prioridad: Normal. Quitar la captura de pantalla adjunta.
 
-**Título:** Alcance del permiso «Escritura» de la API Externa – CENTURY 21 JL Prime (Lic. 656)
+**Título:** API Externa: alcance, documentación y entorno de pruebas – CENTURY 21 JL Prime (Lic. 656)
 
 **Descripción:**
 
-Buen día. En Configuración › API Externa vemos el plan de $200 MXN al mes por credencial y los permisos Lectura, Escritura, Datos internos de usuarios y Clientes. Antes de contratarlo necesitamos confirmar que cubre este caso, de servidor a servidor y sin usar la sesión de una persona: nuestro CRM atiende el primer contacto por WhatsApp, determina qué asesor corresponde y lo deja asignado en 21Online. Los asesores siguen trabajando en la Bandeja Omnicanal.
+Buen día. Somos CENTURY 21 JL Prime, licencia 656, Cuernavaca. Queremos conectar nuestro CRM con la nueva plataforma 21Online LAT (app.21online.lat) mediante la API Externa, de servidor a servidor. Vimos el plan de $200 MXN al mes por credencial, con permisos de Lectura, Escritura, Datos internos de usuarios y Clientes. Antes de contratarlo, les pedimos confirmar cuáles de estas operaciones permite y compartir su documentación técnica:
 
-1. ¿La credencial con Lectura, Escritura y Clientes permite:
-   a) buscar un lead por teléfono completo y leer su asesor, etapa y última modificación?
-   b) cambiar el asesor de un lead existente, y que el asesor reciba el mismo aviso que al reasignar en pantalla?
-   c) agregar una nota al lead y leer las existentes?
-   d) leer su historial: cambios de asesor y mensajes, con indicación de si los escribió una persona?
-   e) consultar asesores activos, guardias vigentes y quién captó cada propiedad?
-   f) consultar si el aviso al asesor fue enviado, entregado o leído?
-2. Si algo de lo anterior no está incluido, ¿se puede habilitar para nuestra oficina y con qué costo?
-3. ¿Nos comparten la documentación técnica: dirección base, autenticación, operaciones y límites?
-4. ¿Hay webhooks de lead nuevo, cambio de asesor y mensaje enviado por una persona, con firma verificable?
-5. ¿Aceptan una clave de idempotencia o una referencia externa, para no duplicar al reintentar?
-6. ¿Puede limitarse la credencial, al inicio, a un solo lead de prueba, o hay un ambiente de pruebas?
+1. Consultar clientes y prospectos existentes, incluso por teléfono completo.
+2. Crear prospectos.
+3. Consultar el asesor responsable de un prospecto.
+4. Asignar y reasignar prospectos a asesores.
+5. Consultar el directorio de asesores.
+6. Consultar guardias, horarios y disponibilidad.
+7. Registrar y leer notas internas y seguimientos.
+8. Consultar las etapas del embudo comercial.
+9. Actualizar la etapa de un prospecto.
+10. Consultar conversaciones de la Bandeja Omnicanal, distinguiendo si un mensaje lo escribió una persona.
+11. Recibir eventos por webhooks: prospecto nuevo, cambio de asesor y mensaje enviado o recibido. ¿Cómo se verifica su firma?
+12. Consultar propiedades y sus asesores captadores.
+13. ¿Una reasignación por API genera automáticamente la notificación al asesor? ¿Se puede consultar si fue enviada, entregada o leída? ¿Cambia algo si el prospecto está en «Cerrado Perdido»?
+14. Integración desde un servidor externo, como Render, con una credencial de servicio y sin depender de sesiones personales.
+15. Documentación de autenticación, endpoints, permisos, límites y ejemplos de integración. ¿Aceptan una clave de idempotencia o referencia externa para no duplicar al reintentar?
 
-Gracias. Si corresponde a otra área, les agradeceré canalizarlo.
+Por favor confirmen específicamente si el plan de $200 MXN mensuales permite todas estas operaciones. Si alguna no está incluida, indíquennos cuál, si puede habilitarse y con qué costo.
+
+¿Cuentan con un entorno de pruebas o una credencial de desarrollo, o pueden limitar la credencial a un solo prospecto de prueba?
+
+Todavía no estamos contratando el servicio. Si corresponde a otra área, les agradeceremos canalizarlo. Gracias.
