@@ -86,6 +86,9 @@ public class Piloto {
 
     // ---------- Comandos privados ----------
     static final String COMANDOS = "/reiniciar, /cliente_nuevo, /cliente_existente, /perfil, /asignacion, /resumen, /estado y /detener";
+    private static final java.util.regex.Pattern DE_CERO = java.util.regex.Pattern.compile("(quiero |vamos a )?(ser |soy (un )?|como )?(cliente nuevo|nuevo cliente)|(quiero |vamos a )?(empezar|empecemos|iniciar|comenzar) (de|desde) (cero|nuevo)");
+    /** «Cliente nuevo» o «empezar de cero», aunque no lleve la diagonal ni el guion, vale como el comando. Solo si es todo el mensaje. */
+    static String comoOrden(String t) { return DE_CERO.matcher(Lectura.plano(t).replaceAll("[^a-z0-9]+", " ").strip()).matches() ? "/cliente_nuevo" : t; }
     /** Llega aquí solo después de comprobar el teléfono completo, o desde el ensayo de Dirección. La IA nunca los ve. */
     private void comando(long id, String texto, Instant en) {
         String[] x = texto.strip().split("\\s+", 2); String que = Lectura.plano(x[0]), dato = x.length > 1 ? x[1] : null; Caso c = caso(id); evento(id, "COMANDO", que.replaceAll("[^a-z_/]", ""));
@@ -182,7 +185,7 @@ public class Piloto {
         if (dir.equals("incoming")) {
             if (!permiso.delAutorizado(m, c.conversacion)) { if (!viejo) detener(c.id, "PAUSA", "Llegó un mensaje de alguien que no es el teléfono autorizado"); return; }
             if (texto.isEmpty()) texto = viejo ? "[Archivo]" : adjunto(m);
-            String dijo = texto; boolean orden = dijo.startsWith("/"); tx.executeWithoutResult(s -> { guardar(c.id, id, orden ? "COMANDO" : "CLIENTE", dijo, via, en); if (viejo) return; if (orden) comando(c.id, dijo, en); else escribio(c.id, dijo); }); return;
+            String dijo = comoOrden(texto); boolean orden = dijo.startsWith("/"); tx.executeWithoutResult(s -> { guardar(c.id, id, orden ? "COMANDO" : "CLIENTE", dijo, via, en); if (viejo) return; if (orden) comando(c.id, dijo, en); else escribio(c.id, dijo); }); return;
         }
         if (!m.path("conversationId").asString("").equals(c.conversacion)) return;
         if (jdbc.queryForObject("select count(*) from piloto_envio where caso_id = ? and ? = any(externos)", Long.class, c.id, id) > 0) return;
@@ -209,7 +212,8 @@ public class Piloto {
         jdbc.update("update piloto_caso set espera_desde = coalesce(espera_desde, ?), no_antes = ?, fallos = 0 where id = ? and estado in ('IA','ENTREGADO')", ts(reloj.ahora()), ts(reloj.ahora().plusSeconds(2)), id);      // espera por si sigue escribiendo
     }
     /** En el ensayo el cliente, o el asesor, se escriben desde Salvia. Nada sale. */
-    public void ensayar(String texto, boolean persona) {
+    public void ensayar(String escrito, boolean persona) {
+        String texto = persona ? escrito : comoOrden(escrito);
         Caso c = caso(true).orElseThrow(() -> new IllegalArgumentException("Primero inicie un ensayo")); if (paro()) throw new IllegalArgumentException("Está puesto el paro de emergencia");
         boolean orden = !persona && texto.startsWith("/"); Instant ya = reloj.ahora(); guardar(c.id, ENSAYO + ":" + UUID.randomUUID(), persona ? "PERSONA" : orden ? "COMANDO" : "CLIENTE", texto, "ensayo", ya);
         if (orden) tx.executeWithoutResult(s -> comando(c.id, texto, ya)); else if (persona) detener(c.id, "HUMANO", "Contestó una persona (ensayo)"); else escribio(c.id, texto);

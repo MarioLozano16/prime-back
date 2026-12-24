@@ -413,6 +413,12 @@ import tools.jackson.databind.*;
     }
     @Test void t07_siAlguienLoCambiaEn21OnlineSalviaSeRetira() { guardia(asesor("Guardia Dos", "7770000002"), "2026-12-16"); a("2026-12-16T11:00"); var x = conecta(); pide(); x.asesor = 999L; minutos(40); assertThat(x.asignaciones).isEqualTo(1); assertThat(x.recordatorios).isEmpty(); assertThat(entrega()).isEqualTo("ATENCION_HUMANA"); }
     // ---------- La página de selección ----------
+    @Test void m01_pedirloConPalabrasTambienEmpiezaDeCero() {
+        prende(); ia(busca(3), presenta()); dice("casa en Palmira"); int van = vistos.size();
+        for (String t : List.of("Cliente nuevo", "/cliente nuevo", "Soy cliente nuevo.", "empezar de cero")) { int p = jdbc.queryForObject("select prueba from piloto_caso", Integer.class); dice(t); assertThat(jdbc.queryForObject("select prueba from piloto_caso", Integer.class)).as(t).isEqualTo(p + 1); assertThat(diag.getLast()).contains("cliente nuevo"); }
+        assertThat(vistos).hasSize(van); assertThat(perfil()).isEqualTo("{}"); assertThat(jdbc.queryForObject("select escenario from piloto_caso", String.class)).isEqualTo("NUEVO");
+        ia(di("Bienvenido. ¿Qué busca?")); int p = jdbc.queryForObject("select prueba from piloto_caso", Integer.class); dice("Hola, soy cliente nuevo y busco casa"); assertThat(jdbc.queryForObject("select prueba from piloto_caso", Integer.class)).isEqualTo(p); assertThat(vistos.getLast()).doesNotContain("casa en Palmira");
+    }
     @Test void p01_muestraLasTresSinCuentaYSinDatosInternos() throws Exception {
         doReturn(List.of("https://fotos.test/a.jpg", "https://fotos.test/b.jpg")).when(fotos).paraEnviar(any(), anyInt()); Asesor cap = asesor("Captadora Uno", "7770000001"); Propiedad p = de("7000016", cap); p.caracteristicas = "Construcción: 735 m². Terreno: 830 m². Estacionamientos: 4."; p.descripcion = "RESIDENCIA EN VENTA. Jardín, alberca con jacuzzi y asador para reuniones. Cinco recámaras en un solo nivel. Comisión compartida 3 %. Informes con Ana 777 123 4567."; propiedades.save(p);
         prende(); ia(busca(3), presenta()); dice("casa en Palmira"); JsonNode x = pagina(), una = x.path("propiedades").get(0); assertThat(x.path("propiedades").size()).isEqualTo(3); assertThat(x.path("abierta").asBoolean()).isTrue(); assertThat(una.path("numero").asInt()).isEqualTo(1);

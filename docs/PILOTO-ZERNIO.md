@@ -69,6 +69,7 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 
 - `Simulador` calcula a quién le tocaría el cliente con las reglas de `Motor.asignar`: su asesor, captador de la **primera propiedad que confirmó**, guardia, menos clientes abiertos y oficina. Solo lee. Lo que la IA sugirió no cuenta como interés.
 - Al entregar, manda un mensaje de diagnóstico (🧪) solo al teléfono autorizado o al ensayo. La IA no ve ni los comandos ni el diagnóstico.
+- Escribir solo «cliente nuevo» o «empezar de cero» equivale a `/cliente_nuevo`.
 - Comandos: `/reiniciar`, `/cliente_nuevo`, `/cliente_existente [nombre]`, `/identidad_real`, `/perfil`, `/asignacion`, `/resumen`, `/estado`, `/detener`. Se atienden después de comprobar el teléfono completo. Si una persona tomó la conversación o está en pausa, ninguno la devuelve: eso se hace en Salvia.
 - Antes de abrir el piloto a clientes hay que quitar el diagnóstico y los comandos.
 
