@@ -73,3 +73,11 @@ El sitio público responde 403 a servidores: se respeta y solo se usan los enlac
 Real, importado o simulado: `prueba = true` es simulado; con `origen_id` viene de 21Online; sin ninguno se capturó a mano. La demostración solo ve lo simulado.
 
 La IA consulta siempre nuestra base, nunca 21Online directo. Si el inventario importado tiene más de un día, dice que el asesor confirma disponibilidad y precio.
+
+## API Externa de la 21Online nueva (24-dic-2026)
+
+Contratada por Dirección ($200 MXN al mes por credencial). Variables `C21_LAT_CLIENT_ID` y `C21_LAT_API_KEY`; `C21_API_KEY` sigue siendo de la plataforma anterior.
+
+- El pase se pide en `https://api.genioinmobiliario.com/oauth2/token` con `client_credentials` (lo publica su `/.well-known/openid-configuration`). `Lat21` lo comprueba al arrancar y anota en los registros el resultado y los permisos, nunca la credencial.
+- Permisos de la credencial en pantalla: `properties:read`, `members:read`, `offices:read`, `properties:write`, `leads:write`, `media:write`, `members:internal`, `clients:read`. No aparece `leads:read`, ni nada sobre conversaciones, notas o avisos.
+- 21Online no publica las rutas ni los campos. Falta su documentación (solicitud #1010) para escribir la conexión de `Destino21`. No se prueban escrituras a ciegas: podrían duplicar prospectos o cambiar asesores.
