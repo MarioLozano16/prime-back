@@ -71,7 +71,7 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 Revisado el 24 de diciembre de 2026.
 
 - **Zernio** no documenta cómo asignar una conversación a alguien del equipo, dejar una nota interna en ella ni avisar a un usuario. Solo permite etiquetas y notas del contacto.
-- **21Online**: hace falta la «API Externa», con permiso para reasignar un prospecto y dejar una nota. No está habilitada. «Fuentes de leads» sirve para mandar prospectos nuevos; no se ha probado y podría duplicar al cliente.
+- **21Online**: la «API Externa» se contrata desde Configuración (vista el 24-dic-2026: $200 MXN al mes por credencial, 100,000 solicitudes). Tiene permisos de Lectura, Escritura y Clientes (este último, solo lectura). No hay documentación pública y no está confirmado que «Escritura» permita cambiar al asesor o dejar notas. No está contratada. «Fuentes de leads» sirve para mandar prospectos nuevos; no se ha probado y podría duplicar al cliente.
 - **Salvia** ya sabe a quién le toca y corre sola en Render. Puede avisar por WhatsApp desde el número propio del bot, pero eso no reasigna en 21Online.
 - No se usa la sesión de una persona ni un navegador automático en el servidor.
 - **Plataforma anterior** (plus.21onlinemx.com): su API documenta escritura, pero al crear un prospecto no deja elegir al asesor. No se ha comprobado que comparta prospectos con la nueva.
