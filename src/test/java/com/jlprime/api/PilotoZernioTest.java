@@ -135,7 +135,7 @@ import tools.jackson.databind.*;
         jdbc.update("update piloto_control set dueno = 'otra copia', hasta = ?", java.sql.Timestamp.from(reloj.t.plusSeconds(100))); int antes = salio.size(); vueltas(); assertThat(salio).hasSize(antes); pasa(120); vueltas();
         assertThat(salio).hasSize(1); assertThat(estado()).isEqualTo("IA"); assertThat(jdbc.queryForObject("select estado from piloto_envio", String.class)).isEqualTo("ENVIADO");
     }
-    @Test void e28_siOpenAiNoContestaVaUnMensajeSeguroYSeEntrega() { prende(); for (int i = 0; i < 3; i++) ia(new OpenAi.Error("Sin respuesta de OpenAI", true)); dice("Hola"); vueltas(); assertThat(salio).hasSize(1); assertThat(salio.getFirst()).contains("un asesor de la oficina le da continuidad"); assertThat(estado()).isEqualTo("ENTREGADO"); assertThat(eventos("SIN_IA")).isEqualTo(1); }
+    @Test void e28_siOpenAiNoContestaVaUnMensajeSeguroYSeEntrega() { prende(); for (int i = 0; i < 3; i++) ia(new OpenAi.Error("Sin respuesta de OpenAI", true)); dice("Hola"); vueltas(); assertThat(salio).hasSize(1); assertThat(salio.getFirst()).contains("dejé registrada su solicitud para que un asesor le dé seguimiento"); assertThat(estado()).isEqualTo("ENTREGADO"); assertThat(eventos("SIN_IA")).isEqualTo(1); }
     @Test void e29_siZernioFallaNoEnviaYSeRecupera() {
         prende(); escribe("Hola"); doThrow(new Zernio.Error("Zernio respondió 503", 503, true)).when(z).mensajes(any(), any()); vueltas(); assertThat(salio).isEmpty(); assertThat(piloto.error()).contains("503"); assertThat(vistos).isEmpty();
         doAnswer(i -> json.valueToTree(Map.of("data", chat.reversed()))).when(z).mensajes(any(), any()); vueltas(); vueltas(); assertThat(salio).hasSize(1); assertThat(piloto.error()).isNull();
@@ -299,6 +299,44 @@ import tools.jackson.databind.*;
         assertThat(jdbc.queryForList("select texto from piloto_mensaje where autor = 'DIAGNOSTICO' order by id", String.class).getLast()).contains("Asesor propuesto: Captadora Uno"); verifyNoInteractions(z); assertThat(huella()).isEqualTo(antes); assertThat(estadoEnsayo()).isEqualTo("ENTREGADO");
     }
     String estadoEnsayo() { return jdbc.queryForObject("select estado from piloto_caso where simulado", String.class); }
+    // ---------- Lo que falló en la prueba real del 24 de diciembre ----------
+    Propiedad local(String clave, String tipo, String titulo, String descripcion, long precio) { Propiedad p = propiedad(clave, null); p.tipo = tipo; p.titulo = titulo; p.descripcion = descripcion; p.zona = "Reforma, Cuernavaca"; p.precio = BigDecimal.valueOf(precio); p.fichaUrl = "https://ejemplo.test/p/" + clave; return propiedades.save(p); }
+    @Test void r01_hospitalidadNoEsHospitalNiSeConfundenLosDemasUsos() {
+        java.util.function.BiFunction<String, String, Integer> nivel = (pide, dice) -> { Propiedad p = new Propiedad(); p.tipo = "Inmueble productivo"; p.titulo = "Inmueble productivo en venta"; p.descripcion = dice; p.caracteristicas = ""; return com.jlprime.api.bot.Busqueda.nivel(pide, p); };
+        for (String t : List.of("Hacienda con vocación de hospitalidad y eventos", "Proyecto de hospitalidad boutique, ideal para hospitalidad", "Ambiente hospitalario y cálido", "A cinco minutos del Hospital General", "Cerca de clínicas, escuelas y bancos", "Ubicado frente al hospital Morelos", "Edificio en corredor médico")) for (String q : List.of("hospital", "Hospitales", "clínica")) assertThat(nivel.apply(q, t)).as(q + " / " + t).isZero();
+        for (String t : List.of("Inmueble de vocación médico-comercial", "Actualmente opera como clínica", "Infraestructura especializada para hospital", "Edificio con vocación médica, cerca de todo")) assertThat(nivel.apply("hospital", t)).as(t).isEqualTo(2);
+        for (String t : List.of("Ideal para hotel, clínica o escuela", "Puede adaptarse como hospital")) assertThat(nivel.apply("hospital", t)).as(t).isEqualTo(1);
+        assertThat(nivel.apply("hotel", "A dos cuadras, cerca del hotel Racquet")).isZero(); assertThat(nivel.apply("hotel", "Opera como hotel boutique")).isEqualTo(2); assertThat(nivel.apply("bodega", "Local con bodega y dos baños")).isZero(); assertThat(nivel.apply("bodega", "Funciona como bodega")).isEqualTo(2);
+        assertThat(nivel.apply("escuela", "Cerca de escuelas")).isZero(); assertThat(nivel.apply("escuela", "Funciona como escuela primaria")).isEqualTo(2); assertThat(nivel.apply("restaurante", "Ideal para restaurante")).isEqualTo(1);
+        Propiedad casa = propiedades.porClave("700001").orElseThrow(); casa.descripcion = "Casa ideal para clínica o local comercial"; for (String q : List.of("hospital", "local", "edificio", "terreno", "bodega", "hotel", "departamento", "oficina")) assertThat(com.jlprime.api.bot.Busqueda.nivel(q, casa)).as(q).isZero();
+    }
+    @Test void r02_siHayHospitalNoLoMezclaConOtraCosaYLoAdaptableSeAclara() {
+        local("700081", "Edificio", "Edificio en venta en Reforma", "Inmueble de vocación médico-comercial.", 15_000_000); local("700082", "Inmueble productivo", "Hacienda en venta", "Vocación de hospitalidad y eventos.", 65_000_000); local("700083", "Inmueble productivo", "Inmueble en venta", "Ideal para hotel, clínica o escuela.", 12_000_000);
+        prende(); ia(usa("registrar_perfil", Map.of("operacion", "VENTA", "tipo_inmueble", "Hospital"), "recomendar", Map.of("cantidad", 3)), presenta()); dice("busco hospital en venta"); assertThat(salio.toString()).contains("Clave 700081").doesNotContain("700082", "700083");
+        ia(usa("recomendar", Map.of("cantidad", 3)), presenta()); dice("¿tiene otra?"); assertThat(vistos.getLast()).contains("podrían adaptarse"); assertThat(salio.toString()).contains("Clave 700083").doesNotContain("700082");
+    }
+    @Test void r03_usaElNombreDeWhatsappSinDarloPorConfirmado() {
+        conversacion.put("participantName", "Nora"); prende(); dice("Hola"); assertThat(vistos.getLast()).contains("nombre_en_whatsapp", "Nora"); assertThat(perfil()).doesNotContain("Nora"); dice("/resumen"); assertThat(diag.getLast()).contains("Cliente: Nora (así aparece en WhatsApp)");
+        ia(usa("registrar_perfil", Map.of("nombre", "Laura"), "responder_cliente", Map.of("mensaje", "Mucho gusto."))); dice("soy Laura"); dice("/resumen"); assertThat(diag.getLast()).contains("Cliente: Laura");
+        conversacion.put("participantName", "+52 777 555 4321"); pasa(70); vueltas(); assertThat(jdbc.queryForObject("select contacto from piloto_caso", String.class)).isEqualTo("Nora");
+    }
+    @Test void r04_noPrometeUnAsesorQueNoSeHaComprobado() {
+        prende(); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "Quiere hablar con alguien")), di("Con gusto. Le comunico con un asesor."), di("Un asesor lo contactará en breve.")); dice("quiero hablar con alguien");
+        assertThat(salio).hasSize(1); assertThat(salio.getFirst()).contains("Ya registré su solicitud para que un asesor le dé seguimiento").doesNotContain("comunico", "en breve"); assertThat(estado()).isEqualTo("ENTREGADO"); assertThat(eventos("SIN_IA")).isZero();
+        for (String t : List.of("Ya le avisé a su asesora", "Lo transfiero con Laura", "Su caso ya fue asignado", "Le paso con un asesor")) assertThat(promete(t)).as(t).isTrue(); for (String t : List.of("Ya registré su solicitud para que un asesor le dé seguimiento por este medio.", "¿Le interesa ver las fotos?", "Está en Palmira y le queda cerca.")) assertThat(promete(t)).as(t).isFalse();
+    }
+    boolean promete(String t) { return Boolean.TRUE.equals(org.springframework.test.util.ReflectionTestUtils.invokeMethod(Conversador.class, "promete", t)); }
+    @Test void r05_cadaOpcionSaleConFotoYElPdfAlInteresarleUnaSolaVez() {
+        doReturn(List.of("https://fotos.test/a.jpg")).when(fotos).paraEnviar(any(), anyInt()); prende(); ia(busca(3), presenta()); dice("casa en Palmira"); assertThat(salio.stream().filter(x -> x.startsWith("FOTO") && x.contains("Opción"))).hasSize(3); assertThat(fichas()).isZero();
+        ia(usa("reaccionar", Map.of("numero", 2, "reaccion", "FAVORITA")), di("Qué bueno que le gustó.")); dice("me gusta la segunda"); assertThat(fichas()).isEqualTo(1); String k = jdbc.queryForObject("select split_part(p.clave,'--',1) from piloto_opcion o join propiedad p on p.id = o.propiedad_id where o.numero = 2", String.class); assertThat(salio.getLast()).startsWith("PDF Ficha-" + k + ".pdf");
+        ia(usa("confirmar_interes", Map.of("clave", k)), di("Con gusto.")); dice("sí, esa me interesa"); assertThat(fichas()).isEqualTo(1);
+    }
+    @Test void r06_siNoAceptaLaFotoVaElPdf() {
+        doReturn(List.of("https://fotos.test/a.jpg")).when(fotos).paraEnviar(any(), anyInt()); doThrow(new Zernio.Error("Zernio respondió 422 (attachment_fetch_failed)", 422, false)).when(z).imagen(any(), any(), any(), any(), any()); prende(); ia(busca(3), presenta()); dice("casa en Palmira"); assertThat(fichas()).isEqualTo(3); assertThat(eventos("SIN_FOTO")).isEqualTo(3); assertThat(estado()).isEqualTo("IA");
+    }
+    @Test void r07_noRepiteEnElTextoLoQueSaleEnLaOpcion() {
+        prende(); ia(busca(3), usa("responder_cliente", Map.of("mensaje", "Encontré una casa en Palmira por $3,150,000 MXN.", "cierre", "¿Cuál le gustó?")), presenta()); dice("casa en Palmira"); assertThat(salio.getFirst()).contains("Estas opciones").doesNotContain("$"); assertThat(fichas()).isEqualTo(3);
+    }
     @Test void demasiadosMensajesSinRevisarLoPausan() { prende(); for (int i = 0; i < 50; i++) escribe("x" + i); vueltas(); assertThat(salio).isEmpty(); assertThat(estado()).isEqualTo("PAUSA"); }
     @Test void soloDireccionLoVe() throws Exception { web.perform(get("/api/v1/piloto")).andExpect(status().isUnauthorized()); web.perform(post("/api/v1/piloto/paro").contentType("application/json").content("{\"paro\":true}").with(csrf())).andExpect(status().isUnauthorized()); }
 }

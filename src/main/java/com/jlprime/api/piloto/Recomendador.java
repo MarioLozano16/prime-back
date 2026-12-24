@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class Recomendador {
     public static final int RONDAS = 3, MINIMO = 3, MAXIMO = 5;
-    public record Eleccion(List<Propiedad> propiedades, int enOtrasZonas, int arriba, BigDecimal desde) { }
+    public record Eleccion(List<Propiedad> propiedades, int enOtrasZonas, int arriba, BigDecimal desde, boolean adaptables) { }
     private final Repos.Propiedades propiedades;
     public Recomendador(Repos.Propiedades propiedades) { this.propiedades = propiedades; }
 
@@ -34,17 +34,18 @@ public class Recomendador {
         BigDecimal tope = numero(q.get("presupuesto")), max = tope == null ? BigDecimal.valueOf(1_000_000_000_000L) : Boolean.TRUE.equals(q.get("acepta_exceder")) ? tope.multiply(new BigDecimal("1.1")) : tope;
         String moneda = String.valueOf(q.getOrDefault("moneda", "MXN")), tipo = q.get("tipo_inmueble") == null ? null : q.get("tipo_inmueble").toString();
         List<String> zonas = lista(q.get("zonas")).stream().map(Busqueda::zona).toList(), no = lista(q.get("descarta")).stream().map(Lectura::plano).toList(), gustos = Stream.concat(lista(q.get("indispensables")).stream(), lista(q.get("deseables")).stream()).map(Lectura::plano).toList();
-        List<Propiedad> cumplen = propiedades.opciones(q.get("operacion").toString(), BigDecimal.ZERO, BigDecimal.valueOf(1_000_000_000_000L), false, PageRequest.of(0, 500)).stream()
+        List<Propiedad> candidatas = propiedades.opciones(q.get("operacion").toString(), BigDecimal.ZERO, BigDecimal.valueOf(1_000_000_000_000L), false, PageRequest.of(0, 500)).stream()
             .filter(p -> impedimento(p) == null && !vistas.contains(p.id) && (tope == null || p.moneda.equals(moneda)))
-            .filter(p -> tipo == null || Busqueda.tipo(tipo, p))
             .filter(p -> cabe(q.get("recamaras"), p.recamaras == null ? null : BigDecimal.valueOf(p.recamaras)) && cabe(q.get("banos"), p.banos) && cabe(q.get("superficie_m2"), p.superficieM2))
             .filter(p -> no.stream().noneMatch(x -> x.length() > 3 && Lectura.plano(p.titulo + " " + p.zona).contains(x))).toList();
+        // Si hay lo que pide, no se mezcla con lo que solo podría adaptarse.
+        int nivel = tipo == null ? 2 : candidatas.stream().mapToInt(p -> Busqueda.nivel(tipo, p)).max().orElse(0); List<Propiedad> cumplen = tipo == null ? candidatas : nivel == 0 ? List.of() : candidatas.stream().filter(p -> Busqueda.nivel(tipo, p) == nivel).toList();
         List<Propiedad> ok = cumplen.stream().filter(p -> p.precio.compareTo(max) <= 0).toList(), caras = cumplen.stream().filter(p -> p.precio.compareTo(max) > 0 && (zonas.isEmpty() || Boolean.TRUE.equals(q.get("acepta_otras_zonas")) || zonas.stream().anyMatch(z -> Lectura.plano(p.zona + " " + p.titulo + " " + p.descripcion).contains(z)))).toList();
         List<Propiedad> aqui = zonas.isEmpty() || Boolean.TRUE.equals(q.get("acepta_otras_zonas")) ? ok : ok.stream().filter(p -> zonas.stream().anyMatch(z -> Lectura.plano(p.zona + " " + p.titulo).contains(z))).toList();
         if (aqui.isEmpty()) aqui = ok.stream().filter(p -> zonas.stream().anyMatch(z -> Lectura.plano(p.descripcion).contains(z))).toList();
         if (aqui.isEmpty()) aqui = ok.stream().filter(p -> zonas.stream().anyMatch(z -> Busqueda.zonaParecida(z, p.zona + " " + p.titulo))).toList();
-        List<Propiedad> r = aqui.stream().sorted(Comparator.comparingLong((Propiedad p) -> -zonas.stream().filter(z -> Lectura.plano(p.zona + " " + p.titulo).contains(z)).count()).thenComparingLong(p -> -coincide(p, gustos)).thenComparing(p -> p.precio, Comparator.reverseOrder()).thenComparing(p -> p.id)).limit(Math.clamp(cuantas, MINIMO, MAXIMO)).toList();
-        return new Eleccion(r, ok.size() - aqui.size(), caras.size(), caras.stream().map(p -> p.precio).min(Comparator.naturalOrder()).orElse(null));
+        List<Propiedad> r = aqui.stream().sorted(Comparator.comparingLong((Propiedad p) -> -zonas.stream().filter(z -> Lectura.plano(p.zona + " " + p.titulo).contains(z)).count()).thenComparing(p -> zonas.isEmpty() && !Lectura.plano(p.zona).contains("cuernavaca")).thenComparingLong(p -> -coincide(p, gustos)).thenComparing(p -> p.precio, Comparator.reverseOrder()).thenComparing(p -> p.id)).limit(Math.clamp(cuantas, MINIMO, MAXIMO)).toList();
+        return new Eleccion(r, ok.size() - aqui.size(), caras.size(), caras.stream().map(p -> p.precio).min(Comparator.naturalOrder()).orElse(null), nivel == 1);
     }
     /** Lo que la ficha no dice no se da por cumplido. */
     private static boolean cabe(Object pide, BigDecimal tiene) { BigDecimal n = numero(pide); return n == null || tiene != null && tiene.compareTo(n) >= 0; }

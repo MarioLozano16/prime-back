@@ -1,6 +1,6 @@
 # Estado actual
 
-23 de diciembre de 2026.
+24 de diciembre de 2026.
 
 - API: `https://jlprime-api.onrender.com` (plan `0.5c-512mb`, de pago: ya no se duerme).
 - CRM: `https://prime-front-drab.vercel.app`. Entrada de demostración sin contraseña, solo con datos ficticios (`JLPRIME_DEMO`).
@@ -13,7 +13,7 @@
 - Clientes que 21Online ya asignó: el sistema los respeta si se importa la lista (teléfono y asesor). 21Online no la exporta; mientras tanto no hay forma automática de saberlo.
 - Los reportes de las 9:00 y 20:30 se guardan siempre y, en el piloto, van al número autorizado con la marca «piloto».
 - El inventario, el directorio y las guardias reales se importaron desde el CRM con cuenta de administrador.
-- El número institucional sigue en su servicio actual. El piloto para un solo teléfono está publicado y apagado: `PILOTO-ZERNIO.md`.
+- El número institucional sigue en su servicio actual. El piloto está encendido solo para el teléfono autorizado de Dirección y contestó por primera vez en real el 24-dic-2026: `PILOTO-ZERNIO.md`.
 - Messenger, Instagram, formularios y comentarios: publicados y apagados (`REDES_ENABLED=false`) hasta conectar la página.
 - Cloudinary conectado. Las fotos se copian después de importar el inventario.
 

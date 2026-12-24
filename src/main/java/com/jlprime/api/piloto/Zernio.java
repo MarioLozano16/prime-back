@@ -21,6 +21,7 @@ public class Zernio {
         /** No se sabe si el mensaje salió. La guía de Zernio pide revisar la conversación, no repetirlo. */
         public boolean dudoso() { return codigo == 0 || codigo >= 500 || codigo == 409 && getMessage().contains("idempotency_conflict"); }
     }
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Zernio.class);
     private final RestClient http, archivos; private final String llave; private final ObjectMapper json = new ObjectMapper();
     public Zernio(@Value("${jlprime.zernio.api-key:}") String llave, @Value("${jlprime.zernio.url:https://api.zernio.com/v2}") String url) {
         this.llave = llave.strip();
@@ -56,6 +57,7 @@ public class Zernio {
     /** Con la misma clave, Zernio devuelve el primer resultado en vez de enviar otra vez. */
     private List<String> enviar(Object cuerpo, MediaType tipo, String clave) {
         JsonNode r = hacer(() -> http.post().uri("/messages").header("Authorization", "Bearer " + llave).header("Idempotency-Key", clave).contentType(tipo).body(cuerpo).retrieve().body(String.class));
+        for (String k : List.of("warnings", "partialFailure")) if (!r.path(k).isMissingNode() && !r.path(k).isNull() && !(r.path(k).isArray() && r.path(k).isEmpty()) && !(r.path(k).isBoolean() && !r.path(k).asBoolean())) LOG.warn("Zernio aceptó un mensaje con reparos: {} {}", k, r.path(k).isArray() ? r.path(k).valueStream().map(x -> x.path("code").asString("?").replaceAll("[^a-z_]", "")).toList() : "");
         var ids = new LinkedHashSet<String>(); r.path("messageIds").forEach(x -> ids.add(x.asString(""))); ids.add(r.path("messageId").asString("")); ids.remove(""); return List.copyOf(ids);
     }
     private JsonNode hacer(java.util.function.Supplier<String> x) {

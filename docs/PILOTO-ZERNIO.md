@@ -29,8 +29,11 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 ## Reglas de atención
 
 - De 3 a 5 propiedades por ronda y máximo 3 rondas; no repite ni rellena. No pasa del presupuesto sin permiso; con permiso, hasta 10 % arriba.
-- Cada propiedad va en un mensaje con su ficha en PDF, precio, dos cualidades y liga. Si cambia de precio o se cancela antes de salir, no sale.
+- Cada propiedad va en un mensaje con su foto de portada, precio, dos cualidades y liga. La ficha en PDF sale una vez, cuando la propiedad le interesa; si no hay foto o WhatsApp no la acepta, sale desde el principio. Si cambia de precio o se cancela antes de salir, no sale.
 - Aviso de privacidad en el primer mensaje, una sola vez.
+- Tipo de inmueble: se busca la palabra entera («hospital» no es «hospitalidad») y se distingue lo que es, lo que su anuncio dice que podría adaptarse y lo que solo tiene cerca. Lo adaptable se ofrece solo si no queda nada que lo sea, y se aclara.
+- El nombre de WhatsApp se usa como referencia, no como dato confirmado.
+- Entregar solo registra la solicitud: el servidor detiene frases como «le comunico con un asesor» o «ya le avisé», porque Salvia no ve si 21Online avisó.
 - Citas: solo se registran como solicitud.
 - Al entregar, el cliente recibe un resumen natural en el chat, que la asesora ve en 21Online. El resumen interno se queda en Salvia.
 - Todo mensaje de la IA pasa por un filtro que detiene código, claves, instrucciones y datos no verificados. Si falla dos veces, va un mensaje seguro.
@@ -62,3 +65,12 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 ## Por qué el número institucional no se puede aislar (23 dic 2026)
 
 21Online asigna y avisa por su cuenta con cada contacto nuevo, sin pasar por Salvia, y quien ve el canal puede contestar. La cuenta de Dirección no puede consultar quién recibe esos mensajes (403). La prueba completa se hace en «Prueba aislada», en Inteligencia: mismo motor, inventario y reglas, sin Zernio.
+
+## Canalizar sin una persona ni una computadora encendida
+
+Revisado el 24 de diciembre de 2026.
+
+- **Zernio** no documenta cómo asignar una conversación a alguien del equipo, dejar una nota interna en ella ni avisar a un usuario. Solo permite etiquetas y notas del contacto.
+- **21Online**: hace falta la «API Externa», con permiso para reasignar un prospecto y dejar una nota. No está habilitada. «Fuentes de leads» sirve para mandar prospectos nuevos; no se ha probado y podría duplicar al cliente.
+- **Salvia** ya sabe a quién le toca y corre sola en Render. Puede avisar por WhatsApp desde el número propio del bot, pero eso no reasigna en 21Online.
+- No se usa la sesión de una persona ni un navegador automático en el servidor.

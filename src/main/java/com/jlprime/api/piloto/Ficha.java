@@ -27,6 +27,8 @@ public class Ficha {
         for (String u : fotos.paraEnviar(p.id, 1)) try { byte[] b = http.get().uri(java.net.URI.create(u.replace("w_1600", "w_900"))).retrieve().body(byte[].class); if (b != null && b.length < 1_500_000) return b; } catch (RuntimeException e) { }
         return null;
     }
+    /** La portada que acompaña a la opción; null si no hay. */
+    public String foto(Propiedad p) { return fotos.paraEnviar(p.id, 1).stream().findFirst().orElse(null); }
     public byte[] pdf(Propiedad p) { return pdf(p, portada(p)); }
     static byte[] pdf(Propiedad p, byte[] foto) {
         try (var d = new PDDocument(); var salida = new ByteArrayOutputStream()) {

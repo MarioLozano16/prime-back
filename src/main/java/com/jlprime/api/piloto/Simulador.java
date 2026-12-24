@@ -79,7 +79,7 @@ public class Simulador {
     /** Solo para el teléfono autorizado o el ensayo. Jamás para un cliente. */
     public String diagnostico(Piloto.Caso c, List<Map<String, Object>> opciones) {
         Resultado r = decidir(c); Map<String, Object> p = c.perfil(); List<Propiedad> si = confirmadas(c); var x = new ArrayList<String>(); x.add(c.simulado() ? "🧪 SIMULACIÓN DE ASIGNACIÓN\n" : "🧪 PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n");
-        x.add("Cliente: " + p.getOrDefault("nombre", "Sin nombre todavía")); x.add("Operación: " + operacion(p));
+        x.add("Cliente: " + (p.get("nombre") != null ? p.get("nombre") : c.contacto() != null ? c.contacto() + " (así aparece en WhatsApp)" : "Sin nombre todavía")); x.add("Operación: " + operacion(p));
         if (si.isEmpty()) x.add("Inmueble: ninguno confirmado"); else { Propiedad q = si.getFirst(); x.add("Inmueble: " + q.tipo + " en " + q.zona); x.add("ID: " + Recomendador.clave(q)); x.add("Precio: " + (q.precioOculto ? "no se publica" : Recomendador.precio(q))); if (si.size() > 1) x.add("También le interesan: " + si.stream().skip(1).map(Recomendador::clave).collect(Collectors.joining(", "))); }
         x.add((r.asesorId == null ? "Pasaría a: " : "Asesor propuesto: ") + r.quien); x.add("Motivo: " + r.motivo); x.add("Disponibilidad: " + r.disponibilidad);
         boolean cita = c.cita() != null && !"CANCELADA".equals(c.cita().get("estado")); x.add("Nivel de interés: " + (cita ? "Alto" : si.isEmpty() ? "Inicial" : "Medio")); x.add("Siguiente acción: " + (cita ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"));
