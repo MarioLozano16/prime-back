@@ -11,6 +11,7 @@ public class SinAcceso21 implements Destino21 {
     @Override public String falta() { return FALTA; }
     @Override public List<Expediente> buscar(String telefono) { throw new Error(FALTA, false); }
     @Override public void anotar(String expediente, String nota) { throw new Error(FALTA, false); }
+    @Override public void recordar(String expediente, Asesor asesor, String texto) { throw new Error(FALTA, false); }
     @Override public void asignar(String expediente, Asesor asesor) { throw new Error(FALTA, false); }
     @Override public Aviso aviso(String expediente, Asesor asesor) { return Aviso.SIN_DATO; }
 }

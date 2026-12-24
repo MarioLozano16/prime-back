@@ -57,7 +57,7 @@ public class Seguridad {
             .csrf(c -> c.spa().ignoringRequestMatchers("/api/webhooks/**", "/api/v1/webhooks/**"))      // el webhook se protege con la firma de Meta
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
-                .requestMatchers("/actuator/health/**", "/api/webhooks/**", "/api/v1/webhooks/**", "/api/v1/auth/**", "/ws", "/error").permitAll()
+                .requestMatchers("/actuator/health/**", "/api/webhooks/**", "/api/v1/webhooks/**", "/api/v1/auth/**", "/api/v1/seleccion/**", "/ws", "/error").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().denyAll())
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .addFilterBefore(new Filtro(jwt, usuarios, sesiones, reloj, cfg.demo()), UsernamePasswordAuthenticationFilter.class)

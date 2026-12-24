@@ -50,7 +50,8 @@
 | BAJA y queja lo callan; se pausa por conversación o en general; calla 24 horas si escribe una persona, o una hora con la oficina cerrada | Probada |
 | Colega: comisión 50 % | Implementada |
 | Notas de voz: se transcriben | Implementada, sin probar con audio real |
-| Página de opciones con Me gusta / No me gusta | Pendiente |
+| Piloto institucional: 3 propiedades exactas por ronda, hasta 3 rondas, y página para marcar favoritas | Probada con IA simulada |
+| Piloto institucional: recordatorios al captador a los 10 y 18, relevo a los 25 y rotación de guardia en 21Online | Probada con conexión simulada; falta la credencial |
 | Red Century 21 y EasyBroker en las opciones | Pendiente |
 | Agente de IA que conversa y usa herramientas; las reglas fijas son respaldo | Probada con IA simulada; falta OpenAI real |
 | Límite de gasto de OpenAI | Probada |

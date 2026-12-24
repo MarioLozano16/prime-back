@@ -1,4 +1,4 @@
-# Solicitud para 21Online (sin enviar)
+# Solicitud para 21Online (enviada el 24-dic-2026, folio #1010, abierta)
 
 21Online › ícono «?» › Reportar problema. Área: Soporte técnico. Prioridad: Normal. Quitar la captura de pantalla adjunta.
 

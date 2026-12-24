@@ -28,15 +28,25 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 
 ## Reglas de atención
 
-- De 3 a 5 propiedades por ronda y máximo 3 rondas; no repite ni rellena. No pasa del presupuesto sin permiso; con permiso, hasta 10 % arriba.
-- Cada propiedad va en un mensaje con su foto de portada, precio, dos cualidades y liga. La ficha en PDF sale una vez, cuando la propiedad le interesa; si no hay foto o WhatsApp no la acepta, sale desde el principio. Si cambia de precio o se cancela antes de salir, no sale.
+- Exactamente 3 propiedades por ronda y máximo 3 rondas (9 en total); no repite ni rellena. Si hay menos de 3 no manda nada: dice cuántas cumplen y pide permiso para ampliar zona, presupuesto (hasta 10 %) o tipo. Si el cliente prefiere no ampliar, o ya no hay qué ampliar, manda solo las que sí cumplen.
+- La ronda sale en un solo mensaje: saludo, lista numerada con zona y precio, y el enlace a la página de selección. Lo arma el servidor, así que la cantidad y los precios coinciden con la página. Si una se cancela o cambia de precio antes de salir, se vuelve a elegir la ronda completa.
+- La propiedad que pide por chat va en su propio mensaje con foto, precio, dos cualidades y liga. La ficha en PDF sale por chat una vez, cuando dice ahí que le interesa; en la página está desde el principio.
 - Aviso de privacidad en el primer mensaje, una sola vez.
-- Tipo de inmueble: se busca la palabra entera («hospital» no es «hospitalidad») y se distingue lo que es, lo que su anuncio dice que podría adaptarse y lo que solo tiene cerca. Lo adaptable se ofrece solo si no queda nada que lo sea, y se aclara.
+- Tipo de inmueble: se busca la palabra entera («hospital» no es «hospitalidad») y se distingue lo que es, lo que su anuncio dice que podría adaptarse y lo que solo tiene cerca. Lo adaptable se ofrece si no queda nada que lo sea o si el cliente lo acepta, y se aclara.
 - El nombre de WhatsApp se usa como referencia, no como dato confirmado.
 - Entregar solo registra la solicitud: el servidor detiene frases como «le comunico con un asesor» o «ya le avisé», porque Salvia no ve si 21Online avisó.
 - Citas: solo se registran como solicitud.
 - Al entregar, el cliente recibe un resumen natural en el chat, que la asesora ve en 21Online. El resumen interno se queda en Salvia.
 - Todo mensaje de la IA pasa por un filtro que detiene código, claves, instrucciones y datos no verificados. Si falla dos veces, va un mensaje seguro.
+
+## Página de selección
+
+`/seleccion/<llave>` en el sitio; API en `/api/v1/seleccion/<llave>` (`Seleccion.java`). Sin cuenta: la llave es de 24 bytes al azar, dura 15 días y solo abre esa ronda. Muestra fotos, medidas, hasta dos cualidades tomadas de la ficha (si no dice nada, no se inventan), lo que hay que considerar y el PDF. No lleva teléfono, nombre ni datos del asesor.
+
+- El cliente marca favoritas y descartadas, o «Ninguna me convenció», con comentario opcional. Puede corregirlo hasta 10 veces.
+- La página solo guarda. Lo aplica el piloto en su vuelta, con los mismos candados: si hay paro no hace nada, y si ya atiende una persona se registra pero el bot no contesta.
+- Una favorita ahí cuenta como interés confirmado. Marcar en la página no abre la ventana de 24 horas de WhatsApp.
+- Una prueba nueva cierra las páginas de la anterior. La IA nunca ve la llave.
 
 ## Activar
 
@@ -79,5 +89,7 @@ Revisado el 24 de diciembre de 2026.
 ### Cola de entregas
 
 `piloto_canalizacion` guarda una entrega por prueba, con su estado, intentos y nota comercial; tras un reinicio sigue donde iba. `Canalizador` busca el expediente por teléfono completo, deja la nota una sola vez (lleva folio), asigna y relee el expediente antes de decir que quedó. Si ya lo atiende otra persona no se lo quita. Tras cinco fallas queda en `ERROR_ASIGNACION` y avisa al teléfono autorizado.
+
+**Recordatorios y relevo** (V21). El captador recibe al cliente aunque no esté de guardia. Mientras nadie atienda: recordatorio a los 10 y 18 minutos; a los 25, último aviso y pasa a la guardia; de ahí rota entre quienes están de guardia. Los tiempos son los de Ajustes (`captador_*`, `guardia_*`). El de la guardia es de 10 minutos **provisional**: Dirección no lo ha confirmado. El reloj corre solo en horario de oficina. Se cancela si el asesor atiende, si una persona contesta en el chat o si alguien cambia al asesor en 21Online. A un cliente que ya era de su asesor no se le cambia: se avisa a Dirección. Si nadie de guardia puede, decide la oficina. Todo pasa dentro de 21Online, nunca por el teléfono personal del asesor. Probado con una conexión simulada: **en real no corre** hasta tener la credencial.
 
 La conexión es `Destino21`. Hoy solo existe `SinAcceso21`: la entrega queda en `PENDIENTE_ASIGNACION` y no se asigna ni se avisa a nadie. Agregar la conexión no la enciende: además hace falta `C21_ASSIGN_ENABLED=true`. Lo que esperó más de dos horas no se manda solo, porque pudo asignarse a mano. Las notas de 21Online admiten 500 letras (visto el 24-dic-2026); la nuestra va en partes con folio. Mientras tanto Dirección asigna en 21Online y lo marca en la pantalla del piloto. Al recibir la credencial se escribe la conexión real y se reemplaza esa clase. La solicitud está en `TICKET-21ONLINE.md`.

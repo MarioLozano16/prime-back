@@ -11,6 +11,7 @@ import java.time.*;
 import java.time.format.TextStyle;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.*;
@@ -28,7 +29,9 @@ public class Conversador {
         - Registra con registrar_perfil todo dato nuevo antes de contestar. Si cambia el presupuesto o la zona, manda solo eso: lo demás se conserva. El precio de un anuncio no es el presupuesto del cliente. Distingue lo indispensable de lo deseable.
         - No inventes preferencias ni las supongas. No repitas preguntas ya contestadas. Una sola pregunta por mensaje.
         - Una propiedad se identifica solo por su clave, su liga o el anuncio. Si solo dan una zona o descripción, busca; no adivines.
-        - Para proponer opciones usa recomendar: el sistema manda cada propiedad en su propio mensaje con precio, liga y ficha. En «mensaje» va una frase que las presenta y en «cierre» la pregunta de cuál le gustó. No repitas ahí sus datos ni digas cuántas son.
+        - Para proponer opciones usa recomendar: el sistema manda en un solo mensaje la lista con zona y precio y el enlace a una página con fotografías y fichas, donde el cliente marca sus favoritas. En «mensaje» va solo la frase que las presenta, con su nombre si lo sabes, por ejemplo «Nora, seleccioné tres casas en Cuernavaca que podrían interesarle. 🏡». No repitas ahí precios ni datos, y deja «cierre» en null.
+        - Cada ronda lleva exactamente 3 propiedades. Si recomendar dice que hay menos, no se envió nada: dile con franqueza cuántas cumplen y pide permiso para ampliar un solo criterio, el que más ayude según la nota. Nunca completes con algo que no pidió. Si prefiere no ampliar, vuelve a usar recomendar con solo_estas en true.
+        - Un mensaje que empieza con «Desde la página de selección» es lo que marcó el cliente y ya quedó registrado: no uses reaccionar ni confirmar_interes. Si le interesó alguna, agradece y pregunta si quiere visitarla o qué le gustaría saber. Si ninguna le convenció, pregunta qué le faltó antes de proponer otra ronda. Si dejó un comentario, regístralo en su perfil.
         - Son hasta 3 rondas. No propongas otra sin saber qué le pareció la anterior. Registra con reaccionar cuáles le gustaron o descartó y por qué. «La segunda» es el lugar dentro de la última ronda; usa el número que ves en la lista.
         - Si quiere visitar, no mandes más opciones: pregunta día y hora, registra con solicitar_cita y entrega. Nunca des una cita por confirmada: la confirma el asesor.
         - Usa entregar cuando pida una persona, quiera visitar, se acaben las 3 rondas, pida opciones de Mercado Libre, Inmuebles24, Trovit u otra inmobiliaria, quiera negociar, haya que validar documentos, tenga una queja o necesite algo que no puedes resolver. En ese mismo mensaje resume con naturalidad lo que busca, las opciones que eligió y qué sigue. Entregar solo registra la solicitud: di «ya registré su solicitud para que un asesor le dé seguimiento por este medio». Nunca digas que lo comunicas, transfieres o canalizas, que ya se avisó o asignó a alguien, ni cuándo le contestarán: eso todavía no se ha comprobado.
@@ -43,22 +46,22 @@ public class Conversador {
         - Si nombra una propiedad, calle o edificio, usa buscar_por_nombre. Nunca digas que no hay algo sin haberlo buscado así y con recomendar.
         - Si las opciones vienen como adaptables, no son lo que pidió: dilo con claridad y nunca las presentes como si lo fueran.
         - nombre_en_whatsapp es como aparece su contacto. Puedes dirigirte así una vez, con naturalidad; si te da otro nombre, usa y registra ese.
-        - Cada opción sale con su foto de portada; la ficha en PDF sale sola en cuanto le interesa una propiedad. No anuncies envíos que no pediste.
+        - Si pide el detalle de una propiedad, usa consultar_propiedad con enviar. La ficha en PDF sale sola en cuanto diga por chat que le interesa. No anuncies envíos que no pediste.
         - Si en un paso solo registras datos, manda en ese mismo paso responder_cliente.
         """;
     private static Map<String, Object> varios(String que) { return Map.of("type", List.of("array", "null"), "items", Map.of("type", "string"), "description", que); }
     private static Map<String, Object> si(String que) { return Map.of("type", List.of("boolean", "null"), "description", que); }
     private static final List<String> TEXTOS = List.of("motivo_contacto", "nombre", "operacion", "tipo_inmueble", "moneda", "forma_pago", "plazo", "preferencia_contacto", "siguiente_paso"), NUMEROS = List.of("presupuesto", "recamaras", "banos", "estacionamientos", "superficie_m2"),
-        LISTAS = List.of("zonas", "indispensables", "deseables", "descarta", "objeciones", "quien_mas_decide"), PERMISOS = List.of("acepta_exceder", "acepta_otras_zonas", "sin_maximo"), DUENO = List.of("ubicacion", "terreno_m2", "construccion_m2", "distribucion", "estado_del_inmueble", "precio_esperado", "ocupacion", "urgencia", "relacion_con_el_inmueble");
+        LISTAS = List.of("zonas", "indispensables", "deseables", "descarta", "objeciones", "quien_mas_decide"), PERMISOS = List.of("acepta_exceder", "acepta_otras_zonas", "acepta_adaptables", "sin_maximo"), DUENO = List.of("ubicacion", "terreno_m2", "construccion_m2", "distribucion", "estado_del_inmueble", "precio_esperado", "ocupacion", "urgencia", "relacion_con_el_inmueble");
     static final List<Map<String, Object>> TODAS = List.of(
         f("registrar_perfil", "Guarda lo que el cliente dijo. Manda null en lo que no dijo; lo que ya estaba se conserva.",
             "motivo_contacto", texto("INFORMACION, COMPRAR, RENTAR, INVERTIR, VENDER, DAR_EN_RENTA, ASESOR, CITA, COLEGA, SEGUIMIENTO, DIRECCION o QUEJA"), "nombre", texto("Nombre que dio de sí mismo"), "operacion", texto("VENTA si busca comprar, RENTA si busca rentar. Solo para quien busca"), "tipo_inmueble", texto("Casa, Departamento, Terreno, Local…"),
-            "zonas", varios("Zonas o colonias con nombre; reemplaza a las anteriores. Si solo acepta ver otras, manda null aquí y usa acepta_otras_zonas"), "presupuesto", numero("Máximo del cliente, en unidades: 2 millones = 2000000. Si no lo dijo para este inmueble, null"), "moneda", texto("MXN o USD"), "acepta_exceder", si("true solo si autorizó expresamente ver opciones arriba de su presupuesto"), "acepta_otras_zonas", si("true solo si aceptó ver otras zonas"), "sin_maximo", si("true solo si dijo expresamente que no tiene presupuesto máximo"),
+            "zonas", varios("Zonas o colonias con nombre; reemplaza a las anteriores. Si solo acepta ver otras, manda null aquí y usa acepta_otras_zonas"), "presupuesto", numero("Máximo del cliente, en unidades: 2 millones = 2000000. Si no lo dijo para este inmueble, null"), "moneda", texto("MXN o USD"), "acepta_exceder", si("true solo si autorizó expresamente ver opciones arriba de su presupuesto"), "acepta_otras_zonas", si("true solo si aceptó ver otras zonas"), "acepta_adaptables", si("true solo si aceptó ver inmuebles que podrían adaptarse a lo que busca"), "sin_maximo", si("true solo si dijo expresamente que no tiene presupuesto máximo"),
             "recamaras", numero("Mínimo indispensable"), "banos", numero("Mínimo indispensable"), "estacionamientos", numero("Mínimo indispensable"), "superficie_m2", numero("Mínimo indispensable"), "indispensables", varios("Lo que no puede faltar; lista completa"), "deseables", varios("Lo que le gustaría; lista completa"), "descarta", varios("Zonas o cosas que no aceptaría; lista completa"),
             "forma_pago", texto("Contado, crédito bancario, Infonavit…"), "plazo", texto("Para cuándo"), "quien_mas_decide", varios("Quién más participa"), "objeciones", varios("Dudas u objeciones; lista completa"), "preferencia_contacto", texto("Cómo y cuándo prefiere que lo busquen"), "siguiente_paso", texto("Siguiente paso acordado"),
             "propietario", Map.of("type", List.of("object", "null"), "description", "Solo si quiere vender o dar en renta su inmueble", "properties", dueno(), "required", DUENO, "additionalProperties", false),
             "olvidar", varios("Nombres de campos que el cliente retiró, por ejemplo recamaras. No lo uses al cambiar de tipo de inmueble: manda el tipo nuevo y la búsqueda anterior se guarda sola")),
-        f("recomendar", "Elige del inventario de 3 a 5 propiedades que cumplen el perfil y las deja listas para enviar. Primero registra el perfil.", "cantidad", numero("De 3 a 5")),
+        f("recomendar", "Elige del inventario las 3 propiedades que mejor cumplen el perfil y las deja listas para enviar. Primero registra el perfil.", "solo_estas", si("true solo si ya le dijo que hay menos de tres y el cliente prefirió verlas sin ampliar nada")),
         f("consultar_propiedad", "Ficha vigente de una propiedad.", "clave", exige("Clave o número de la liga"), "enviar", Map.of("type", "boolean", "description", "true para mandarle su ficha en PDF y liga")),
         f("buscar_por_nombre", "Encuentra una propiedad concreta cuando el cliente la menciona por su nombre, calle, dirección o una frase del anuncio. Úsala antes de decir que no existe.", "texto", exige("Nombre, calle o frase, sin adornos")),
         f("reaccionar", "Registra qué le pareció una opción ya enviada.", "numero", Map.of("type", "integer", "description", "Número de la opción en la lista"), "reaccion", una("Qué dijo", "FAVORITA", "DESCARTADA"), "motivo", texto("Por qué, con sus palabras")),
@@ -75,7 +78,7 @@ public class Conversador {
     public Conversador(OpenAi ia, Repos.Prompts prompts, Repos.Propiedades propiedades, Recomendador recomendador, Cloudinary fotos, JdbcTemplate jdbc, Reloj reloj, Simulador simulador) { this.simulador = simulador; this.ia = ia; this.prompts = prompts; this.propiedades = propiedades; this.recomendador = recomendador; this.fotos = fotos; this.jdbc = jdbc; this.reloj = reloj; }
 
     /** Lo que se va juntando mientras piensa. */
-    private static class Mesa { List<Propiedad> opciones = new ArrayList<>(); int ronda; List<String[]> fotos = new ArrayList<>(); List<Propiedad> pdfs = new ArrayList<>(); String entrega, mensaje, cierre; }
+    private static class Mesa { List<Propiedad> opciones = new ArrayList<>(), seleccion = new ArrayList<>(); int ronda; List<String[]> fotos = new ArrayList<>(); List<Propiedad> pdfs = new ArrayList<>(); String entrega, mensaje, cierre; }
 
     public Piloto.Turno pensar(Piloto.Caso c, List<Piloto.Mensaje> todos, List<Map<String, Object>> opciones) {
         List<Object> base = new ArrayList<>(); var conocido = new StringBuilder(); boolean saludoOficina = todos.stream().anyMatch(m -> m.autor().equals("SISTEMA"));
@@ -108,14 +111,14 @@ public class Conversador {
             if (mesa.mensaje == null && !suelto.toString().isBlank()) mesa.mensaje = suelto.toString().strip();
             if (seguir || mesa.mensaje == null) continue;
             String mal = Filtro.reparo(mesa.mensaje, conocido.toString()); if (mal == null && mesa.cierre != null) mal = Filtro.reparo(mesa.cierre, conocido.toString());
-            if (mesa.entrega != null && mesa.entrega.startsWith("SIN_INVENTARIO") && !mesa.opciones.isEmpty()) mesa.entrega = null;       // primero que diga qué le parecen
-            if (mal == null && !repite && mesa.ronda > 0 && mesa.mensaje.matches("(?s).*\\$\\s?\\d.*")) { repite = true; entrada.add(Map.of("role", "developer", "content", "Esa respuesta no se envió: repite datos de propiedades que ya salen cada una en su propio mensaje. Escríbela de nuevo con responder_cliente en una sola frase que las presente, sin precios, y la pregunta en «cierre».")); continue; }
+            if (mesa.entrega != null && mesa.entrega.startsWith("SIN_INVENTARIO") && mesa.ronda > 0) mesa.entrega = null;       // primero que diga qué le parecen
+            if (mal == null && !repite && mesa.ronda > 0 && mesa.mensaje.matches("(?s).*\\$\\s?\\d.*")) { repite = true; entrada.add(Map.of("role", "developer", "content", "Esa respuesta no se envió: repite datos que ya salen en la lista. Escríbela de nuevo con responder_cliente en una sola frase que las presente, sin precios.")); continue; }
             String promesa = mal != null ? null : promete(mesa.mensaje) ? "mensaje" : mesa.cierre != null && promete(mesa.cierre) ? "cierre" : null;
             if (promesa != null) {
                 if (!corregido) mal = "promete algo que no se ha comprobado; lo cierto es que registraste su solicitud para que un asesor le dé seguimiento";
                 else { mesa.mensaje = mesa.entrega != null || c.estado().equals("ENTREGADO") ? SOLICITUD : "Con gusto le ayudo. ¿Desea que registre su solicitud para que un asesor le dé seguimiento por este medio?"; if (promesa.equals("cierre")) mesa.cierre = null; }
             }
-            if (mal == null) return new Piloto.Turno(mesa.mensaje, List.copyOf(mesa.opciones), mesa.ronda, List.copyOf(mesa.fotos), List.copyOf(mesa.pdfs), mesa.opciones.isEmpty() ? null : mesa.cierre == null ? "¿Cuál le llamó más la atención?" : mesa.cierre, mesa.entrega);
+            if (mal == null) return new Piloto.Turno(mesa.mensaje, List.copyOf(mesa.opciones), List.copyOf(mesa.seleccion), mesa.ronda, List.copyOf(mesa.fotos), List.copyOf(mesa.pdfs), mesa.ronda > 0 || mesa.opciones.isEmpty() ? null : mesa.cierre == null ? "¿Le gustaría visitarla o tiene alguna duda?" : mesa.cierre, mesa.entrega);
             if (corregido) throw new OpenAi.Error("Se descartó la respuesta: " + mal, false);
             corregido = true; entrada.add(Map.of("role", "developer", "content", "Esa respuesta no se envió: " + mal + ". Lo demás ya quedó hecho, no lo repitas. Escríbela de nuevo con responder_cliente, solo con datos que sí tengas."));
         }
@@ -125,7 +128,7 @@ public class Conversador {
     private static final Pattern PROMESA = Pattern.compile("\\b(le|te|lo|la) (comunico|comunicare|paso|pasare|transfiero|transferire|conecto|conectare|canalizo|canalizare|enlazo) (con|a)\\b|\\bya (le |se )?(avise|avisamos|aviso|notifique|notifico|asigne|asigno|canalice|canalizo|informe a|esta (avisad|asignad|enterad))|\\b(ha sido|fue|quedo) (asignad|canalizad|notificad|transferid)|\\basesora? (ya|lo|la|le|se) (esta|contactara|atendera|llamara|escribira|respondera|comunicara)|\\ben (breve|unos minutos|un momento|seguida)\\b");
     static boolean promete(String t) { return PROMESA.matcher(Lectura.plano(t)).find(); }
     static final String SOLICITUD = "Con gusto. Ya registré su solicitud para que un asesor le dé seguimiento por este medio.";
-    private static String limpio(String t) { String x = Filtro.sinContacto(t.replaceAll("\\n\\nAviso de privacidad: \\S+", "")); return x.substring(0, Math.min(3000, x.length())); }
+    private static String limpio(String t) { String x = Filtro.sinContacto(t.replaceAll("\\n\\nAviso de privacidad: \\S+", "").replaceAll("https?://\\S+/seleccion/\\S+", "[enlace a la selección]")); return x.substring(0, Math.min(3000, x.length())); }
 
     private Map<String, Object> perfil(long id) { return json.readValue(jdbc.queryForObject("select perfil::text from piloto_caso where id = ?", String.class, id), new tools.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() { }); }
     private void guardar(long id, String campo, Map<String, Object> v) { jdbc.update("update piloto_caso set " + (campo.equals("cita") ? "cita" : "perfil") + " = ?::jsonb where id = ?", json.writeValueAsString(v), id); }
@@ -151,7 +154,7 @@ public class Conversador {
             case "registrar_perfil" -> registrar(c, a);
             case "recomendar" -> recomendar(c, mesa, a, opciones);
             case "consultar_propiedad" -> {
-                Propiedad p = propiedad(s(a, "clave")); if (a.path("enviar").asBoolean(false) && Recomendador.impedimento(p) == null && mesa.opciones.stream().noneMatch(x -> x.id.equals(p.id))) { mesa.opciones.add(p); hoja(mesa, p); }
+                Propiedad p = propiedad(s(a, "clave")); if (a.path("enviar").asBoolean(false) && Recomendador.impedimento(p) == null && Stream.concat(mesa.opciones.stream(), mesa.seleccion.stream()).noneMatch(x -> x.id.equals(p.id))) { mesa.opciones.add(p); hoja(mesa, p); }
                 yield ficha(p);
             }
             case "buscar_por_nombre" -> {
@@ -180,8 +183,8 @@ public class Conversador {
     }
     private static void hoja(Mesa mesa, Propiedad p) { if (Recomendador.impedimento(p) == null && mesa.pdfs.stream().noneMatch(x -> x.id.equals(p.id))) mesa.pdfs.add(p); }
     /** En orden: si le interesan varias, manda la primera que confirmó. */
-    private void confirma(long id, String clave, boolean si) { Map<String, Object> p = perfil(id); var l = new ArrayList<>(Recomendador.lista(p.get("confirmadas"))); if (!si) l.remove(clave); else if (!l.contains(clave)) l.add(clave); p.put("confirmadas", l); guardar(id, "perfil", p); }
-    private static final List<String> DE_LA_BUSQUEDA = List.of("operacion", "tipo_inmueble", "zonas", "acepta_otras_zonas", "presupuesto", "sin_maximo", "acepta_exceder", "recamaras", "banos", "estacionamientos", "superficie_m2", "indispensables", "deseables", "descarta");
+    void confirma(long id, String clave, boolean si) { Map<String, Object> p = perfil(id); var l = new ArrayList<>(Recomendador.lista(p.get("confirmadas"))); if (!si) l.remove(clave); else if (!l.contains(clave)) l.add(clave); p.put("confirmadas", l); guardar(id, "perfil", p); }
+    private static final List<String> DE_LA_BUSQUEDA = List.of("operacion", "tipo_inmueble", "zonas", "acepta_otras_zonas", "acepta_adaptables", "presupuesto", "sin_maximo", "acepta_exceder", "recamaras", "banos", "estacionamientos", "superficie_m2", "indispensables", "deseables", "descarta");
     private static String busqueda(Object tipo, Object op) { return tipo == null ? null : Busqueda.familia(tipo.toString()) + "_" + op; }
     /** Cada tipo de inmueble es otra búsqueda: la anterior se guarda completa y no contagia presupuesto ni recámaras. Devuelve lo que se apartó. */
     @SuppressWarnings("unchecked") private static Map<String, Object> cambia(Map<String, Object> p, String tipo, String op) {
@@ -208,12 +211,20 @@ public class Conversador {
         if (p.get("operacion") == null) throw new IllegalArgumentException("Falta saber si busca comprar o rentar");
         if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo")) && !"COMERCIAL".equals(Busqueda.familia((String) p.get("tipo_inmueble"))) && Recomendador.lista(p.get("zonas")).isEmpty()) throw new IllegalArgumentException("Falta la zona o el presupuesto: pregunta uno de los dos");
         var vistas = new HashSet<Long>(); opciones.forEach(o -> vistas.add(((Number) o.get("propiedad_id")).longValue()));
-        var e = recomendador.elegir(p, vistas, a.path("cantidad").asInt(Recomendador.MINIMO)); var r = new LinkedHashMap<String, Object>();
-        mesa.opciones.removeIf(x -> e.propiedades().stream().anyMatch(y -> y.id.equals(x.id))); mesa.opciones.addAll(e.propiedades()); if (!e.propiedades().isEmpty()) mesa.ronda = van + 1;
-        r.put("opciones", e.propiedades().stream().map(this::ficha).toList()); r.put("ronda", van + 1);
+        var e = recomendador.elegir(p, vistas); int n = e.propiedades().size(); var r = new LinkedHashMap<String, Object>();
+        if (n > 0 && n < Recomendador.POR_RONDA && !(avisado(c) && (a.path("solo_estas").asBoolean(false) || ampliar(p, e).isEmpty()))) {
+            nota(c.id(), "MENOS_DE_TRES", "Solo hay " + n + ": se pide permiso para ampliar"); r.put("enviadas", 0); r.put("cumplen", n); r.put("nota", "No se envió nada: hay " + n + " y una ronda lleva 3." + ampliar(p, e) + " Dígale cuántas hay y pida permiso para ampliar un criterio. Si prefiere ver solo " + (n == 1 ? "esa" : "esas") + ", use recomendar con solo_estas en true."); return r;
+        }
+        mesa.opciones.removeIf(x -> e.propiedades().stream().anyMatch(y -> y.id.equals(x.id))); mesa.seleccion.addAll(e.propiedades()); if (n > 0) mesa.ronda = van + 1;
+        r.put("opciones", e.propiedades().stream().map(this::ficha).toList()); r.put("cuantas", n); r.put("ronda", van + 1);
         if (e.adaptables() && !e.propiedades().isEmpty()) r.put("adaptables", "No hay «" + p.get("tipo_inmueble") + "» como tal. El anuncio de estas solo dice que podrían adaptarse: acláralo en «mensaje»");
-        if (e.propiedades().size() < Recomendador.MINIMO) r.put("nota", (e.propiedades().isEmpty() ? "No hay ninguna que cumpla. No inventes." : "Solo hay estas; no se rellena.") + (e.enOtrasZonas() > 0 ? " En otras zonas hay " + e.enOtrasZonas() + ": pregunta si le interesan." : "") + (e.arriba() > 0 ? " Arriba de su presupuesto hay " + e.arriba() + ", desde $" + Recomendador.cifra(e.desde()) + ": pregunta si subiría o si no tiene un máximo." : "") + " También puedes preguntar qué requisito es flexible o entregar a un asesor para buscar en la red.");
+        if (n == 0) r.put("nota", "No hay ninguna que cumpla. No inventes." + ampliar(p, e) + " También puedes preguntar qué requisito es flexible o entregar a un asesor para buscar en la red.");
         if (e.propiedades().isEmpty()) nota(c.id(), "SIN_INVENTARIO", "Nada cumple el perfil"); return r;
+    }
+    /** Solo después de habérselo dicho al cliente en un turno anterior. */
+    private boolean avisado(Piloto.Caso c) { return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from piloto_evento e where e.caso_id = ? and e.tipo = 'MENOS_DE_TRES' and e.en >= ? and exists (select 1 from piloto_evento r where r.caso_id = e.caso_id and r.tipo = 'RESPUESTA' and r.id > e.id))", Boolean.class, c.id(), Piloto.ts(c.desde()))); }
+    private static String ampliar(Map<String, Object> p, Recomendador.Eleccion e) {
+        return (e.enOtrasZonas() > 0 ? " En otras zonas hay " + e.enOtrasZonas() + ": pregunta si le interesan." : "") + (e.arriba() > 0 ? " Arriba de su presupuesto hay " + e.arriba() + ", desde $" + Recomendador.cifra(e.desde()) + ": pregunta si subiría o si no tiene un máximo." : "") + (e.porAdaptar() > 0 ? " Hay " + e.porAdaptar() + " que no son «" + p.get("tipo_inmueble") + "» pero su anuncio dice que podrían adaptarse: pregunta si quiere verlas (acepta_adaptables)." : "");
     }
     private Object cita(Piloto.Caso c, JsonNode a) {
         String que = s(a, "accion"); var v = new LinkedHashMap<String, Object>(); Map<String, Object> antes = c.cita(); var claves = new ArrayList<String>();

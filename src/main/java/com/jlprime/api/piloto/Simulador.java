@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 public class Simulador {
     /** quien es el nombre del asesor, «Oficina», «Dirección» o la guardia siguiente. */
     public record Resultado(Long asesorId, String quien, String motivo, String disponibilidad, List<String> pasos) { }
+    static final String SUYO = "Ya es su cliente", CAPTO = "Captó el inmueble de interés confirmado";
     private final JdbcTemplate jdbc; private final Repos.Asesores asesores; private final Repos.Propiedades propiedades; private final Repos.Guardias guardias; private final Repos.Eventos eventos; private final Repos.Leads leads; private final Datos d; private final Permiso permiso;
     public Simulador(JdbcTemplate jdbc, Repos.Asesores asesores, Repos.Propiedades propiedades, Repos.Guardias guardias, Repos.Eventos eventos, Repos.Leads leads, Datos d, Permiso permiso) { this.jdbc = jdbc; this.asesores = asesores; this.propiedades = propiedades; this.guardias = guardias; this.eventos = eventos; this.leads = leads; this.d = d; this.permiso = permiso; }
 
@@ -47,7 +48,7 @@ public class Simulador {
         Asesor suyo = previo(c).orElse(null);
         if (suyo != null) {
             pasos.add("Cliente protegido: ya lo atiende " + suyo.nombre);
-            if (puede(suyo, sin)) return new Resultado(suyo.id, suyo.nombre, "Ya es su cliente" + (c.escenario().equals("EXISTENTE") ? " (relación simulada)" : ""), disponible(sin), pasos);
+            if (puede(suyo, sin)) return new Resultado(suyo.id, suyo.nombre, SUYO + (c.escenario().equals("EXISTENTE") ? " (relación simulada)" : ""), disponible(sin), pasos);
             pasos.add("No recibe clientes ahora; no se le da a otro"); return new Resultado(null, "Oficina", "Ya es cliente de " + suyo.nombre + ", que no recibe ahora: decide la oficina", "No disponible", pasos);
         }
         pasos.add(c.escenario().equals("NUEVO") ? "Cliente nuevo simulado: no se toma en cuenta su historial" : "Sin asesor previo en Salvia ni en la lista importada de 21Online");
@@ -62,13 +63,12 @@ public class Simulador {
             if (cap == null) pasos.add("La " + k + " no tiene captador en el directorio");
             else if (!puede(cap, sin)) pasos.add(cap.nombre + ", que captó la " + k + ", no está disponible");
             else if (eventos.comoCaptador(cap.id, d.reloj.hoy()) >= d.numero("captador_tope_dia")) pasos.add(cap.nombre + " llegó a su tope de hoy");
-            else { pasos.add("Confirmó interés en la " + k + ", que captó " + cap.nombre); return new Resultado(cap.id, cap.nombre, "Captó el inmueble de interés confirmado", disponible(sin), pasos); }
+            else { pasos.add("Confirmó interés en la " + k + ", que captó " + cap.nombre); return new Resultado(cap.id, cap.nombre, CAPTO, disponible(sin), pasos); }
         }
 
         if (!d.calendarioCargado(false)) { pasos.add("No hay calendario de guardias vigente en Salvia"); return new Resultado(null, "Oficina", "Sin calendario de guardias: lo asigna la oficina", "Pendiente: la guardia de hoy está en 21Online", pasos); }
         if (!Horario.guardias(t)) { pasos.add("Fuera del horario de guardia"); return new Resultado(null, "Guardia del siguiente turno", "Después de la guardia, espera al siguiente turno", "Pendiente", pasos); }
-        List<Long> turno = guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().toList(); Instant hoy = d.reloj.hoy();
-        Asesor g = turno.stream().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba && puede(a, sin)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id)).orElse(null);
+        Asesor g = deGuardia(Set.of()).orElse(null);
         if (g != null) { pasos.add("Está de guardia y es quien menos clientes ha recibido hoy"); return new Resultado(g.id, g.nombre, "Asesor de guardia", disponible(sin), pasos); }
         pasos.add("Nadie de guardia puede recibirlo");
         Asesor m = sin ? null : reales().stream().filter(Simulador::activo).min(Comparator.comparingLong((Asesor a) -> leads.abiertosDe(a.id)).thenComparing(a -> a.id)).orElse(null);
@@ -76,6 +76,12 @@ public class Simulador {
         return new Resultado(null, "Oficina", "Nadie más puede recibirlo: lo asigna la oficina", "No disponible", pasos);
     }
 
+    /** Quien está de guardia ahora y ha recibido menos hoy, sin los que ya no contestaron. */
+    Optional<Asesor> deGuardia(Set<Long> sinEstos) {
+        ZonedDateTime t = d.reloj.mx(); boolean sin = sinActivar(); if (!d.calendarioCargado(false) || !Horario.guardias(t)) return Optional.empty(); Instant hoy = d.reloj.hoy();
+        return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().filter(x -> !sinEstos.contains(x)).map(asesores::findById).flatMap(Optional::stream)
+            .filter(a -> !a.prueba && puede(a, sin)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
+    }
     /** La nota para el expediente: lo que la asesora necesita para no volver a preguntar. Nada de reparto ni de sistemas. */
     public String nota(Piloto.Caso c, List<Map<String, Object>> opciones) { return "PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n\nNuevo prospecto atendido por Centurionsito\n\n" + datos(c, opciones); }
     private String datos(Piloto.Caso c, List<Map<String, Object>> opciones) {
