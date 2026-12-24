@@ -92,4 +92,4 @@ jlprime:
     asignar: ${C21_ASSIGN_ENABLED:false}
     lat-url: ${C21_LAT_URL:https://api.genioinmobiliario.com}
     lat-client-id: ${C21_LAT_CLIENT_ID:}
-    lat-api-key: ${C21_LAT_API_KEY:}
+    lat-client-secret: ${C21_LAT_CLIENT_SECRET:}

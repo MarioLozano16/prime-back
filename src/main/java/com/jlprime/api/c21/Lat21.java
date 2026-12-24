@@ -18,7 +18,7 @@ public class Lat21 {
     private static final Logger LOG = LoggerFactory.getLogger(Lat21.class);
     private final String base, cliente, clave; private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build(); private final ObjectMapper json = new ObjectMapper();
     private volatile String estado = "Sin comprobar"; private String pase; private Instant vence = Instant.EPOCH;
-    public Lat21(@Value("${jlprime.c21.lat-url}") String base, @Value("${jlprime.c21.lat-client-id}") String cliente, @Value("${jlprime.c21.lat-api-key}") String clave) { this.base = base.replaceAll("/+$", ""); this.cliente = cliente.strip(); this.clave = clave.strip(); }
+    public Lat21(@Value("${jlprime.c21.lat-url}") String base, @Value("${jlprime.c21.lat-client-id}") String cliente, @Value("${jlprime.c21.lat-client-secret}") String clave) { this.base = base.replaceAll("/+$", ""); this.cliente = cliente.strip(); this.clave = clave.strip(); }
     public boolean configurada() { return !cliente.isEmpty() && !clave.isEmpty(); }
     /** En qué quedó la última comprobación. Nunca incluye la credencial. */
     public String estado() { return configurada() ? estado : "Falta la credencial"; }

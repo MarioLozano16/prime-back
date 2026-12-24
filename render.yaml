@@ -66,5 +66,5 @@ services:
       - { key: C21_API_BASE_URL, value: "https://plus.21onlinemx.com" } # API oficial, documentada en /api/docs
       - { key: C21_API_KEY, sync: false }
       - { key: C21_LAT_CLIENT_ID, sync: false } # API Externa de la 21Online nueva
-      - { key: C21_LAT_API_KEY, sync: false }
+      - { key: C21_LAT_CLIENT_SECRET, sync: false }
       - { key: C21_OFFICE_ID, value: "656" }
