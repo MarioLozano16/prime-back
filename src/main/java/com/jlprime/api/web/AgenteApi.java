@@ -59,7 +59,7 @@ public class AgenteApi {
     @PreAuthorize(Api.DIRIGE) @GetMapping("/pruebas") public Map<String, Object> pruebas() {
         List<Map<String, Object>> cs = new ArrayList<>();
         for (int i = 1; i <= 9; i++) { int n = i; clientes.findByTelefono(Ficticios.telefono(n)).flatMap(c -> leads.abierto(c.id)).ifPresent(l -> cs.add(Map.of("conversacion", n, "leadId", l.id))); }
-        return Map.of("preparado", ficticios.preparado(), "conversaciones", cs);
+        return Map.of("apagado", ficticios.apagada(), "preparado", ficticios.preparado(), "conversaciones", cs);
     }
     @PreAuthorize(Api.DIRIGE) @PostMapping("/pruebas/preparar") public void preparar() { ficticios.preparar(); }
     public record Dicho(@Min(1) @Max(9) int conversacion, @NotBlank @Size(max = 1000) String texto) { }

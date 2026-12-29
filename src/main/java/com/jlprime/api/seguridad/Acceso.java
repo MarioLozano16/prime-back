@@ -41,7 +41,7 @@ public class Acceso {
     /** Entrega la cookie XSRF y dice si falta crear al primer administrador. */
     @GetMapping("/inicio") public Map<String, Object> inicio(CsrfToken t) {
         t.getToken();
-        return Map.of("primerAdmin", usuarios.countByPruebaFalse() == 0 && !cfg.bootstrapToken().isBlank(), "demo", cfg.demo());
+        return Map.of("primerAdmin", usuarios.countByPruebaFalse() == 0 && !cfg.bootstrapToken().isBlank(), "demo", cfg.oficinaFicticia());
     }
     @GetMapping("/yo") public ResponseEntity<Yo> yo(@AuthenticationPrincipal Usuario u) { return u == null ? ResponseEntity.status(401).build() : ResponseEntity.ok(Yo.de(u)); }
 
@@ -62,7 +62,7 @@ public class Acceso {
     public record Demo(@NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA") String rol) { }
     /** Entrada sin contraseña y cambio de rol. Solo abre la oficina ficticia (ver Seguridad.Filtro). */
     @PostMapping("/demo") public ResponseEntity<Object> demo(@Valid @RequestBody Demo x, HttpServletResponse p) {
-        if (!cfg.demo()) return ResponseEntity.status(403).body(Map.of("error", "La demostración está apagada"));
+        if (!cfg.oficinaFicticia()) return ResponseEntity.status(403).body(Map.of("error", "La demostración está apagada"));
         Usuario u = ficticios.usuario(x.rol);
         nueva(u, p);
         return ResponseEntity.ok(Yo.de(u));

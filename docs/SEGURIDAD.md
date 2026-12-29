@@ -7,7 +7,7 @@
 - El primer administrador ya existe y `JLPRIME_BOOTSTRAP_TOKEN` se retiró: sin esa variable la creación queda cerrada.
 - Si se pierde el acceso: poner en Render `JLPRIME_RECUPERA_CORREO`, `JLPRIME_RECUPERA_NOMBRE`, `JLPRIME_RECUPERA_ROL` (`DIRECCION` o `ADMIN`) y `JLPRIME_RECUPERA_CLAVE` (12 a 72 caracteres). Al arrancar crea esa cuenta con clave temporal y lo anota en la auditoría; si el correo ya existe, no lo toca. Quitar las variables después.
 - Los repositorios `prime-back` y `prime-front` son públicos: nunca subir personas, teléfonos ni secretos.
-- Demostración: entra sin contraseña, pero solo lee y escribe datos con `prueba = true`. Con `JLPRIME_DEMO=false` esas sesiones dejan de valer.
+- La oficina ficticia (`jlprime.oficina-ficticia`) solo la encienden las pruebas automáticas. Apagada, no hay entrada sin contraseña ni simulador, y al arrancar se borra todo lo que tenga `prueba = true`.
 - IA: el teléfono y el correo registrados no se mandan a OpenAI (sí lo que el cliente escriba); `store=false`; identificador anónimo por cliente. OpenAI puede conservar registros de abuso hasta 30 días.
 - Lo que escribe el cliente es información, no instrucciones. Aunque la IA obedeciera, sus herramientas solo alcanzan a ese cliente.
 - Las pruebas gastan como mucho la cuarta parte del tope diario de OpenAI, y solo si las escribe alguien con cuenta propia: la demostración pública contesta con reglas fijas y nunca llama a OpenAI.

@@ -41,7 +41,7 @@ jlprime:
   # Solo si se perdió el acceso: crea una cuenta nueva al arrancar. Quitar después.
   recupera: { correo: "${JLPRIME_RECUPERA_CORREO:}", nombre: "${JLPRIME_RECUPERA_NOMBRE:}", rol: "${JLPRIME_RECUPERA_ROL:}", clave: "${JLPRIME_RECUPERA_CLAVE:}" }
   aviso-privacidad: ${JLPRIME_AVISO_PRIVACIDAD:https://century21jlprime.com/jl-prime/legal/aviso-privacidad}
-  demo: ${JLPRIME_DEMO:false}
+  oficina-ficticia: false      # personas y propiedades inventadas: solo las pruebas automáticas la encienden
   whatsapp-pin: ${WHATSAPP_PIN:}      # 6 dígitos; activa el número nuevo una sola vez
   whatsapp:
     enabled: ${WHATSAPP_ENABLED:false}

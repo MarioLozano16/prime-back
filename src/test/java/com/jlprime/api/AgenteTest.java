@@ -152,6 +152,12 @@ import tools.jackson.databind.*;
         for (String r : List.of("DIRECCION", "OFICINA", "ASESOR", "CONSULTA")) web.perform(get("/api/v1/auth/yo").cookie(demo(r))).andExpect(jsonPath("$.rol").value(r));
         web.perform(delete("/api/v1/pruebas").with(csrf()).cookie(c)).andExpect(status().isOk()); assertThat(leads.count()).isEqualTo(1); assertThat(propiedades.findById(pr.id)).isPresent();
     }
+    @Test void quitarLoFicticioDejaSoloLoReal() throws Exception {
+        reloj.t = java.time.Instant.now(); Lead real = llega("7771110001", "Hola, soy real", null); Propiedad pr = propiedad("P-2001", g1); for (String r : List.of("ADMIN", "ASESOR")) demo(r); long gente = asesores.findAll().stream().filter(a -> !a.prueba).count(), guardias = jdbc.queryForObject("select count(*) from guardia g join asesor a on a.id = g.asesor_id where not a.prueba", Long.class);
+        assertThat(ficticios.quitar()).containsEntry("clientes", 4).containsEntry("propiedades", 4).containsEntry("asesores", 3).containsEntry("usuarios", 2); assertThat(ficticios.quitar()).isEmpty();
+        assertThat(leads.findById(real.id)).isPresent(); assertThat(leads.count()).isEqualTo(1); assertThat(propiedades.findAll()).extracting(p -> p.id).containsExactly(pr.id); assertThat(asesores.count()).isEqualTo(gente); assertThat(jdbc.queryForObject("select count(*) from guardia", Long.class)).isEqualTo(guardias);
+        for (String t : List.of("cliente", "asesor", "propiedad", "usuario")) assertThat(jdbc.queryForObject("select count(*) from " + t + " where prueba", Long.class)).isZero();
+    }
     @Test void conversacionDePruebaRecorreTodoSinEnviarNada() throws Exception {
         jdbc.update("update ajuste set valor='no' where clave='bot_activo'"); a("2026-12-16T10:00"); ficticios.preparar(); enviados.clear();
         ia(usa("actualizar_lead", Map.of("tipo", "COMPRADOR", "zona", "Burgos", "presupuesto", 3200000), "ejecutar_reparto", Map.of(), "buscar_propiedades", Map.of("operacion", "VENTA", "zona", "Burgos", "presupuesto", 3200000)), dice("La DEMO-101 está en $3,200,000."));

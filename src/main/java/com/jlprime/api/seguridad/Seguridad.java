@@ -60,7 +60,7 @@ public class Seguridad {
                 .requestMatchers("/actuator/health/**", "/api/webhooks/**", "/api/v1/webhooks/**", "/api/v1/auth/**", "/api/v1/seleccion/**", "/ws", "/error").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().denyAll())
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-            .addFilterBefore(new Filtro(jwt, usuarios, sesiones, reloj, cfg.demo()), UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(new Filtro(jwt, usuarios, sesiones, reloj, cfg.oficinaFicticia()), UsernamePasswordAuthenticationFilter.class)
             .build();
     }
 

@@ -3,7 +3,7 @@
 24 de diciembre de 2026.
 
 - API: `https://jlprime-api.onrender.com` (plan `0.5c-512mb`, de pago: ya no se duerme).
-- CRM: `https://prime-front-drab.vercel.app`. Entrada de demostración sin contraseña, solo con datos ficticios (`JLPRIME_DEMO`).
+- CRM: `https://prime-front-drab.vercel.app`. Sin entrada de demostración ni datos ficticios desde el 29-dic-2026.
 - Base `jlprime-db` en Render, plan `0.1c-256mb`, de pago. `render.yaml` fija los dos planes para que un despliegue no los cambie.
 - OpenAI conectado. `gpt-6-luna` probado de verdad con un cliente ficticio; `gpt-6.2-sol` integrado y probado solo con una IA simulada.
 - WhatsApp: número propio del bot, abierto a todos desde el 23-dic-2026 (`WHATSAPP_SOLO_NUMEROS` vacía). Con un número ahí vuelve el piloto: solo se habla con ese teléfono y no sale nada a asesores ni a dirección.
