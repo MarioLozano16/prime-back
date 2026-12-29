@@ -12,7 +12,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.*;
 
-/** La «API Externa» de la 21Online nueva. Por ahora solo comprueba la credencial: 21Online no ha publicado las rutas para leer o escribir. El pase se pide como dice su /.well-known/openid-configuration. */
+/** La «API Externa» de la 21Online nueva. Aquí solo se lee: no existe forma de escribir. Documentación: https://api.21online.lat/api/v1/external/docs */
 @Component
 public class Lat21 {
     private static final Logger LOG = LoggerFactory.getLogger(Lat21.class);
@@ -24,6 +24,29 @@ public class Lat21 {
     public String estado() { return configurada() ? estado : "Falta la credencial"; }
 
     @EventListener(ApplicationReadyEvent.class) public void alArrancar() { if (configurada()) Thread.startVirtualThread(() -> { try { pase(); } catch (Cliente21.Error e) { LOG.warn("API Externa de 21Online: {}", estado); } }); }
+
+    /** 21Online contestó, pero no con lo pedido. */
+    static class Sin extends Cliente21.Error { final int codigo; Sin(int codigo) { super("21Online respondió " + codigo); this.codigo = codigo; } }
+    static final String RAIZ = "/api/v1/external/"; private static final int INTENTOS = 3; private static final long PAUSA_MS = 300, ESPERA_MAX_S = 30;
+    /** Una consulta a la vez, con pausa. De un enlace solo se usa la ruta: el pase nunca sale a otro servidor. */
+    public synchronized JsonNode leer(String enlace) {
+        URI u = URI.create(enlace); if (u.getRawPath() == null || !u.getRawPath().startsWith(RAIZ) || u.normalize().getRawPath().length() != u.getRawPath().length()) throw new Cliente21.Error("21Online mandó un enlace que no es de su API");
+        URI a = URI.create(base + u.getRawPath() + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery())); boolean renovado = false;
+        for (int i = 1; ; i++) {
+            long espera = i; Cliente21.Error mal;
+            try {
+                Thread.sleep(PAUSA_MS); var x = http.send(HttpRequest.newBuilder(a).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + pase()).header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString()); int c = x.statusCode();
+                if (c == 200) return json.readTree(x.body());
+                mal = new Sin(c); if (c == 401 && !renovado) { renovado = true; pase = null; continue; }
+                if (c != 429 && c < 500) throw mal;
+                String s = x.headers().firstValue("Retry-After").orElse(""); if (s.matches("\\d{1,6}")) espera = Long.parseLong(s);
+            } catch (tools.jackson.core.JacksonException e) { throw new Cliente21.Error("21Online no contestó datos");
+            } catch (java.io.IOException e) { mal = new Cliente21.Error("21Online no respondió");
+            } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new Cliente21.Error("Consulta interrumpida"); }
+            if (i >= INTENTOS || espera > ESPERA_MAX_S) throw mal;
+            try { Thread.sleep(espera * 1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new Cliente21.Error("Consulta interrumpida"); }
+        }
+    }
 
     /** El pase vigente; se renueva un minuto antes de vencer. */
     synchronized String pase() {

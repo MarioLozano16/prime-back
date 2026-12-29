@@ -12,12 +12,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class Sincronizador {
     private static final int PAGINAS_MAX = 500; private static final Duration TRASLAPE = Duration.ofMinutes(10);
-    private final Config.C21 cfg; private final Importador importador; private final Reloj reloj; private final Fuente21 fuente;
-    public Sincronizador(Config cfg, Importador importador, Reloj reloj, ObjectProvider<Fuente21> fuente) { this.cfg = cfg.c21(); this.importador = importador; this.reloj = reloj; this.fuente = fuente.getIfAvailable(); }
+    private final Config.C21 cfg; private final Importador importador; private final Reloj reloj; private final Fuente21 fuente; private final Espejo21 espejo;
+    public Sincronizador(Config cfg, Importador importador, Reloj reloj, ObjectProvider<Fuente21> fuente, Espejo21 espejo) { this.espejo = espejo; this.cfg = cfg.c21(); this.importador = importador; this.reloj = reloj; this.fuente = fuente.getIfAvailable(); }
 
     public Map<String, Object> estado(boolean conDatos) {
         List<String> faltan = new ArrayList<>(cfg.faltan());
-        Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", faltan.isEmpty()); m.put("faltan", faltan); m.put("ultima", conDatos ? importador.ultima(null).orElse(null) : null);
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", faltan.isEmpty()); m.put("faltan", faltan); m.put("ultima", conDatos ? importador.ultima(null).orElse(null) : null); m.put("espejo", conDatos ? espejo.estado() : List.of());
         return m;
     }
     public void vuelta() { if (cfg.faltan().isEmpty() && fuente != null) sincronizar(fuente); }
