@@ -104,3 +104,7 @@ jlprime:
     lat-url: ${C21_LAT_URL:https://api.genioinmobiliario.com}
     lat-client-id: ${C21_LAT_CLIENT_ID:}
     lat-client-secret: ${C21_LAT_CLIENT_SECRET:}
+  asignacion:
+    ejecucion: ${ASIGNACION_EJECUCION_ENABLED:false}
+    paro: ${ASIGNACION_EMERGENCY_STOP:false}
+    zernio-secreto: ${ZERNIO_EVENTOS_SECRET:}

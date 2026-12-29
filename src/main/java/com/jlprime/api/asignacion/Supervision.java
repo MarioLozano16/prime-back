@@ -1,0 +1,116 @@
+package com.jlprime.api.asignacion;
+
+import com.jlprime.api.asignacion.Decisor.*;
+import com.jlprime.api.c21.Espejo21;
+import com.jlprime.api.modelo.*;
+import com.jlprime.api.reparto.*;
+import java.sql.Timestamp;
+import java.time.*;
+import java.util.*;
+import org.slf4j.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
+
+/** Compara a quién le dio 21Online cada prospecto nuevo con a quién le tocaba. Solo lee allá; aquí guarda la decisión, sus pruebas y lo que fue pasando. */
+@Component
+public class Supervision {
+    private static final Logger LOG = LoggerFactory.getLogger(Supervision.class);
+    /** De pie: todavía puede cambiar por sí solo. Lo demás solo se mueve si 21Online cambia. */
+    static final String NUEVA = "select e.llave from espejo21 e left join asignacion a on a.lead_key = e.llave where e.tipo = 'Lead' and e.retirado_en is null and coalesce(e.datos->>'ContactMedium', '') <> 'Manual' and (e.datos->>'OriginalEntryTimestamp')::timestamptz >= ? and (a.id is null or a.huella is distinct from ";
+    private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Control control; private final Relaciones relaciones; private final Espejo21 espejo; private final Ejecutor ejecutor; private final Datos d;
+    private final Repos.Asesores asesores; private final Repos.Propiedades propiedades; private final Repos.Guardias guardias; private final ObjectMapper json = new ObjectMapper();
+    public Supervision(JdbcTemplate jdbc, TransactionTemplate tx, Control control, Relaciones relaciones, Espejo21 espejo, Ejecutor ejecutor, Datos d, Repos.Asesores asesores, Repos.Propiedades propiedades, Repos.Guardias guardias) {
+        this.jdbc = jdbc; this.tx = tx; this.control = control; this.relaciones = relaciones; this.espejo = espejo; this.ejecutor = ejecutor; this.d = d; this.asesores = asesores; this.propiedades = propiedades; this.guardias = guardias;
+    }
+    record Prospecto(String llave, String nombre, String medio, Instant entro, String responsable, String propiedad, List<String> telefonos) { }
+
+    public void vuelta() {
+        if (control.detenido()) return; if (control.activo("prioritario") && control.hayCupo()) espejo.prospectos();
+        if (control.activo("sombra")) { revisar(); calendario(); } if (control.activo("ejecucion")) ejecutor.vuelta();
+    }
+    static final String HUELLA = "md5(concat_ws('|', e.datos->>'AssignedMemberKey', '#', e.datos->>'InterestListingKey', '#', (select max(z.id) from zernio_evento z where z.telefono = any(telefonos21(e.datos)) and z.clave is not null), '#', (select max(p.id) from asignacion_propiedad p where p.asignacion_id = a.id and p.que in ('CONFIRMADA','CORREGIDA')))))";
+    public int revisar() {
+        Instant desde = control.desde().orElse(null); if (desde == null) return 0; int n = 0;
+        for (String k : jdbc.queryForList(NUEVA + HUELLA + ") order by e.modificado limit 200", String.class, Timestamp.from(desde))) try { evaluar(k); n++; } catch (RuntimeException e) { LOG.warn("Asignación sin evaluar: {}", e.getClass().getSimpleName()); }
+        return n;
+    }
+
+    /** Se puede repetir las veces que haga falta: hay un solo registro por prospecto. */
+    public void evaluar(String llave) { tx.executeWithoutResult(t -> {
+        jdbc.query("select pg_advisory_xact_lock(hashtext(?))", r -> { }, "asignacion:" + llave); Prospecto p = prospecto(llave); if (p == null || p.entro == null) return; Timestamp ya = Timestamp.from(d.reloj.ahora());
+        var filas = jdbc.queryForList("select id, estado, actual_key, toca_key, decision->'validos' validos, huella, (select count(*) from asignacion_propiedad x where x.asignacion_id = a.id) props, propiedad_id from asignacion a where lead_key = ? for update", llave); Map<String, Object> era = filas.isEmpty() ? null : filas.getFirst();
+        Long id = era == null ? null : ((Number) era.get("id")).longValue(); if (era != null && List.of("PENDIENTE_EJECUCION", "ASIGNANDO", "VERIFICANDO").contains(era.get("estado"))) return;      // lo está moviendo el ejecutor
+        Interes interes = interes(p, id); Decision x = Decisor.decidir(hechos(p, interes, llave), new Reglas(d.numero("captador_tope_dia"), true));
+        String inicial = era == null ? inicial(p) : null, antes = era == null ? null : (String) era.get("actual_key"); boolean coincide = p.responsable != null && x.validos().contains(p.responsable), cambio = era != null && !Objects.equals(antes, p.responsable);
+        String estado = switch (x.que()) { case OFICINA, DIRECCION -> "REQUIERE_REVISION"; case REVISAR, ESPERAR -> "INFORMACION_INSUFICIENTE"; case ASIGNAR -> x.certeza() != Certeza.ALTA ? "INFORMACION_INSUFICIENTE" : coincide ? cambio ? "RESPONSABLE_CONFIRMADO" : "ASIGNACION_CORRECTA" : cambio && antes != null ? "CAMBIO_MANUAL" : "EJECUCION_NO_DISPONIBLE"; };
+        if (era != null && !cambio && List.of("RESPONSABLE_CONFIRMADO", "CAMBIO_MANUAL").contains(era.get("estado")) && (coincide || era.get("estado").equals("CAMBIO_MANUAL"))) estado = (String) era.get("estado");      // lo que decidió una persona se respeta
+        String detalle = switch (estado) { case "EJECUCION_NO_DISPONIBLE" -> "Le toca a " + x.quien() + ". Cámbienlo en el Pipeline de 21Online: por ahora solo lo puede hacer una persona"; case "INFORMACION_INSUFICIENTE" -> x.que() == Que.ASIGNAR ? (coincide ? "Coincide con lo que se sabe" : "Con lo que se sabe le tocaría a " + x.quien()) + ", pero " + x.faltan().getFirst().substring(0, 1).toLowerCase() + x.faltan().getFirst().substring(1) : x.motivo(); case "CAMBIO_MANUAL" -> "Alguien lo cambió en 21Online: se respeta"; default -> x.motivo(); };
+        Boolean acerto = x.que() == Que.ASIGNAR && x.certeza() == Certeza.ALTA ? x.validos().contains(era == null ? inicial : jdbc.queryForObject("select inicial_key from asignacion where id = ?", String.class, id)) : null;
+        Propiedad casa = interes.clave() == null ? null : propiedades.porClave(interes.clave()).orElse(null); String decision = json.writeValueAsString(x);
+        if (id == null) { id = jdbc.queryForObject("insert into asignacion(lead_key, estado, entro_en, detectado_en, canal, inicial_key) values (?, ?, ?, ?, ?, ?) returning id", Long.class, llave, estado, Timestamp.from(p.entro), ya, p.medio, inicial); evento(id, "DETECTADO", "Llegó a 21Online" + (p.medio == null ? "" : " por " + p.medio) + (inicial == null ? ", sin asesor" : " y se le dio a " + nombre(inicial)), "sistema"); }
+        jdbc.update("update asignacion set estado = ?, evaluado_en = ?, verificado_en = ?, resuelto_en = case when ? in ('ASIGNACION_CORRECTA','RESPONSABLE_CONFIRMADO','CAMBIO_MANUAL') then coalesce(resuelto_en, ?) end, propiedad_id = ?, propiedad_de = ?, regla = ?, certeza = ?, actual_key = ?, toca_key = ?, asesor_id = ?, captador_id = ?, motivo = ?, decision = ?::jsonb, acerto = ?, detalle = ? where id = ?",
+            estado, ya, ya, estado, ya, casa == null ? null : casa.id, interes.evidencia(), x.regla(), x.certeza().name(), p.responsable, x.externo(), x.asesorId(), interes.captador() == null ? null : interes.captador().id(), x.motivo(), decision, acerto, detalle, id);
+        if (p.propiedad != null && jdbc.queryForObject("select count(*) from asignacion_propiedad where asignacion_id = ? and que = 'VINCULADA_21' and clave = ?", Integer.class, id, p.propiedad) == 0) propiedad(id, p.propiedad, "VINCULADA_21", "La puso 21Online en el prospecto", "21Online");
+        jdbc.update("update asignacion a set huella = (select " + HUELLA + " from espejo21 e where e.tipo = 'Lead' and e.llave = a.lead_key) where a.id = ?", id);
+        if (cambio) evento(id, "CAMBIO", "En 21Online pasó de " + nombre(antes) + " a " + nombre(p.responsable), "21Online");
+        if (era == null || !estado.equals(era.get("estado")) || !Objects.equals(era.get("toca_key"), x.externo())) evento(id, "DECISION", x.quien() + ": " + x.motivo() + ". " + detalle, "sistema");
+    }); }
+
+    /** El responsable con el que apareció por primera vez, aunque ya lo hayan cambiado. */
+    private String inicial(Prospecto p) { var xs = jdbc.query("select antes from espejo21_cambio where tipo = 'Lead' and llave = ? and campo = 'RESPONSABLE' order by id limit 1", (r, i) -> Optional.ofNullable(r.getString(1)), p.llave); return xs.isEmpty() ? p.responsable : xs.getFirst().orElse(p.responsable); }
+    private Prospecto prospecto(String llave) {
+        return jdbc.query("select datos->>'FirstName', datos->>'ContactMedium', datos->>'OriginalEntryTimestamp', datos->>'AssignedMemberKey', datos->>'InterestListingKey', telefonos21(datos) from espejo21 where tipo = 'Lead' and llave = ? and retirado_en is null",
+            (r, i) -> new Prospecto(llave, r.getString(1), r.getString(2), Relaciones.fecha(r.getString(3)), vacio(r.getString(4)), vacio(r.getString(5)), List.of((String[]) r.getArray(6).getArray())), llave).stream().findFirst().orElse(null);
+    }
+
+    /** Lo que confirmó una persona, lo que escribió el cliente o lo que ligó 21Online. Si se contradicen, no se adivina. */
+    private Interes interes(Prospecto p, Long id) {
+        if (id != null) { var a = jdbc.queryForList("select clave, que from asignacion_propiedad where asignacion_id = ? and que in ('CONFIRMADA','CORREGIDA') order by id desc limit 1", id); if (!a.isEmpty()) return casa((String) a.getFirst().get("clave"), "La confirmó una persona de la oficina"); }
+        String dijo = p.telefonos.isEmpty() ? null : jdbc.queryForList("select clave from zernio_evento where telefono = ? and clave is not null and dicho_en between ? and ? order by dicho_en limit 1", String.class, p.telefonos.getFirst(), Timestamp.from(p.entro.minus(Duration.ofHours(1))), Timestamp.from(p.entro.plus(Duration.ofHours(1)))).stream().findFirst().orElse(null);
+        if (dijo != null && p.propiedad != null && !misma(dijo, p.propiedad)) return new Interes(Casa.AMBIGUA, null, null, null, "El cliente pidió la " + dijo + " y 21Online ligó la " + p.propiedad);
+        return dijo != null ? casa(dijo, "El cliente la pidió en su mensaje o anuncio") : p.propiedad != null ? casa(p.propiedad, "La ligó 21Online") : Interes.NADA;
+    }
+    private static boolean misma(String a, String b) { return a.replaceAll("--\\d+$", "").equalsIgnoreCase(b.replaceAll("--\\d+$", "")); }
+    private Interes casa(String clave, String evidencia) {
+        Propiedad x = propiedades.porClave(clave).filter(q -> !q.prueba).orElse(null); if (x == null) return new Interes(Casa.DESCONOCIDA, clave, null, null, evidencia);
+        return new Interes(Casa.PROPIA, clave, x.estado, x.captadorId == null ? null : asesores.findById(x.captadorId).filter(a -> !a.prueba).map(a -> persona(a, null)).orElse(null), evidencia);
+    }
+
+    private Hechos hechos(Prospecto p, Interes interes, String llave) {
+        ZonedDateTime t = p.entro.atZone(Horario.ZONA), turno = Horario.guardias(t) ? t : Horario.abre(t); String tel = p.telefonos.isEmpty() ? null : p.telefonos.getFirst(); var r = relaciones.antes(tel, p.entro, llave, 365); var dudas = new ArrayList<String>();
+        Asesor suyo = r.miembro() == null ? null : asesores.findAll().stream().filter(a -> !a.prueba && r.miembro().equals(a.externoId)).findFirst().orElse(null);
+        Relacion previa = r.lazo() == Lazo.INSUFICIENTE ? new Relacion(Lazo.INSUFICIENTE, null, false, r.evidencia(), List.of()) : suyo == null ? Relacion.NADA : new Relacion(r.lazo(), persona(suyo, turno.toLocalDate()), false, r.evidencia(), r.otros().stream().map(this::nombre).toList());
+        if (tel == null) dudas.add("El prospecto no trae teléfono: no se puede saber si ya era cliente");
+        if (interes.que() == Casa.NINGUNA && sinTexto(p)) dudas.add("No se ve si su mensaje pedía una propiedad");
+        return new Hechos(true, Solicitud.NORMAL, previa, interes, Set.of(), hayGuardias(turno.toLocalDate()), () -> guardias.findByFechaOrderByInicioAscIdAsc(turno.toLocalDate()).stream().filter(g -> !turno.toLocalTime().isBefore(g.inicio) && turno.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba).map(a -> persona(a, turno.toLocalDate())).toList(), () -> equipo(turno.toLocalDate()), dudas);
+    }
+    /** La API no trae el mensaje. Si Zernio avisó de esa persona y no pidió propiedad, entonces sí se sabe. */
+    private boolean sinTexto(Prospecto p) { return p.telefonos.isEmpty() || jdbc.queryForObject("select count(*) from zernio_evento where telefono = ? and dudas is null and dicho_en between ? and ?", Integer.class, p.telefonos.getFirst(), Timestamp.from(p.entro.minus(Duration.ofHours(1))), Timestamp.from(p.entro.plus(Duration.ofHours(1)))) == 0; }
+    /** Un día sin una sola guardia es un calendario incompleto, no una decisión. */
+    private boolean hayGuardias(LocalDate f) { return !guardias.findByFechaOrderByInicioAscIdAsc(f).isEmpty(); }
+    private List<Persona> equipo(LocalDate dia) { var xs = jdbc.queryForList("select asesor_id from asesor_reparto where participa", Long.class); return xs.isEmpty() ? null : asesores.findAllById(xs).stream().filter(a -> !a.prueba).map(a -> persona(a, dia)).toList(); }
+    /** Aquí manda 21Online: estar activo allá. Una cuenta apagada en Salvia no cuenta; una ausencia anotada, sí. */
+    private Persona persona(Asesor a, LocalDate dia) {
+        boolean activo = a.externoId != null && jdbc.queryForObject("select count(*) from espejo21 where tipo = 'Member' and llave = ? and retirado_en is null and datos->>'MemberStatus' = 'Active'", Integer.class, a.externoId) > 0; java.sql.Date f = java.sql.Date.valueOf(dia == null ? d.reloj.mx().toLocalDate() : dia);
+        var no = jdbc.queryForList("select case when participa is false then 'No participa en el reparto' else 'Ausente en esa fecha' end from asesor_reparto where asesor_id = ? and (participa is false or ausente_desde is not null and ? between ausente_desde and coalesce(ausente_hasta, 'infinity'::date))", String.class, a.id, f); String porque = !activo ? "No está activo en 21Online" : no.isEmpty() ? null : no.getFirst();
+        long cap = jdbc.queryForObject("select count(*) from asignacion where asesor_id = ? and regla = 'CAPTADOR' and (entro_en at time zone 'America/Mexico_City')::date = ?", Long.class, a.id, f), hoy = jdbc.queryForObject("select count(*) from asignacion where asesor_id = ? and (entro_en at time zone 'America/Mexico_City')::date = ?", Long.class, a.id, f), abiertos = a.externoId == null ? 0 : jdbc.queryForObject("select count(*) from espejo21 where tipo = 'Lead' and retirado_en is null and datos->>'AssignedMemberKey' = ? and coalesce(datos->>'Stage', '') not like 'Cerrado%'", Long.class, a.externoId);
+        return new Persona(a.id, a.externoId, a.nombre, porque == null, porque == null, porque, porque == null ? "Activo en 21Online" : porque, cap, hoy, abiertos, null);
+    }
+    public String nombre(String miembro) { return miembro == null ? "nadie" : jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, miembro).stream().filter(Objects::nonNull).findFirst().orElse("alguien que ya no está en el equipo"); }
+
+    /** Una persona dice cuál es la propiedad correcta. No toca 21Online. */
+    public void corregir(long id, String clave, String evidencia, String quien) {
+        Propiedad p = propiedades.porClave(clave).filter(x -> !x.prueba).orElseThrow(() -> new IllegalArgumentException("Esa clave no está en el inventario")); String k = jdbc.queryForList("select lead_key from asignacion where id = ?", String.class, id).stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Ese caso no existe"));
+        tx.executeWithoutResult(t -> { propiedad(id, p.clave, "CORREGIDA", evidencia, quien); evento(id, "PROPIEDAD", "Se indicó que le interesa la " + p.clave + ": " + evidencia, quien); }); evaluar(k);
+    }
+    private void propiedad(long id, String clave, String que, String evidencia, String quien) { jdbc.update("insert into asignacion_propiedad(asignacion_id, propiedad_id, clave, que, evidencia, quien, en) values (?, ?, ?, ?, ?, ?, ?)", id, propiedades.porClave(clave).map(x -> x.id).orElse(null), clave, que, evidencia, quien, Timestamp.from(d.reloj.ahora())); }
+    void evento(long id, String tipo, String texto, String quien) { evento(jdbc, d, id, tipo, texto, quien); }
+    static void evento(JdbcTemplate jdbc, Datos d, long id, String tipo, String texto, String quien) { jdbc.update("insert into asignacion_evento(asignacion_id, tipo, texto, quien, en) values (?, ?, ?, ?, ?)", id, tipo, texto, quien, Timestamp.from(d.reloj.ahora())); }
+
+    /** Los días que faltan por cubrir en las próximas dos semanas. */
+    public List<LocalDate> sinGuardia() { LocalDate hoy = d.reloj.mx().toLocalDate(); return hoy.datesUntil(hoy.plusDays(15)).filter(f -> !Horario.cerrado(f) && !hayGuardias(f)).toList(); }
+    private void calendario() { var xs = sinGuardia(); if (!xs.isEmpty() && xs.getFirst().isBefore(d.reloj.mx().toLocalDate().plusDays(4))) d.alertaDelDia("GUARDIAS_INCOMPLETAS", "No hay guardias capturadas en Salvia para el " + xs.getFirst().format(java.time.format.DateTimeFormatter.ofPattern("d/MM/yyyy")) + ": ese día no se podrá saber a quién le tocan los clientes"); }
+    private static String vacio(String s) { return s == null || s.isBlank() ? null : s; }
+}

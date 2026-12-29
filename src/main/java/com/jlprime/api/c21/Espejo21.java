@@ -29,13 +29,15 @@ public class Espejo21 {
         for (String tipo : TIPOS) try { copiar(api, tipo); fallas.remove(tipo); }
             catch (RuntimeException e) { String m = e instanceof Lat21.Sin s && s.codigo == 403 ? "Falta el permiso en 21Online" : e instanceof Cliente21.Error ? e.getMessage() : e.getClass().getSimpleName(); if (!m.equals(fallas.put(tipo, m))) LOG.warn("Espejo de 21Online, {}: {}", tipo, m); }
     }
+    /** Solo lo que cambió en los prospectos. No hace nada antes de la primera lectura completa. */
+    public synchronized void prospectos() { if (!lat.configurada() || !completas.containsKey("Lead")) return; try { copiar(lat, "Lead"); fallas.remove("Lead"); } catch (RuntimeException e) { fallas.put("Lead", e instanceof Cliente21.Error ? e.getMessage() : e.getClass().getSimpleName()); } }
     private void copiar(Lat21 api, String tipo) {
         Instant inicio = reloj.ahora(), ultima = completas.get(tipo); boolean completa = !PERSONALES.contains(tipo) || ultima == null || !inicio.isBefore(ultima.plus(COMPLETA)); String filtro = "";
         if (!completa) { Timestamp m = jdbc.queryForObject("select max(modificado) from espejo21 where tipo = ?", Timestamp.class, tipo); if (m == null) completa = true; else filtro = "&ModificationTimestamp.gt=" + URLEncoder.encode(m.toInstant().minus(TRASLAPE).toString(), StandardCharsets.UTF_8); }
         Map<String, JsonNode> son = new LinkedHashMap<>(); Set<String> vistas = new HashSet<>(); String ruta = Lat21.RAIZ + tipo + "?top=200" + filtro;
         while (ruta != null) {
             if (!vistas.add(ruta) || vistas.size() > PAGINAS_MAX) throw new Cliente21.Error("La paginación no avanza");
-            JsonNode r = api.leer(ruta), filas = r.isArray() ? r : r.path("value"); if (!filas.isArray()) throw new Cliente21.Error("La respuesta no trae una lista");
+            jdbc.update("insert into c21_consumo(dia, lecturas) values (?, 1) on conflict (dia) do update set lecturas = c21_consumo.lecturas + 1", java.sql.Date.valueOf(reloj.mx().toLocalDate())); JsonNode r = api.leer(ruta), filas = r.isArray() ? r : r.path("value"); if (!filas.isArray()) throw new Cliente21.Error("La respuesta no trae una lista");
             for (JsonNode x : filas) { String k = x.path(llave(tipo)).asString(""); if (k.isEmpty()) throw new Cliente21.Error("Un registro no trae " + llave(tipo)); son.put(k, x); }
             ruta = r.path("nextLink").asString(""); if (ruta.isEmpty()) ruta = null;
         }

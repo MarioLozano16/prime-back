@@ -105,12 +105,12 @@ public class Aplicador21 {
                 f.put("assigned user", nombres.getOrDefault(v(x, "AssignedMemberKey"), "")); f.put("created at", creado); f.put("source", medio.equals("Otro") ? "" : medio); f.put("last follow-up", l == null || l.seguimientoEn == null ? "" : l.seguimientoEn.toString()); f.put("last stage moved", l == null || l.etapaEn == null ? creado : l.etapaEn.toString()); fs.add(f);
             }
             Map<String, Long> c = prospectos.plan(fs, gente, true).stream().collect(Collectors.groupingBy(Directorio.Renglon::accion, TreeMap::new, Collectors.counting())); leads.flush();
-            int casas = jdbc.update("update lead l set propiedad_id = p.id, version = l.version + 1 from espejo21 e join propiedad p on not p.prueba and lower(regexp_replace(p.clave, '--\\d+$', '')) = lower(e.datos->>'InterestListingKey') where e.tipo = 'Lead' and e.retirado_en is null and l.externo_id = e.llave and l.propiedad_id is null");
+            int casas = jdbc.update("update lead l set propiedad_id = p.id, propiedad_21 = p.id, version = l.version + 1 from espejo21 e join propiedad p on not p.prueba and lower(regexp_replace(p.clave, '--\\d+$', '')) = lower(e.datos->>'InterestListingKey') where e.tipo = 'Lead' and e.retirado_en is null and l.externo_id = e.llave and l.propiedad_21 is distinct from p.id and (l.propiedad_id is null or l.propiedad_id = l.propiedad_21)");
             Set<String> hay = xs.stream().map(x -> v(x, "LeadKey")).collect(Collectors.toSet()); return xs.size() + " en 21Online, " + unidos + " ya estaban, " + c + ", " + casas + " ligados a su propiedad, " + ya.keySet().stream().filter(k -> !hay.contains(k)).count() + " de aquí ya no están allá";
         });
     }
 
-    /** De cada teléfono, quien lo atiende: manda el prospecto abierto más reciente y, si no hay, el asesor principal del cliente. Reemplaza la lista completa. */
+    /** Para el directorio y los reportes, no para repartir: quién atendía antes lo contesta Relaciones. De cada teléfono, quien lo atiende hoy: manda el prospecto abierto más reciente y, si no hay, el asesor principal del cliente. Reemplaza la lista completa. */
     private String cartera() {
         return tx.execute(t -> {
             d.cerrojo(); Map<String, Long> ids = asesores.findAll().stream().filter(a -> !a.prueba && a.externoId != null).collect(Collectors.toMap(a -> a.externoId, a -> a.id)), son = new HashMap<>(); int fuera = 0;
