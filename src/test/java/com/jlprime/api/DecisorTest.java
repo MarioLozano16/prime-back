@@ -35,6 +35,11 @@ class DecisorTest {
     @Test void quienOfreceSuCasaVaALaGuardiaAunqueNombreUnaPropiedad() { assertThat(decidir(h(true, Solicitud.OFRECE, Relacion.NADA, casa(BETO), Set.of(), List.of(CARO), null), R).quien()).isEqualTo("Caro"); }
     @Test void direccionVaPrimero() { assertThat(decidir(h(true, Solicitud.DIRECCION, suya(ANA), casa(BETO), Set.of(), List.of(CARO), null), R).que()).isEqualTo(Que.DIRECCION); }
     @Test void fueraDeGuardiaEsperaPeroElCaptadorNo() { assertThat(decidir(h(false, Solicitud.NORMAL, Relacion.NADA, Interes.NADA, Set.of(), List.of(), null), R).que()).isEqualTo(Que.ESPERAR); assertThat(decidir(h(false, Solicitud.NORMAL, Relacion.NADA, casa(BETO), Set.of(), List.of(), null), R).quien()).isEqualTo("Beto"); }
+    @Test void avisarALaOficinaNoCambiaAQuienLeToca() {
+        Reglas tarde = new Reglas(10, false, true); Hechos nadie = h(false, Solicitud.NORMAL, Relacion.NADA, Interes.NADA, Set.of(), List.of(), null); assertThat(decidir(nadie, R).incidencias()).isEmpty();
+        assertThat(decidir(nadie, tarde)).satisfies(d -> { assertThat(d.que()).isEqualTo(Que.ESPERAR); assertThat(d.quien()).isEqualTo(decidir(nadie, R).quien()); assertThat(d.incidencias()).containsExactly("AVISAR_OFICINA"); });
+        assertThat(decidir(h(false, Solicitud.NORMAL, Relacion.NADA, casa(BETO), Set.of(), List.of(), null), tarde).incidencias()).isEmpty();
+    }
     @Test void sinGuardiaMenosClientesYSinEquipoConocidoLaOficina() {
         var con = new Persona(1L, "m1", "Ana", true, true, null, "ok", 0, 0, 5, null); assertThat(decidir(h(true, Solicitud.NORMAL, Relacion.NADA, Interes.NADA, Set.of(), List.of(), List.of(con, BETO)), R)).satisfies(d -> { assertThat(d.quien()).isEqualTo("Beto"); assertThat(d.regla()).isEqualTo(MENOS); });
         assertThat(decidir(h(true, Solicitud.NORMAL, Relacion.NADA, Interes.NADA, Set.of(), List.of(), null), R).regla()).isEqualTo("SIN_EQUIPO"); assertThat(decidir(h(true, Solicitud.NORMAL, Relacion.NADA, Interes.NADA, Set.of(1L, 2L), List.of(), List.of(ANA, BETO)), R).que()).isEqualTo(Que.OFICINA);

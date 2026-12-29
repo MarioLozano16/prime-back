@@ -28,7 +28,8 @@ public final class Decisor {
     public enum Solicitud { NORMAL, OFRECE, DIRECCION }
     /** turno y equipo se piden solo si hacen falta. equipo = null: no se sabe quiénes participan en el reparto por carga. */
     public record Hechos(boolean guardia, Solicitud solicitud, Relacion relacion, Interes interes, Set<Long> pasaron, boolean calendario, Supplier<List<Persona>> turno, Supplier<List<Persona>> equipo, List<String> dudas) { }
-    public record Reglas(int topeCaptador, boolean sinCaptadorRevisar) { }
+    /** oficinaTarde: ya no hay guardia, pero la oficina quiere enterarse. No cambia a quién le toca. */
+    public record Reglas(int topeCaptador, boolean sinCaptadorRevisar, boolean oficinaTarde) { public Reglas(int topeCaptador, boolean sinCaptadorRevisar) { this(topeCaptador, sinCaptadorRevisar, false); } }
     public record Descartado(String quien, String porque) { }
     public record Decision(Que que, String regla, Long asesorId, String externo, String quien, String motivo, String disponibilidad, Certeza certeza, List<String> pasos, List<Descartado> descartados, List<String> faltan, List<String> incidencias, List<String> validos, boolean intervencion, String version) { }
 
@@ -55,7 +56,8 @@ public final class Decisor {
                 case NINGUNO -> { if (v.evidencia != null) paso(v.evidencia); else paso("Sin asesor previo"); }
             }
             Decision d = casa(); if (d != null) return d;
-            return h.guardia ? turno() : sin(Que.ESPERAR, "SIGUIENTE_TURNO", "Guardia del siguiente turno", "Después de la guardia, espera al siguiente turno");
+            if (h.guardia) return turno(); if (r.oficinaTarde) { incidencias.add("AVISAR_OFICINA"); paso("Se avisa a la oficina por si quiere asignarlo hoy; si no, conserva su lugar con la guardia siguiente"); }
+            return sin(Que.ESPERAR, "SIGUIENTE_TURNO", "Guardia del siguiente turno", "Después de la guardia, espera al siguiente turno");
         }
         Decision casa() {
             Interes i = h.interes; String k = i.clave;

@@ -221,6 +221,7 @@ public class Api {
     @PreAuthorize(MANDA) @PostMapping("/guardias") public void guardia(@Valid @RequestBody GuardiaDatos x, @AuthenticationPrincipal Usuario u) {
         if (!x.inicio.isBefore(x.fin)) throw new IllegalArgumentException("La hora de fin debe ser posterior");
         if (Horario.cerrado(x.fecha)) throw new IllegalArgumentException("Ese día la oficina está cerrada");
+        if (!Horario.cuenta(x.fecha, x.inicio, x.fin)) throw new IllegalArgumentException("Ese día la guardia es de 9:00 a " + Horario.finGuardia(x.fecha) + ": ese turno no recibiría a nadie");
         if (guardias.findByFechaOrderByInicioAscIdAsc(x.fecha).stream().anyMatch(g -> g.asesorId.equals(x.asesorId))) throw new IllegalArgumentException("Ese asesor ya tiene guardia ese día");
         Guardia g = new Guardia(); g.asesorId = asesores.findById(x.asesorId).orElseThrow().id; g.fecha = x.fecha; g.inicio = x.inicio; g.fin = x.fin;
         guardias.save(g); d.auditar(u, "GUARDIA", x.fecha.toString(), "asesor " + x.asesorId);
@@ -286,7 +287,7 @@ public class Api {
     public record Valor(@NotBlank @Size(max = 320) String valor) { }
     @PreAuthorize(DIRIGE) @PutMapping("/ajustes/{clave}") public void ajuste(@PathVariable String clave, @Valid @RequestBody Valor x, @AuthenticationPrincipal Usuario u) {
         Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
-        boolean ok = List.of("bot_activo", "ia_acciones").contains(clave) ? v.matches("si|no") : List.of("telefonos_equipo", "reportes_telefonos").contains(clave) ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("guardia_telefono") ? v.matches("-|personal|\\d{10}") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
+        boolean ok = List.of("bot_activo", "ia_acciones", "oficina_tarde").contains(clave) ? v.matches("si|no") : List.of("telefonos_equipo", "reportes_telefonos").contains(clave) ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("guardia_telefono") ? v.matches("-|personal|\\d{10}") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
         d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
     }

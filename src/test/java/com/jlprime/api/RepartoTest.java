@@ -103,6 +103,72 @@ class RepartoTest extends Base {
         Lead l = llega("7771110001", "Hola", null); corre(5);
         assertThat(ver(l).reparto).isEqualTo("PENDIENTE");
     }
+    long tarde() { return alertas.findAll().stream().filter(x -> x.tipo.equals("TARDE_OFICINA") && !x.resuelta).count(); }
+    void ajusta(String clave, String valor) { jdbc.update("update ajuste set valor = ? where clave = ?", valor, clave); }
+    static Instant mx(String t) { return LocalDateTime.parse(t).atZone(Horario.ZONA).toInstant(); }
+    @Test void deFabricaNadieSeEnteraDespuesDeLaGuardia() {
+        Asesor uno = asesor("G1", "7770000001"); guardia(uno, HOY); guardia(uno, "2026-12-17"); a("2026-12-16T17:44"); assertThat(de(llega("7771110002", "Hola", null))).isEqualTo("G1"); a("2026-12-16T17:45");
+        Lead l = llega("7771110001", "Hola", null); corre(60); assertThat(ver(l).reparto).isEqualTo("PENDIENTE"); assertThat(alertas.findAll()).noneMatch(x -> l.id.equals(x.leadId));
+    }
+    @Test void conElAjusteLaOficinaSeEnteraYLaGuardiaConservaSuLugar() {
+        Asesor uno = asesor("G1", "7770000001"); guardia(uno, HOY); guardia(uno, "2026-12-17"); ajusta("oficina_tarde", "si"); a("2026-12-16T18:00"); Lead l = llega("7771110001", "Hola", null), m = llega("7771110002", "Hola", null); corre(3);
+        assertThat(ver(l).reparto).isEqualTo("PENDIENTE"); assertThat(ver(l).asesorId).isNull(); assertThat(tarde()).isEqualTo(2);
+        jdbc.update("update alerta set resuelta = true where lead_id = ?", l.id); corre(3); assertThat(tarde()).as("lo que ya vieron no se repite").isEqualTo(1);
+        motor.asignarA(m.id, uno.id, "Oficina"); assertThat(de(m)).isEqualTo("G1"); assertThat(tarde()).as("asignado: ya no hay nada que avisar").isZero(); motor.aceptar(m.id, uno.id); motor.atendido(ver(m), "asesor"); jdbc.update("update lead set reparto = 'ATENDIDO', atendido_en = now() where id = ?", m.id);
+        a("2026-12-16T20:00"); Lead noche = llega("7771110003", "Hola", null); corre(5); assertThat(tarde()).as("a las 20:00 ya cerró").isZero();
+        a("2026-12-17T09:00"); motor.vuelta(); for (Lead x : List.of(l, noche)) { assertThat(ver(x).nivel).isEqualTo("GUARDIA"); assertThat(de(x)).isEqualTo("G1"); }
+    }
+    @Test void elAjusteNoAvisaEnDomingoNiElDiaQueCierraTemprano() {
+        guardia(asesor("G1", "7770000001"), "2026-12-19"); ajusta("oficina_tarde", "si"); int n = 0; for (String t : List.of("2026-12-20T18:00", "2026-12-24T15:30")) { a(t); llega("777111000" + n++, "Hola", null); corre(3); } assertThat(tarde()).isZero();
+    }
+    @Test void conElAjusteTambienSeRecuerdaLoQueYaEstabaEnLaOficina() {
+        a("2026-12-16T17:40"); guardia(asesor("G1", "7770000001"), "2026-12-17"); Asesor suya = asesor("Suya", "7770000002"); suya.estado = "APAGADO"; asesores.save(suya); jdbc.update("insert into cartera values ('7771110001', ?, now())", suya.id); Lead l = llega("7771110001", "Hola", null); assertThat(ver(l).reparto).isEqualTo("MANUAL");
+        corre(30); assertThat(alertas.findAll()).noneMatch(x -> x.tipo.startsWith("SIN_ASIGNAR")); ajusta("oficina_tarde", "si"); corre(1); assertThat(alertas.findAll()).anyMatch(x -> x.tipo.equals("SIN_ASIGNAR_30"));
+    }
+    @Test void elDomingoHayGuardiaPeroLaOficinaNoAsigna() {
+        ZonedDateTime dom = LocalDateTime.parse("2026-12-20T11:00").atZone(Horario.ZONA); assertThat(Horario.guardias(dom)).isTrue(); assertThat(Horario.oficina(dom)).isFalse();
+        guardia(asesor("G1", "7770000001"), "2026-12-20"); a("2026-12-20T11:00"); assertThat(de(llega("7771110001", "Hola", null))).isEqualTo("G1");
+    }
+    @Test void el24YEl31LaGuardiaTerminaALasTres() {
+        Asesor uno = asesor("G1", "7770000001"); for (String f : List.of("2026-12-24", "2026-12-26", "2026-12-31", "2027-01-02")) guardia(uno, f); int n = 0;
+        for (String f : List.of("2026-12-24", "2026-12-31")) { a(f + "T14:59"); assertThat(de(llega("777111000" + n++, "Hola", null))).isEqualTo("G1"); a(f + "T15:00"); Lead l = llega("777111000" + n++, "Hola", null); corre(5); assertThat(ver(l).reparto).as(f).isEqualTo("PENDIENTE"); }
+    }
+    @Test void cambioDeAnio() {
+        Asesor uno = asesor("G1", "7770000001"), dos = asesor("G2", "7770000002"); guardia(uno, "2026-12-31"); guardia(uno, "2027-01-01"); guardia(uno, "2027-01-02"); guardia(dos, "2027-01-02");
+        a("2026-12-31T23:30"); Lead l = llega("7771110001", "Hola", null); a("2027-01-01T11:00"); Lead m = llega("7771110002", "Hola", null); corre(5); for (Lead x : List.of(l, m)) assertThat(ver(x).reparto).as("el 1 de enero nadie trabaja").isEqualTo("PENDIENTE");
+        a("2027-01-02T09:00"); motor.vuelta(); envia(); assertThat(List.of(de(l), de(m))).as("dos de guardia: uno y uno").containsExactlyInAnyOrder("G1", "G2");
+        assertThat(ver(l).relojEn).isEqualTo(mx("2027-01-02T09:10")); corre(19); assertThat(ver(l).reparto).isEqualTo("AVISADO"); assertThat(faltas.count()).isZero(); corre(1); assertThat(faltas.count()).isPositive();
+    }
+    @Test void quienEstaDeGuardiaPeroEnPausaNoRecibe() {
+        Asesor uno = asesor("G1", "7770000001"), dos = asesor("G2", "7770000002"); guardia(uno, HOY); guardia(dos, HOY); uno.estado = "PAUSA"; uno.pausadoEl = LocalDate.parse(HOY); asesores.save(uno); for (int i = 0; i < 3; i++) assertThat(de(llega("777111000" + i, "Hola", null))).isEqualTo("G2");
+    }
+
+    // ---- Cuánto dura «su asesor» en lo que se atendió aquí
+    Lead viejo(String tel, Asesor de, String llego, boolean atendido) {
+        Cliente c = clientes.findByTelefono(tel).orElseGet(() -> { Cliente x = new Cliente(); x.nombre = "Cliente QA"; x.telefono = tel; return clientes.save(x); });
+        Lead l = new Lead(); l.clienteId = c.id; l.canal = "WHATSAPP"; l.asesorId = de.id; l.llegoEn = l.etapaEn = mx(llego); l.atendidoEn = atendido ? l.llegoEn : null; l.reparto = "ATENDIDO"; l.etapa = "PERDIDO"; l.motivoCierre = "QA"; return leads.save(l);
+    }
+    Lead abre(Lead l) { l.etapa = "CONTACTADO"; l.motivoCierre = null; return leads.save(l); }
+    @Test void suAsesorDuraDoceMesesOLoQueDigaElAjuste() {
+        Asesor suya = asesor("Suya", "7770000001"); guardia(asesor("Guardia", "7770000002"), HOY); int n = 0;
+        for (var x : List.of(Map.entry("2026-01-16T10:00", "Suya"), Map.entry("2025-12-16T10:00", "Suya"), Map.entry("2025-12-16T09:59", "Guardia"), Map.entry("2025-11-16T10:00", "Guardia"))) { String tel = "777111000" + n++; viejo(tel, suya, x.getKey(), true); assertThat(de(llega(tel, "Hola", null))).as(x.getKey()).isEqualTo(x.getValue()); }
+        ajusta("cartera_meses", "14"); viejo("7771110009", suya, "2025-11-16T10:00", true); assertThat(de(llega("7771110009", "Hola", null))).isEqualTo("Suya"); ajusta("cartera_meses", "6"); viejo("7771110008", suya, "2026-05-16T10:00", true); assertThat(de(llega("7771110008", "Hola", null))).isEqualTo("Guardia");
+    }
+    @Test void unCasoAbiertoNoVenceYElCambioManualManda() {
+        Asesor suya = asesor("Suya", "7770000001"), otra = asesor("Otra", "7770000003"); guardia(asesor("Guardia", "7770000002"), HOY); Lead v = abre(viejo("7771110001", suya, "2025-06-01T10:00", true));
+        Lead l = llega("7771110001", "Hola", null); assertThat(l.id).isEqualTo(v.id); assertThat(de(l)).isEqualTo("Suya"); motor.asignarA(l.id, otra.id, "Dirección"); motor.aceptar(l.id, otra.id); Lead x = ver(l); motor.atendido(x, "asesor"); leads.save(x);
+        a("2026-12-18T10:00"); llega("7771110001", "Hola otra vez", null); assertThat(de(l)).isEqualTo("Otra"); assertThat(ver(l).nivel).isEqualTo("SU_ASESOR");
+    }
+    @Test void conVariasOportunidadesCuentaLaUltimaQueSiSeAtendio() { Asesor suya = asesor("Suya", "7770000001"), otra = asesor("Otra", "7770000003"); guardia(asesor("Guardia", "7770000002"), HOY); viejo("7771110001", suya, "2026-09-01T10:00", true); viejo("7771110001", otra, "2026-10-01T10:00", false); assertThat(de(llega("7771110001", "Hola", null))).isEqualTo("Suya"); }
+    @Test void loQueSoloSeTrajoDe21OnlineNoSePruebaASiMismo() { Asesor suya = asesor("Suya", "7770000001"); guardia(asesor("Guardia", "7770000002"), HOY); Lead v = viejo("7771110001", suya, "2026-12-16T09:30", true); v.externoId = "l1"; v.importadoEn = reloj.t; leads.save(v); assertThat(de(llega("7771110001", "Hola", null))).isEqualTo("Guardia"); }
+    @Test void sinTelefonoLoImportadoSiDiceDeQuienEra() {
+        Asesor suya = asesor("Suya", "7770000001"); guardia(asesor("Guardia", "7770000002"), HOY); Lead v = viejo("7771110001", suya, "2026-10-01T10:00", true); v.externoId = "l1"; v.importadoEn = reloj.t; leads.save(v); jdbc.update("update cliente set telefono = null where id = ?", v.clienteId);
+        Lead l = new Lead(); l.clienteId = v.clienteId; l.canal = "INSTAGRAM"; l.llegoEn = l.etapaEn = reloj.t; l = leads.save(l); motor.vuelta(); assertThat(de(l)).isEqualTo("Suya");
+    }
+    @Test void aQuienSeFueDeLaOficinaNoSeLeAvisa() {
+        Asesor suya = asesor("Suya", "7770000001"); guardia(asesor("Guardia", "7770000002"), HOY); viejo("7771110001", suya, "2026-11-01T10:00", true); Lead abierto = abre(viejo("7771110002", suya, "2026-11-01T10:00", true)); suya.estado = "APAGADO"; asesores.save(suya);
+        assertThat(de(llega("7771110001", "Hola", null))).as("caso nuevo").isEqualTo("Guardia"); llega("7771110002", "Hola", null); envia(); assertThat(ver(abierto).reparto).as("caso abierto: decide la oficina").isEqualTo("MANUAL"); assertThat(enviados).noneMatch(s -> suya.id.equals(s.asesorId));
+    }
     @Test void navidadCierraYElRelojNoCorre() {
         guardia(asesor("G1", "7770000001"), "2026-12-25"); a("2026-12-25T11:00");
         Lead l = llega("7771110001", "Hola", null); corre(5);

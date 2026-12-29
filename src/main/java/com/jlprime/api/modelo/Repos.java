@@ -33,7 +33,9 @@ public interface Repos {
     interface Leads extends JpaRepository<Lead, Long> {
         @Query("select count(l) from Lead l join Cliente c on c.id = l.clienteId where not c.prueba and l.llegoEn > ?1") long llegaronDesde(Instant t);
         @Query("select l from Lead l where l.clienteId = ?1 and l.etapa not in ('GANADO','PERDIDO')") Optional<Lead> abierto(Long cliente);
-        Optional<Lead> findFirstByClienteIdAndAsesorIdIsNotNullOrderByIdDesc(Long cliente);
+        /** Quién lo atendió aquí por última vez, por cliente o por teléfono a 10 dígitos. Lo que solo se trajo de 21Online no cuenta: de eso se encarga Relaciones, que busca por teléfono; sin teléfono, es lo único que hay. */
+        @Query(value = "select l.asesor_id from lead l join cliente c on c.id = l.cliente_id where (c.id = ?1 or right(regexp_replace(c.telefono, '\\D', '', 'g'), 10) = ?2) and c.prueba = ?3 and l.id <> ?4 and l.asesor_id is not null and l.atendido_en is not null and (l.importado_en is null or l.aceptado_en is not null or c.telefono is null) and l.llego_en >= ?5 order by l.id desc limit 1", nativeQuery = true)
+        Optional<Long> loAtendio(long cliente, String telefono, boolean prueba, long menos, Instant desde);
         @Query("select l from Lead l where l.reparto in ('PENDIENTE','AVISADO','ACEPTADO','MANUAL') and l.etapa not in ('GANADO','PERDIDO','OTRO') order by l.llegoEn, l.id")
         List<Lead> enReparto();
         @Query("select count(l) from Lead l where l.asesorId = ?1 and l.etapa not in ('GANADO','PERDIDO')") long abiertosDe(Long asesor);
@@ -83,7 +85,7 @@ public interface Repos {
     }
     interface Alertas extends JpaRepository<Alerta, Long> {
         List<Alerta> findByResueltaFalseOrderByUrgenteDescEnDesc();
-        boolean existsByLeadIdAndTipoAndResueltaFalse(Long l, String t);
+        boolean existsByLeadIdAndTipoAndResueltaFalse(Long l, String t); boolean existsByLeadIdAndTipoAndEnGreaterThanEqual(Long l, String t, Instant desde);
     }
     interface Turnos extends JpaRepository<Turno, Long> {
         Optional<Turno> findByLeadIdAndEstado(Long lead, String estado);

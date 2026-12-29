@@ -118,13 +118,14 @@ public class Prospectos21 {
     private static String dia(String t) { return t.length() < 10 ? "" : t.substring(0, 10); }
 
     /** CSV con comillas: una celda puede traer comas y saltos de línea. */
-    static List<Map<String, String>> csv(String t) {
+    static List<Map<String, String>> csv(String t) { return csv(t, ','); }
+    static List<Map<String, String>> csv(String t, char separa) {
         List<List<String>> fs = new ArrayList<>(); List<String> f = new ArrayList<>(); StringBuilder c = new StringBuilder(); boolean entre = false;
         for (int i = 0; i < t.length(); i++) {
             char x = t.charAt(i);
             if (entre) { if (x != '"') c.append(x); else if (i + 1 < t.length() && t.charAt(i + 1) == '"') { c.append('"'); i++; } else entre = false; }
             else if (x == '"') entre = true;
-            else if (x == ',') { f.add(c.toString()); c.setLength(0); }
+            else if (x == separa) { f.add(c.toString()); c.setLength(0); }
             else if (x == '\n') { f.add(c.toString()); c.setLength(0); fs.add(f); f = new ArrayList<>(); }
             else if (x != '\r') c.append(x);
         }

@@ -1,7 +1,7 @@
 package com.jlprime.api.reparto;
 
 import com.jlprime.api.modelo.*;
-import java.time.LocalDate;
+import java.time.*;
 import java.util.Map;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,6 +26,10 @@ public class Datos {
 
     public String ajuste(String clave) { return ajustes.findById(clave).orElseThrow().valor; }
     public int numero(String clave) { return Integer.parseInt(ajuste(clave).trim()); }
+    /** Hasta cuántos días atrás cuenta «su asesor», visto desde ese momento. Es el único lugar que lo decide. */
+    public int diasDeCartera(Instant momento) { ZonedDateTime t = momento.atZone(Horario.ZONA); return (int) java.time.temporal.ChronoUnit.DAYS.between(t.minusMonths(numero("cartera_meses")), t); }
+    /** Dirección pidió que la oficina se entere de lo que llega después de la guardia. */
+    public boolean avisaTarde(ZonedDateTime t) { return Horario.tarde(t) && ajuste("oficina_tarde").equals("si"); }
     public int[] numeros(String clave) { return java.util.Arrays.stream(ajuste(clave).split(",")).map(String::trim).filter(s -> !s.isEmpty()).mapToInt(Integer::parseInt).toArray(); }
     /** Mientras la IA está conversando, ella pide el reparto; si tarda más de 90 segundos, corre solo. */
     public boolean turnoReciente(Long lead) {
@@ -47,6 +51,8 @@ public class Datos {
         a.leadId = l.id; a.asesorId = l.asesorId; a.tipo = tipo; a.texto = texto; a.urgente = urgente; a.en = reloj.ahora();
         alertas.save(a); bus.publishEvent(new Cambio());
     }
+    /** Como mucho una al día por cliente, aunque alguien ya la haya dado por vista. */
+    public void alertaDeHoy(Lead l, String tipo, String texto, boolean urgente) { if (!alertas.existsByLeadIdAndTipoAndEnGreaterThanEqual(l.id, tipo, reloj.hoy())) alerta(l, tipo, texto, urgente); }
     /** Sin ninguna guardia en dos semanas nadie ha cargado el calendario: no es lo mismo que un día sin guardia. */
     public boolean calendarioCargado(boolean prueba) {
         LocalDate hoy = reloj.mx().toLocalDate();
@@ -64,6 +70,7 @@ public class Datos {
     public java.util.Optional<Long> cartera(String telefono) { return telefono == null ? java.util.Optional.empty() : jdbc.queryForList("select asesor_id from cartera where telefono = ?", Long.class, telefono).stream().findFirst(); }
     /** Lo que el sistema avisó y ya se arregló solo. */
     public void resolver(String tipo) { if (jdbc.update("update alerta set resuelta = true where lead_id is null and tipo = ? and not resuelta", tipo) > 0) bus.publishEvent(new Cambio()); }
+    public void resolver(Lead l, String tipo) { if (jdbc.update("update alerta set resuelta = true where lead_id = ? and tipo = ? and not resuelta", l.id, tipo) > 0) bus.publishEvent(new Cambio()); }
     public void auditar(Usuario u, String accion, String objeto, String detalle) {
         Auditoria a = new Auditoria();
         a.usuarioId = u == null ? null : u.id; a.quien = u == null ? "sistema" : u.nombre;

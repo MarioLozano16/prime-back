@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.*;
 
-/** Directorio y guardias de la oficina desde un archivo: Excel, o los .json que guardaba el sistema anterior. Primero muestra qué cambiaría. Nadie nuevo queda recibiendo clientes: entra apagado y dirección lo prende. */
+/** Directorio y guardias de la oficina desde un archivo: Excel, CSV, o los .json que guardaba el sistema anterior. Primero muestra qué cambiaría. Nadie nuevo queda recibiendo clientes: entra apagado y dirección lo prende. */
 @RestController
 @RequestMapping("/api/v1/directorio/importacion")
 @PreAuthorize(Api.DIRIGE)
@@ -80,33 +80,40 @@ public class Directorio {
         return new Renglon(que, antes == null ? "NUEVA" : antes.equals(id) ? "IGUAL" : "CAMBIA", son.getFirst().recibe ? null : "Ese asesor no recibe clientes: lo asigna la oficina");
     }
     private Renglon guardia(Map<String, String> f, List<Asesor> gente, Set<String> vistos, boolean guarda) {
-        String nombre = v(f, "asesor"), dia = v(f, "fecha"), que = dia + " · " + nombre; LocalDate fecha; LocalTime ini, fin;
-        try { fecha = dia.matches("\\d{5}(\\.0)?") ? LocalDate.of(1899, 12, 30).plusDays((long) Double.parseDouble(dia)) : LocalDate.parse(dia); ini = hora(v(f, "inicio"), LocalTime.of(9, 0)); fin = hora(v(f, "fin"), LocalTime.of(17, 45)); }
+        String nombre = v(f, "asesor"), dia = v(f, "fecha"), que = dia + " · " + nombre; String[] dma = dia.split("/"); LocalDate fecha; LocalTime ini, fin;
+        try { fecha = dia.matches("\\d{5}(\\.0)?") ? LocalDate.of(1899, 12, 30).plusDays((long) Double.parseDouble(dia)) : dma.length == 3 ? LocalDate.of(Integer.parseInt(dma[2]), Integer.parseInt(dma[1]), Integer.parseInt(dma[0])) : LocalDate.parse(dia); ini = hora(v(f, "inicio"), LocalTime.of(9, 0)); fin = hora(v(f, "fin"), LocalTime.of(17, 45)); }
         catch (RuntimeException e) { return new Renglon(que, "ERROR", "Fecha u hora no válida (use 2026-12-31 y 09:00)"); }
+        que = fecha + " · " + nombre;                            // como se entendió, no como venía escrita
         if (fecha.isBefore(d.reloj.mx().toLocalDate())) return new Renglon(que, "OMITIDA", "Ya pasó");
         if (Horario.cerrado(fecha)) return new Renglon(que, "OMITIDA", "La oficina está cerrada");
         if (!v(f, "estado").isEmpty() && !v(f, "estado").equalsIgnoreCase("activo")) return new Renglon(que, "OMITIDA", "No está activa");
         List<Asesor> son = gente.stream().filter(a -> llano(a.nombre).equals(llano(nombre))).toList();
         if (son.size() != 1) return new Renglon(que, "ERROR", son.isEmpty() ? "Esa persona no está dada de alta" : "Hay dos personas con ese nombre");
         if (!vistos.add(son.getFirst().id + "|" + fecha)) return new Renglon(que, "ERROR", "Se repite en el archivo");
-        if (!fin.isAfter(ini)) fin = LocalTime.of(23, 59);         // «9:00 a 01:00» termina de madrugada
+        if (!fin.isAfter(ini)) return new Renglon(que, "ERROR", "Termina antes de empezar"); if (!Horario.cuenta(fecha, ini, fin)) return new Renglon(que, "ERROR", "Queda fuera del horario de guardia, 9:00 a " + Horario.finGuardia(fecha));
+        String nota = ini.isBefore(Horario.ABRE) || fin.isAfter(Horario.finGuardia(fecha)) ? "Solo cuenta de 9:00 a " + Horario.finGuardia(fecha) : null;
         Guardia g = guardias.findByFechaOrderByInicioAscIdAsc(fecha).stream().filter(x -> x.asesorId.equals(son.getFirst().id)).findFirst().orElseGet(Guardia::new);
         String accion = g.id == null ? "NUEVA" : g.inicio.equals(ini) && g.fin.equals(fin) ? "IGUAL" : "CAMBIA";
         if (guarda && !accion.equals("IGUAL")) { g.asesorId = son.getFirst().id; g.fecha = fecha; g.inicio = ini; g.fin = fin; guardias.saveAndFlush(g); }
-        return new Renglon(que, accion, son.getFirst().recibe ? null : "No recibe clientes");
+        return new Renglon(que, accion, son.getFirst().recibe ? nota : nota == null ? "No recibe clientes" : nota + ". No recibe clientes");
     }
 
     private List<Map<String, String>> leer(MultipartFile archivo) {
         byte[] b; try { b = archivo.getBytes(); } catch (IOException e) { throw new IllegalArgumentException("No se pudo leer el archivo"); }
         if (b.length < 2 || b[0] == 'P') return Excel.leer(b);
-        String t = new String(b, java.nio.charset.StandardCharsets.UTF_8).replaceFirst("^\uFEFF", ""); if (t.regionMatches(true, 0, "id,", 0, 3) || t.regionMatches(true, 0, "\"id\",", 0, 5)) return Prospectos21.csv(t);
+        String t = texto(b).replaceFirst("^\uFEFF", ""); if (t.regionMatches(true, 0, "id,", 0, 3) || t.regionMatches(true, 0, "\"id\",", 0, 5)) return Prospectos21.csv(t);
+        if (!t.strip().matches("(?s)[{\\[].*")) { String k = t.lines().findFirst().orElse(""); return Prospectos21.csv(t, k.indexOf(';') >= 0 && k.indexOf(',') < 0 ? ';' : ','); }
         JsonNode j; try { j = json.readTree(b); } catch (RuntimeException e) { throw new IllegalArgumentException("El archivo no es un Excel ni un .json válido"); }
         List<Map<String, String>> r = new ArrayList<>();
         if (j.has("personas")) j.path("personas").properties().forEach(p -> { JsonNode x = p.getValue(); r.add(Map.of("nombre", p.getKey(), "teléfono", x.path("telefono_21online").asString(""), "correo", x.path("correo").asString(""), "puesto", x.path("puesto").asString(""),
                 "recibe", x.path("recibe_por_guardia_o_menos_leads").asBoolean(false) && !x.path("marketing").asBoolean(false) && !x.path("baja_21online").asBoolean(false) ? "sí" : "no")); });
-        else j.properties().forEach(p -> { if (p.getKey().matches("\\d{4}-\\d{2}-\\d{2}")) p.getValue().forEach(x -> r.add(Map.of("fecha", p.getKey(), "asesor", x.path("asesor").asString(""), "inicio", x.path("inicio").asString(""), "fin", x.path("fin").asString(""), "estado", x.path("estado").asString("")))); });
+        else j.properties().forEach(p -> { if (p.getKey().matches("\\d{4}-\\d{2}-\\d{2}")) p.getValue().forEach(x -> r.add(Map.of("fecha", p.getKey(), "asesor", x.path("asesor").asString(""), "inicio", x.path("inicio").asString(""), "fin", madrugada(x.path("inicio").asString(""), x.path("fin").asString("")), "estado", x.path("estado").asString("")))); });
         return r;
     }
+    /** Excel en español guarda los CSV en Windows-1252. */
+    private static String texto(byte[] b) { try { return java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString(); } catch (java.nio.charset.CharacterCodingException e) { return new String(b, java.nio.charset.Charset.forName("windows-1252")); } }
+    /** El sistema anterior anotaba «9:00 a 01:00» cuando la guardia terminaba de madrugada. */
+    private static String madrugada(String ini, String fin) { try { return ini.isEmpty() || fin.isEmpty() || hora(fin, null).isAfter(hora(ini, null)) ? fin : "23:59"; } catch (RuntimeException e) { return fin; } }
     private static String v(Map<String, String> f, String k) { return f.getOrDefault(k, f.getOrDefault(k.replace("é", "e"), "")).strip(); }
     private static LocalTime hora(String t, LocalTime si) { return t.isEmpty() ? si : t.matches("0?\\.\\d+") ? LocalTime.ofSecondOfDay(Math.round(Double.parseDouble(t) * 1440) * 60) : LocalTime.parse(t.length() == 4 ? "0" + t : t.substring(0, 5)); }
     static String llano(String t) { return Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase().replaceAll("\\s+", " ").strip(); }
