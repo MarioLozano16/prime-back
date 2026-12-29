@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 public abstract class Base {
     static final EmbeddedPostgres PG;
-    static { try { PG = EmbeddedPostgres.start(); } catch (IOException e) { throw new IllegalStateException(e); } }
+    static { try { PG = EmbeddedPostgres.builder().setPGStartupWait(java.time.Duration.ofSeconds(60)).start(); } catch (IOException e) { throw new IllegalStateException(e); } }
     @DynamicPropertySource static void base(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", () -> PG.getJdbcUrl("postgres", "postgres")); r.add("spring.datasource.username", () -> "postgres"); r.add("spring.datasource.password", () -> "postgres");
     }
