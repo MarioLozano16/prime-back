@@ -34,9 +34,13 @@ public final class Interprete {
         if (!corta || LARGA.matcher(t).find()) return null;
         List<String> refs = referencias(texto, m); if (t.startsWith("compar") && refs.size() >= 2) return o("comparar_propiedades", "claves", refs);
         if (refs.isEmpty() && ORDINAL.matcher(t).find() && t.split(" ").length <= 8) return o("DICE", "texto", m.aLaVista().isEmpty() ? "No tengo una lista reciente a la cual referirme. Dime la clave o qué buscas." : "Solo te mostré " + m.aLaVista().size() + ". ¿Cuál quieres?");
-        String que = t.matches(".*\\b(enlace|link|liga|url)\\b.*") ? "obtener_enlace_publico" : t.matches(".*\\b(fotos?|fotografias?|imagen(es)?)\\b.*") ? "obtener_fotografias" : t.matches(".*\\b(capto|captador\\w*|captadora|quien la tiene|quien la trae|de quien es|que asesor)\\b.*") ? "consultar_captador" : t.matches(".*\\b(parecidas?|similares)\\b.*") ? "buscar_propiedades_similares"
+        String que = t.matches(".*\\b(enlace|link|liga|url)\\b.*") ? "obtener_enlace_publico" : t.matches(".*\\b(fotos?|fotografias?|imagen(es)?)\\b.*") ? "obtener_fotografias" : t.matches(".*\\b(capto|captador\\w*|captadora|quien la tiene|quien la trae|de quien es|que asesor)\\b.*") ? "consultar_captador" : t.matches(".*\\b(parecid[ao]s?|similares)\\b.*") ? "buscar_propiedades_similares"
             : t.matches(".*\\bficha\\b.*") ? "preparar_ficha_comercial" : t.matches(".*\\b(detalles?|informacion|info|datos|precio|cuanto (cuesta|vale)|disponible|muestrame|dame|ver|abre)\\b.*") ? "obtener_propiedad" : null;
-        if (refs.size() == 1 && !t.matches(".*\\b(parecidas?|similares|busca|buscas)\\b.*") || refs.size() == 1 && "buscar_propiedades_similares".equals(que)) return que != null ? o(que, "clave", refs.getFirst()) : t.split(" ").length <= 5 ? o("obtener_propiedad", "clave", refs.getFirst()) : null;
+        if ("buscar_propiedades_similares".equals(que)) {
+            String de = refs.size() == 1 ? refs.getFirst() : refs.isEmpty() && t.split(" ").length <= 9 ? m.seleccion : null; if (de != null) return o(que, "clave", de, "mas_economicas", t.matches(".*\\b(mas (barat|economic)\\w+|menos (caras?|precio))\\b.*"));
+            if (refs.isEmpty() && t.matches("((busca\\w*|muestrame|dame|ver|quiero|hay) )?((unas|otras|casas|propiedades|opciones) )?(parecid[ao]s?|similares)\\b.*")) return o("DICE", "texto", "¿Parecidas a cuál? Dime la clave" + (m.aLaVista().isEmpty() ? "." : ", o «la segunda» de las que te mostré."));
+        }
+        if (refs.size() == 1 && !t.matches(".*\\b(parecidas?|similares|busca|buscas)\\b.*")) return que != null ? o(que, "clave", refs.getFirst()) : t.split(" ").length <= 5 ? o("obtener_propiedad", "clave", refs.getFirst()) : null;
         if (refs.isEmpty() && que != null && m.seleccion != null && t.split(" ").length <= 9 && !t.matches(".*\\b(casas|propiedades|departamentos|terrenos|asesores|guardia)\\b.*") && (!que.equals("obtener_propiedad") || t.matches(".*\\b(esa|esta|la misma|ella|su|cuanto|detalles?|precio|disponible)\\b.*"))) return o(que, "clave", m.seleccion);
         if (t.matches(".*\\bquien(es)? (esta|estan|tiene|tienen) (de |la )?guardia( hoy)?") || t.matches("guardias?( de)?( hoy)?")) return o("consultar_guardias"); if (t.matches("(cuando|a que hora) (se )?(actualizo|sincronizo|fue la ultima (actualizacion|sincronizacion)).*|(ultima|estado de la) (sincronizacion|actualizacion).*")) return o("consultar_estado_sincronizacion");
         if (t.matches("cuantas (propiedades|exclusivas)( activas| publicadas)?( hay| tenemos| tiene cada asesor| por asesor)?( activas| publicadas)?")) return o("consultar_inventario"); if (t.matches("cuantos (prospectos|clientes|leads) (llegaron|entraron|hay|hubo)?( )?(hoy|esta semana|este mes)")) return o("consultar_estadisticas", "periodo", t.contains("semana") ? "SEMANA" : t.contains("mes") ? "MES" : "HOY");
@@ -44,7 +48,8 @@ public final class Interprete {
         return null;
     }
     /** Solo cuando la IA no está disponible: lo que se alcance a entender de una búsqueda. */
-    static Filtros busqueda(String texto, Memoria m) {
-        Filtros solo = Buscador.leer(texto, null); if (solo.vacios()) return null; boolean sigue = m.filtros != null && (solo.tipo == null || Lectura.plano(texto).matches("(?s).*\\b(ahora|mejor|tambien|pero|y si|cambia|que tenga|con)\\b.*") && solo.operacion == null); return sigue ? Buscador.leer(texto, m.filtros) : solo;
+    static Filtros busqueda(String texto, Memoria m) { return busqueda(texto, m, List.of()); }
+    static Filtros busqueda(String texto, Memoria m, List<Origen.Casa> casas) {
+        Filtros solo = Buscador.leer(texto, null, casas); if (solo.vacios()) return null; boolean sigue = m.filtros != null && (solo.tipo == null || Lectura.plano(texto).matches("(?s).*\\b(ahora|mejor|tambien|pero|y si|cambia|que tenga|con)\\b.*") && solo.operacion == null); return sigue ? Buscador.leer(texto, m.filtros, casas) : solo;
     }
 }

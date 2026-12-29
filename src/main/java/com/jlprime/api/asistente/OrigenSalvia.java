@@ -19,17 +19,21 @@ public class OrigenSalvia implements Origen {
     public OrigenSalvia(Repos.Propiedades propiedades, JdbcTemplate jdbc, Cloudinary fotos, Reloj reloj) { this.propiedades = propiedades; this.jdbc = jdbc; this.fotos = fotos; this.reloj = reloj; }
     @Override public boolean ficticio() { return false; }
 
-    private record Extra(Boolean alberca, Boolean exclusiva, String direccion, LocalDate alta) { }
-    @Override public List<Casa> casas() {
-        Map<Long, String> gente = new HashMap<>(); jdbc.query("select id, nombre from asesor where not prueba", rs -> { gente.put(rs.getLong(1), rs.getString(2)); });
+    private record Extra(Boolean alberca, Boolean exclusiva, String direccion, LocalDate alta, BigDecimal construccion, BigDecimal terreno) { }
+    private static final Extra NADA = new Extra(null, null, null, null, null, null);
+    @Override public List<Casa> casas() { return casas(false); }
+    /** Las ficticias de la demostración nunca toman datos de 21Online. */
+    public List<Casa> casas(boolean prueba) {
+        Map<Long, String> gente = new HashMap<>(); jdbc.query("select id, nombre from asesor where prueba = ?", rs -> { gente.put(rs.getLong(1), rs.getString(2)); }, prueba);
         Map<String, Extra> mas = new HashMap<>();
-        jdbc.query("select lower(llave), datos->>'PoolPrivateYN', datos->>'ListingAgreement', datos->>'UnparsedAddress', coalesce(datos->>'OnMarketDate', datos->>'OriginalEntryTimestamp') from espejo21 where tipo = 'Property' and retirado_en is null", rs -> {
-            String pool = rs.getString(2), trato = rs.getString(3); mas.put(rs.getString(1), new Extra(pool == null ? null : Boolean.valueOf(pool), trato == null || trato.isBlank() ? null : trato.toLowerCase().contains("exclusiv") && !trato.toLowerCase().contains("non"), rs.getString(4), fecha(rs.getString(5)))); });
-        return propiedades.findAll().stream().filter(p -> !p.prueba).map(p -> {
-            Extra e = mas.getOrDefault(p.clave.replaceAll("--\\d+$", "").toLowerCase(), new Extra(null, null, null, null)); BigDecimal caj = n(CAJONES, p.caracteristicas), con = n(CONSTRUCCION, p.caracteristicas);
-            return new Casa(p, p.captadorId == null ? null : gente.get(p.captadorId), con, n(TERRENO, p.caracteristicas), caj == null ? null : caj.intValue(), e.alberca, e.exclusiva, e.direccion, e.alta); }).toList();
+        jdbc.query("select lower(llave), datos->>'PoolPrivateYN', datos->>'ListingAgreement', datos->>'UnparsedAddress', coalesce(datos->>'OnMarketDate', datos->>'OriginalEntryTimestamp'), case when coalesce(datos->>'LivingAreaUnits', 'Square Meters') = 'Square Meters' then datos->>'LivingArea' end, case when coalesce(datos->>'LotSizeUnits', 'Square Meters') = 'Square Meters' then datos->>'LotSizeArea' end from espejo21 where tipo = 'Property' and retirado_en is null", rs -> {
+            String pool = rs.getString(2), trato = rs.getString(3); mas.put(rs.getString(1), new Extra(pool == null ? null : Boolean.valueOf(pool), trato == null || trato.isBlank() ? null : trato.toLowerCase().contains("exclusiv") && !trato.toLowerCase().contains("non"), rs.getString(4), fecha(rs.getString(5)), positivo(rs.getString(6)), positivo(rs.getString(7)))); });
+        return propiedades.findAll().stream().filter(p -> p.prueba == prueba).map(p -> {
+            Extra e = prueba ? NADA : mas.getOrDefault(p.clave.replaceAll("--\\d+$", "").toLowerCase(), NADA); BigDecimal caj = n(CAJONES, p.caracteristicas), con = n(CONSTRUCCION, p.caracteristicas), ter = n(TERRENO, p.caracteristicas); if (con == null) con = e.construccion; if (ter == null) ter = e.terreno; if (con == null && ter == null && "TERRENO".equals(com.jlprime.api.bot.Busqueda.familia(p.tipo))) ter = p.superficieM2;
+            return new Casa(p, p.captadorId == null ? null : gente.get(p.captadorId), con, ter, caj == null ? null : caj.intValue(), e.alberca, e.exclusiva, e.direccion, e.alta); }).toList();
     }
     static BigDecimal n(Pattern p, String t) { Matcher m = p.matcher(t); try { return m.find() ? new BigDecimal(m.group(1).replace(",", "")) : null; } catch (NumberFormatException e) { return null; } }
+    private static BigDecimal positivo(String t) { try { return t == null || new BigDecimal(t).signum() <= 0 ? null : new BigDecimal(t); } catch (NumberFormatException e) { return null; } }
     private static LocalDate fecha(String t) { try { return t == null || t.length() < 10 ? null : LocalDate.parse(t.substring(0, 10)); } catch (java.time.format.DateTimeParseException e) { return null; } }
     @Override public List<String> fotos(Casa c, int n) { return fotos.paraEnviar(c.p().id, n); }
     @Override public List<Persona> asesores() { return jdbc.query("select id, nombre, puesto, telefono, correo, estado, recibe from asesor where not prueba order by nombre", (r, i) -> new Persona(r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getString(5), r.getString(6), r.getBoolean(7))); }
