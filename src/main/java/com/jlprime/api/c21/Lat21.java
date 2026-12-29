@@ -27,7 +27,7 @@ public class Lat21 {
 
     /** 21Online contestó, pero no con lo pedido. */
     static class Sin extends Cliente21.Error { final int codigo; Sin(int codigo) { super("21Online respondió " + codigo); this.codigo = codigo; } }
-    static final String RAIZ = "/api/v1/external/"; private static final int INTENTOS = 3; private static final long PAUSA_MS = 300, ESPERA_MAX_S = 30;
+    static final String RAIZ = "/api/v1/external/"; private static final int INTENTOS = 3; private static final long PAUSA_MS = 500, ESPERA_MAX_S = 30;      // 21Online permite 120 consultas por minuto
     /** Una consulta a la vez, con pausa. De un enlace solo se usa la ruta: el pase nunca sale a otro servidor. */
     public synchronized JsonNode leer(String enlace) {
         URI u = URI.create(enlace); if (u.getRawPath() == null || !u.getRawPath().startsWith(RAIZ) || u.normalize().getRawPath().length() != u.getRawPath().length()) throw new Cliente21.Error("21Online mandó un enlace que no es de su API");
