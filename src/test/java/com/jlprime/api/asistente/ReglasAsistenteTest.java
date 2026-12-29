@@ -47,6 +47,12 @@ class ReglasAsistenteTest {
         String r = dice(ASESOR, "casa en venta en Burgos de hasta 3500000 con alberca"); assertThat(r).contains("No hay ninguna que cumpla todo", "Alternativas", "Pasa de tu presupuesto", "900101");
         assertThat(dice(ASESOR, "bodega en venta en Huitzilac de hasta 500000")).contains("Tampoco encontré alternativas");
     }
+    @Test void lasAlternativasVanDeLaMasParecidaNoDeLaMasBarata() {
+        List<Origen.Casa> hay = List.of(suelta(1, "Centro, Ayala", 1_000_000), suelta(2, "Centro, Jiutepec", 3_900_000), suelta(3, "Lomas, Temixco", 2_000_000), suelta(4, "Lomas, Temixco", 3_800_000), suelta(5, "Burgos, Temixco", 4_300_000), suelta(6, "Burgos, Temixco", 9_000_000));
+        var f = new Buscador.Filtros(); f.operacion = "VENTA"; f.zona = "Burgos"; f.max = new java.math.BigDecimal(4_000_000); var r = Buscador.buscar(hay, f);
+        assertThat(r.exactas()).isEmpty(); assertThat(r.alternativas()).extracting(h -> h.casa().p().id).containsExactly(5L, 4L, 3L, 2L, 1L);
+    }
+    private static Origen.Casa suelta(long id, String zona, long precio) { var p = new com.jlprime.api.modelo.Propiedad(); p.id = id; p.clave = "8" + id; p.tipo = "Casa"; p.operacion = "VENTA"; p.estado = "ACTIVA"; p.zona = zona; p.precio = java.math.BigDecimal.valueOf(precio); return new Origen.Casa(p, null, null, null, null, null, null, null, null); }
     @Test void laSegundaElMasYLosCambiosDeFiltro() {
         assertThat(dice(ASESOR, "casas en venta")).contains("1. ", "2. "); String segunda = memoria.aLaVista().get(1); assertThat(dice(ASESOR, "la segunda")).contains("Clave " + segunda); assertThat(memoria.seleccion).isEqualTo(segunda);
         assertThat(dice(ASESOR, "y quién la captó?")).contains("La " + segunda + " la captó"); assertThat(dice(ASESOR, "la quinta")).contains("Solo te mostré");

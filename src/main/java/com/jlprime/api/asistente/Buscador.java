@@ -59,9 +59,14 @@ public final class Buscador {
         }
         Comparator<Hallazgo> precio = Comparator.comparing(h -> h.casa().p().precio), orden = "PRECIO_MAYOR".equals(f.orden) ? precio.reversed() : "RECIENTES".equals(f.orden) ? Comparator.comparing((Hallazgo h) -> h.casa().alta(), Comparator.nullsFirst(Comparator.naturalOrder())).reversed() : precio;
         if (f.orden == null || f.orden.isBlank()) orden = Comparator.comparingInt((Hallazgo h) -> h.porConfirmar().size()).thenComparing(precio);
-        si.sort(orden.thenComparing(h -> h.casa().p().id)); casi.sort(Comparator.comparingInt((Hallazgo h) -> h.difiere().size() * 2 + h.porConfirmar().size()).thenComparing(precio).thenComparing(h -> h.casa().p().id));
+        si.sort(orden.thenComparing(h -> h.casa().p().id));
+        // Alternativas: primero la zona pedida, luego su municipio, y el precio más cercano a lo que se quiere gastar; no la más barata.
+        Set<String> municipios = new HashSet<>(); if (f.zona != null) for (Casa c : casas) if (zona(f.zona, c.p())) municipios.add(municipio(c.p()));
+        BigDecimal meta = f.max != null ? f.max : f.min; Comparator<Hallazgo> cerca = meta == null || f.orden != null && !f.orden.isBlank() ? orden : Comparator.comparing(h -> h.casa().p().precio.subtract(meta).abs());
+        casi.sort(Comparator.comparingInt((Hallazgo h) -> h.difiere().size() * 2 + h.porConfirmar().size()).thenComparing(h -> f.zona == null || zona(f.zona, h.casa().p()) ? 0 : municipios.contains(municipio(h.casa().p())) ? 1 : 2).thenComparing(cerca).thenComparing(h -> h.casa().p().id));
         return new Resultado(si, casi);
     }
+    private static String municipio(Propiedad p) { String z = Lectura.plano(p.zona == null ? "" : p.zona); return z.substring(z.lastIndexOf(',') + 1).strip(); }
     private static void minimo(Number pide, Number hay, String que, List<String> duda, List<String> no) {
         if (pide == null) return; if (hay == null) duda.add(que); else if (new BigDecimal(hay.toString()).compareTo(new BigDecimal(pide.toString())) < 0) no.add("tiene " + Formato.n(new BigDecimal(hay.toString())) + " " + que);
     }
