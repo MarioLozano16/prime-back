@@ -32,11 +32,15 @@ public class Supervision {
     }
     static final String HUELLA = "md5(concat_ws('|', e.datos->>'AssignedMemberKey', '#', e.datos->>'InterestListingKey', '#', (select count(*) from zernio_evento z where z.telefono = any(telefonos21(e.datos)) and (z.clave is not null or z.dudas is null) and z.dicho_en between (e.datos->>'OriginalEntryTimestamp')::timestamptz - interval '1 hour' and (e.datos->>'OriginalEntryTimestamp')::timestamptz + interval '1 hour'), '#', (select max(p.id) from asignacion_propiedad p where p.asignacion_id = a.id and p.que in ('CONFIRMADA','CORREGIDA'))))";
     public int revisar() {
-        Instant desde = control.desde().orElse(null); if (desde == null) return 0; int n = 0;
+        Instant desde = control.desde().orElse(null); if (desde == null) return 0; int n = 0; retirados();
         for (String k : jdbc.queryForList(NUEVA + HUELLA + ") order by e.modificado limit 200", String.class, Timestamp.from(desde))) try { evaluar(k); n++; } catch (RuntimeException e) { LOG.warn("Asignación sin evaluar: {}", e.getClass().getSimpleName()); }
         return n;
     }
 
+    /** Lo fusionado o borrado allá ya no se puede corregir: sale de pendientes. Si vuelve a aparecer, se decide otra vez. */
+    private void retirados() {
+        for (Long id : jdbc.queryForList("update asignacion a set estado = 'CANCELADO', detalle = 'Ya no aparece en 21Online', resuelto_en = ?, huella = null where a.estado in ('INFORMACION_INSUFICIENTE','EJECUCION_NO_DISPONIBLE','REQUIERE_REVISION') and exists (select 1 from espejo21 e where e.tipo = 'Lead' and e.llave = a.lead_key and e.retirado_en is not null) returning a.id", Long.class, Timestamp.from(d.reloj.ahora()))) evento(id, "CANCELADO", "Ya no aparece en 21Online: lo borraron o lo unieron con otro", "21Online");
+    }
     /** Se puede repetir las veces que haga falta: hay un solo registro por prospecto. */
     public void evaluar(String llave) { tx.executeWithoutResult(t -> {
         jdbc.query("select pg_advisory_xact_lock(hashtext(?))", r -> { }, "asignacion:" + llave); Prospecto p = prospecto(llave); if (p == null || p.entro == null) return; Timestamp ya = Timestamp.from(d.reloj.ahora());
