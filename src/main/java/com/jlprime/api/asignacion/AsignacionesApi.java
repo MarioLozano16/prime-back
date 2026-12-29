@@ -10,6 +10,7 @@ import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.ObjectMapper;
 
@@ -50,14 +51,28 @@ public class AsignacionesApi {
         return jdbc.queryForList("select coalesce(nullif(e.datos->>'ContactMedium', ''), 'Sin dato') medio, count(*) total, count(e.datos->>'InterestListingKey') con_propiedad, count(a.externo_id) con_captador, count(*) filter (where a.externo_id = e.datos->>'AssignedMemberKey') con_su_captador, count(*) filter (where coalesce(e.datos->>'AssignedMemberKey', '') = '') sin_asesor from espejo21 e left join propiedad p on not p.prueba and lower(regexp_replace(p.clave, '--\\d+$', '')) = lower(e.datos->>'InterestListingKey') left join asesor a on a.id = p.captador_id where e.tipo = 'Lead' and e.retirado_en is null and (e.datos->>'OriginalEntryTimestamp')::timestamptz >= ? group by 1 order by 2 desc", Timestamp.from(d.reloj.ahora().minus(Duration.ofDays(dias))));
     }
 
-    /** Los anuncios por los que ha escrito alguien y la propiedad que promueven, si ya se dijo. Primero los que faltan. */
-    @GetMapping("/anuncios") public List<Map<String, Object>> anuncios() { return jdbc.queryForList("select z.anuncio id, max(z.anuncio_nombre) nombre, max(z.campana) campana, count(distinct z.telefono) personas, max(z.dicho_en) ultimo, p.clave propiedad, c.nombre captador, n.id is not null revisado, max(array_to_string(z.candidatas, ',')) filter (where z.origen = 'ANUNCIO' and z.confianza = 'MEDIA') parece from zernio_evento z left join anuncio n on n.id = z.anuncio left join propiedad p on p.id = n.propiedad_id left join asesor c on c.id = p.captador_id where z.anuncio is not null group by z.anuncio, p.clave, c.nombre, n.id order by n.id is not null, personas desc limit 200"); }
-    public record Promueve(@NotNull @Size(max = 40) String clave) { }
-    /** Clave vacía: el anuncio no es de una sola propiedad. shortcut: un anuncio guarda solo su propiedad de hoy; con fechas si llegan a reutilizar anuncios. */
-    @PutMapping("/anuncios/{id}") public void anuncio(@PathVariable String id, @Valid @RequestBody Promueve x, @AuthenticationPrincipal Usuario u) {
-        if (jdbc.queryForObject("select count(*) from zernio_evento where anuncio = ?", Integer.class, id) == 0) throw new IllegalArgumentException("Ese anuncio no existe"); String k = x.clave.strip();
-        jdbc.update("insert into anuncio values (?, ?, ?, ?) on conflict (id) do update set propiedad_id = excluded.propiedad_id, quien = excluded.quien, en = excluded.en", id, k.isEmpty() ? null : supervision.delInventario(k).id, u.nombre, Timestamp.from(d.reloj.ahora()));
-        d.auditar(u, "ASIGNACION_ANUNCIO", id, k);
+    /** Los anuncios por los que ha escrito alguien y lo que promueven, si ya se dijo. Primero los que faltan. sin_uso: en dos meses nadie escribió por él. */
+    @GetMapping("/anuncios") public List<Map<String, Object>> anuncios() {
+        return jdbc.queryForList("select z.*, coalesce(n.plataforma, z.vino) plataforma, p.clave propiedad, c.nombre captador, n.id is not null revisado, n.desde, n.hasta, n.id is not null and z.ultimo < ? sin_uso, coalesce(n.hasta < ?, false) vencido, (select string_agg(q.clave, ',' order by q.clave) from anuncio_propiedad x join propiedad q on q.id = x.propiedad_id where x.anuncio_id = n.id) varias, (select string_agg(q.clave, ',' order by q.clave) from propiedad q where q.estado <> 'ACTIVA' and (q.id = n.propiedad_id or q.id in (select x.propiedad_id from anuncio_propiedad x where x.anuncio_id = n.id))) retiradas "
+            + "from (select anuncio id, max(anuncio_nombre) nombre, max(campana) campana, max(plataforma) vino, count(distinct telefono) personas, max(dicho_en) ultimo, max(array_to_string(candidatas, ',')) filter (where origen = 'ANUNCIO' and confianza = 'MEDIA') parece from zernio_evento where anuncio is not null group by anuncio) z left join anuncio n on n.id = z.id left join propiedad p on p.id = n.propiedad_id left join asesor c on c.id = p.captador_id order by n.id is not null, z.personas desc, z.id limit 200",
+            Timestamp.from(d.reloj.ahora().minus(Duration.ofDays(60))), java.sql.Date.valueOf(d.reloj.mx().toLocalDate()));
+    }
+    public record Promueve(@Size(max = 40) String clave, @Size(max = 20) List<@NotBlank @Size(max = 40) String> claves, @Size(max = 40) String plataforma, LocalDate desde, LocalDate hasta) { }
+    /** Ninguna o varias claves: el anuncio no dice cuál le interesa a quien escribe. shortcut: un anuncio guarda un solo periodo; con historial si llegan a reutilizarlos. */
+    @Transactional @PutMapping("/anuncios/{id}") public void anuncio(@PathVariable String id, @Valid @RequestBody Promueve x, @AuthenticationPrincipal Usuario u) {
+        if (jdbc.queryForObject("select count(*) from zernio_evento where anuncio = ?", Integer.class, id) == 0) throw new IllegalArgumentException("Ese anuncio no existe"); if (x.clave == null && x.claves == null) throw new IllegalArgumentException("Digan qué propiedades promueve");
+        if (x.desde != null && x.hasta != null && x.hasta.isBefore(x.desde)) throw new IllegalArgumentException("Revisen las fechas del anuncio");
+        List<Long> casas = (x.claves != null ? x.claves : List.of(x.clave)).stream().map(String::strip).filter(k -> !k.isEmpty()).map(k -> supervision.delInventario(k).id).distinct().toList(); String de = x.plataforma == null || x.plataforma.isBlank() ? null : x.plataforma.strip();
+        jdbc.update("insert into anuncio(id, propiedad_id, quien, en, plataforma, desde, hasta) values (?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set propiedad_id = excluded.propiedad_id, quien = excluded.quien, en = excluded.en, plataforma = excluded.plataforma, desde = excluded.desde, hasta = excluded.hasta", id, casas.size() == 1 ? casas.getFirst() : null, u.nombre, Timestamp.from(d.reloj.ahora()), de, x.desde, x.hasta);
+        jdbc.update("delete from anuncio_propiedad where anuncio_id = ?", id); if (casas.size() > 1) for (Long c : casas) jdbc.update("insert into anuncio_propiedad values (?, ?)", id, c);
+        d.auditar(u, "ASIGNACION_ANUNCIO", id, x.claves != null ? String.join(", ", x.claves) : x.clave.strip());
+    }
+    /** Qué propiedades mueven gente. personas: quienes escribieron por un anuncio suyo o la pidieron, cada una una vez. Los anuncios de varias no cuentan para ninguna. */
+    @GetMapping("/anuncios/demanda") public List<Map<String, Object>> demanda(@RequestParam(defaultValue = "90") @Min(1) @Max(365) int dias) {
+        Timestamp desde = Timestamp.from(d.reloj.ahora().minus(Duration.ofDays(dias)));
+        return jdbc.queryForList("with casa as (select id, lower(regexp_replace(clave, '--\\d+$', '')) k from propiedad where not prueba), z as (select coalesce(c.id, n.propiedad_id) casa, z.telefono, z.anuncio from zernio_evento z left join anuncio n on n.id = z.anuncio" + Supervision.VALE + "left join casa c on c.k = lower(regexp_replace(z.clave, '--\\d+$', '')) where z.dicho_en >= ? and z.telefono is not null), "
+            + "g as (select casa, count(distinct telefono) personas, count(distinct telefono) filter (where anuncio is not null) por_anuncio, count(distinct anuncio) anuncios from z where casa is not null group by casa), l as (select c.id casa, count(*) prospectos from espejo21 e join casa c on c.k = lower(e.datos->>'InterestListingKey') where e.tipo = 'Lead' and e.retirado_en is null and (e.datos->>'OriginalEntryTimestamp')::timestamptz >= ? group by c.id) "
+            + "select p.clave, p.titulo, p.estado, coalesce(g.personas, 0) personas, coalesce(g.por_anuncio, 0) por_anuncio, coalesce(g.anuncios, 0) anuncios, coalesce(l.prospectos, 0) prospectos from propiedad p left join g on g.casa = p.id left join l on l.casa = p.id where g.casa is not null or l.casa is not null order by coalesce(g.personas, 0) + coalesce(l.prospectos, 0) desc, p.clave limit 50", desde, desde);
     }
 
     /** Lo que pasó con cada solicitud para «Fuentes de leads». Sin nombre ni teléfono completo. */

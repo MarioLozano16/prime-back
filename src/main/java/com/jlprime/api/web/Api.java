@@ -81,7 +81,10 @@ public class Api {
     public record Detalle(Fila lead, List<MensajeVista> mensajes, List<LeadEvento> historia, List<Cita> citas, boolean puedeEscribir, String porQueNo) { }
     @GetMapping("/leads/{id}") public Detalle detalle(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
         Lead l = mio(id, u); Cliente c = clientes.findById(l.clienteId).orElseThrow();
-        List<Mensaje> ms = mensajes.findByClienteIdOrderByEnAscIdAsc(l.clienteId);
+        List<Mensaje> todos = mensajes.findByClienteIdOrderByEnAscIdAsc(l.clienteId);
+        // Lo que el cliente habló en otro caso con otra persona no es de este asesor.
+        Set<Long> suyos = !esAsesor(u) ? null : leads.findAllById(todos.stream().map(m -> m.leadId).filter(Objects::nonNull).distinct().toList()).stream().filter(x -> u.asesorId.equals(x.asesorId)).map(x -> x.id).collect(Collectors.toSet());
+        List<Mensaje> ms = suyos == null ? todos : todos.stream().filter(m -> suyos.contains(m.leadId)).toList();
         Map<Long, Salida> ss = salidas.findAllById(ms.stream().map(m -> m.salidaId).filter(Objects::nonNull).toList()).stream().collect(Collectors.toMap(s -> s.id, Function.identity()));
         Map<Long, String> us = usuarios.findAll().stream().collect(Collectors.toMap(x -> x.id, x -> x.nombre));
         String no = porQueNo(l, c, u);
@@ -136,7 +139,10 @@ public class Api {
         d.auditar(u, x.accion.toUpperCase(), "lead " + id, x.motivo);
     }
     /** Nota interna: el cliente nunca la ve. */
-    @PreAuthorize(OPERA) @PostMapping("/leads/{id}/notas") public void nota(@PathVariable Long id, @Valid @RequestBody Texto x, @AuthenticationPrincipal Usuario u) { d.evento(mio(id, u), "NOTA", x.texto.strip(), u.nombre); }
+    @PreAuthorize(OPERA) @PostMapping("/leads/{id}/notas") public void nota(@PathVariable Long id, @Valid @RequestBody Texto x, @AuthenticationPrincipal Usuario u) {
+        Lead l = mio(id, u); d.cerrojo();      // un doble clic o un reintento no deja la misma nota dos veces
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from lead_evento where lead_id = ? and tipo = 'NOTA' and autor = ? and detalle = ? and en > ?)", Boolean.class, id, u.nombre, x.texto.strip(), java.sql.Timestamp.from(d.reloj.ahora().minusSeconds(60))))) d.evento(l, "NOTA", x.texto.strip(), u.nombre);
+    }
     @PreAuthorize(OPERA) @PostMapping("/leads/{id}/bot/{accion}") public void botDe(@PathVariable Long id, @PathVariable String accion, @AuthenticationPrincipal Usuario u) {
         if (!List.of("pausar", "reactivar").contains(accion)) throw new IllegalArgumentException("Acción desconocida");
         d.cerrojo();
