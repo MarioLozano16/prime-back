@@ -55,7 +55,9 @@ public class Importador {
         Map<String, Long> ids = veces(fs, f -> v(f, "id")), claves = veces(fs, f -> v(f, "clave").toLowerCase()), lugares = veces(fs, Importador::lugar);
         Map<String, Propiedad> porId = new HashMap<>(), porClave = new HashMap<>();
         for (Propiedad p : propiedades.findAll()) { if (p.origenId != null) porId.put(p.origenId, p); porClave.put(p.clave.toLowerCase(), p); }
-        Map<String, Long> gente = asesores.findAll().stream().filter(a -> !a.prueba).collect(Collectors.toMap(a -> llano(a.nombre), a -> a.id, (a, b) -> a));
+        Map<String, Long> gente = new HashMap<>(), ids21 = new HashMap<>(); Set<String> tocayos = new HashSet<>();
+        for (Asesor a : asesores.findAll()) if (!a.prueba) { if (gente.put(llano(a.nombre), a.id) != null) tocayos.add(llano(a.nombre)); if (a.externoId != null) ids21.put(a.externoId, a.id); }
+        gente.keySet().removeAll(tocayos);       // con dos del mismo nombre no se adivina
 
         List<Renglon> r = new ArrayList<>(); long avisos = 0; Set<String> sinAlta = new TreeSet<>();
         for (int i = 0; i < fs.size(); i++) {
@@ -73,10 +75,10 @@ public class Importador {
                     p = copia(vieja); p.estado = estado; p.origenId = id;
                 } else { r.add(new Renglon(n, id, clave, vieja == null ? "" : vieja.titulo, "ERROR", mal, List.of())); continue; }
             }
-            Long cap = gente.get(llano(v(f, "asesor")));
+            boolean api = f.containsKey("asesor id"); Long cap = api && !v(f, "asesor id").isEmpty() ? ids21.get(v(f, "asesor id")) : gente.get(llano(v(f, "asesor")));
             if (cap == null && VIGENTES.contains(estado) && !v(f, "asesor").isEmpty()) sinAlta.add(v(f, "asesor"));
             if (VIGENTES.contains(estado) && lugares.get(lugar(f)) > 1) notas.add("Posible duplicado: otra vigente tiene la misma dirección y operación");
-            p.origenId = id; p.captadorId = cap != null ? cap : vieja == null ? null : vieja.captadorId;
+            p.origenId = id; p.captadorId = cap != null || api ? cap : vieja == null ? null : vieja.captadorId;        // la API dice quién es hoy: el anterior no se conserva
             if (vieja != null) { p.titulo = vieja.titulo; if (!vieja.caracteristicas.matches(MEDIDAS)) p.caracteristicas = vieja.caracteristicas; }       // lo escrito a mano se respeta
             List<Cambio> cs = vieja == null ? List.of() : cambios(vieja, p); String aviso = notas.isEmpty() ? null : String.join(". ", notas); if (aviso != null) avisos++;
             r.add(new Renglon(n, id, p.clave, p.titulo, vieja == null ? "NUEVA" : cs.isEmpty() ? "IGUAL" : "CAMBIA", aviso, cs));
@@ -132,5 +134,5 @@ public class Importador {
     private static BigDecimal numero(Map<String, String> f, String k) { try { return v(f, k).isEmpty() || v(f, k).length() > 40 ? null : new BigDecimal(v(f, k)); } catch (NumberFormatException e) { return null; } }
     private static String texto(Object x) { return x == null ? "" : x instanceof BigDecimal n ? n.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() : x.toString(); }
     private static String corta(String s, int n) { return s.substring(0, Math.min(n, s.length())); }
-    private static String llano(String s) { return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase().replaceAll("\\s+", " ").strip(); }
+    static String llano(String s) { return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase().replaceAll("\\s+", " ").strip(); }
 }

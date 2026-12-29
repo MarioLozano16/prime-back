@@ -18,9 +18,10 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class Anterior {
     private static final Logger LOG = LoggerFactory.getLogger(Anterior.class); private static final int PAGINAS = 60; private static final Duration CADA = Duration.ofHours(6);
-    private final Config.C21 cfg; private final Cliente21 cliente; private final Repos.Propiedades propiedades; private final Cloudinary fotos; private final Importador importador; private final TransactionTemplate tx; private final Reloj reloj;
+    private final Config.C21 cfg; private final Cliente21 cliente; private final Repos.Propiedades propiedades; private final Cloudinary fotos; private final Importador importador; private final TransactionTemplate tx; private final Reloj reloj; private final Espejo21 espejo;
     private final Set<Long> vistas = new HashSet<>(); private Instant limpia = Instant.EPOCH, hasta = Instant.EPOCH; private boolean probada; private int recortadas;
-    public Anterior(Config cfg, Cliente21 cliente, Repos.Propiedades propiedades, Cloudinary fotos, Importador importador, TransactionTemplate tx, Reloj reloj) {
+    public Anterior(Config cfg, Cliente21 cliente, Repos.Propiedades propiedades, Cloudinary fotos, Importador importador, TransactionTemplate tx, Reloj reloj, Espejo21 espejo) {
+        this.espejo = espejo;
         this.cfg = cfg.c21(); this.cliente = cliente; this.propiedades = propiedades; this.fotos = fotos; this.importador = importador; this.tx = tx; this.reloj = reloj;
     }
     public void vuelta() { if (cfg.faltan().isEmpty() && !reloj.ahora().isBefore(hasta)) completar(cliente); }
@@ -88,7 +89,7 @@ public class Anterior {
         if (x.path("alberca").asBoolean(false)) mas.add("Con alberca."); if (x.path("mascotas").asBoolean(false)) mas.add("Acepta mascotas."); if (x.path("aceptaCreditos").asBoolean(false)) mas.add("Acepta créditos.");
         String texto = (d + "\n" + String.join(" ", mas)).strip(), desc = texto.substring(0, Math.min(4000, texto.length()));
         tx.executeWithoutResult(t -> {
-            Propiedad p = propiedades.findById(id).orElseThrow(); if (!desc.isEmpty()) p.descripcion = desc; p.precioOculto = x.path("ocultarPrecioInternet").asBoolean(false); propiedades.saveAndFlush(p);
+            Propiedad p = propiedades.findById(id).orElseThrow(); if (!desc.isEmpty() && !espejo.trae(p.clave)) p.descripcion = desc; p.precioOculto = x.path("ocultarPrecioInternet").asBoolean(false); propiedades.saveAndFlush(p);
             if (!urls.isEmpty()) fotos.registrar(id, urls);
         });
         return !urls.isEmpty();

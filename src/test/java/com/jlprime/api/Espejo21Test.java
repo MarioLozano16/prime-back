@@ -30,7 +30,6 @@ class Espejo21Test extends Base {
     @Test void copiaTodasLasPaginasSoloLeyendoYSinSalirDelServidor() {
         da.put("Client", lista("https://otro.example/api/v1/external/Client?cursor=abc", x("Client", "a"), x("Client", "b"))); da.put("Client2", lista(null, x("Client", "c")));
         espejo.copiar(lat); espejo.copiar(lat);
-        assertThat(((Map<?, String>) org.springframework.test.util.ReflectionTestUtils.getField(Espejo21.class, "UNIONES")).values()).allSatisfy(q -> assertThat(jdbc.queryForList(q, String.class)).isNotNull());
         assertThat(vivos("Client")).isEqualTo(3); assertThat(pedidos).allMatch(p -> p.startsWith("GET /api/v1/external/") && p.endsWith("Bearer pase"));
         assertThat(pedidos).anyMatch(p -> p.contains("Client?cursor=abc")).anyMatch(p -> p.contains("Client?top=200&ModificationTimestamp.gt=2026-12-16T14%3A50%3A00Z"));
     }

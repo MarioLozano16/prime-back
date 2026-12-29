@@ -27,7 +27,7 @@ public class Prospectos21 {
         Instant ultimo() { return seguido == null ? creado : seguido; }
     }
 
-    List<Directorio.Renglon> plan(List<Map<String, String>> fs, List<Asesor> gente, boolean guarda) {
+    public List<Directorio.Renglon> plan(List<Map<String, String>> fs, List<Asesor> gente, boolean guarda) {
         Map<String, List<Asesor>> nombres = gente.stream().collect(Collectors.groupingBy(a -> Directorio.llano(a.nombre)));
         List<Fila> xs = fs.stream().map(f -> leer(f, nombres)).toList();
         Map<String, String> telDe = new HashMap<>();                                 // el mismo correo con y sin teléfono es la misma persona

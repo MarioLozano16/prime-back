@@ -1,0 +1,61 @@
+package com.jlprime.api;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+
+import com.jlprime.api.c21.*;
+import com.jlprime.api.modelo.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** Del espejo a Salvia, con personas y propiedades ficticias. */
+@org.springframework.test.context.TestPropertySource(properties = "jlprime.c21.office-id=656")
+class Aplicador21Test extends Base {
+    @Autowired Aplicador21 aplicador; final Espejo21 listo = org.mockito.Mockito.mock(Espejo21.class);
+    static final String FOTO = "01a00000-0000-7000-8000-00000000000";
+    @BeforeEach void vacio() { jdbc.execute("truncate espejo21"); org.mockito.Mockito.when(listo.listo(any())).thenReturn(true); }
+    void hay(String tipo, String llave, String datos) { jdbc.update("insert into espejo21 values (?, ?, ?::jsonb, now(), now(), null) on conflict (tipo, llave) do update set datos = excluded.datos", tipo, llave, datos); }
+    void persona(String k, String nombre, String tel, String estado) { hay("Member", k, "{\"MemberKey\":\"%s\",\"MemberFullName\":\"%s\",\"MemberPhone\":\"+52 %s\",\"MemberEmail\":\"%s@ejemplo.test\",\"MemberStatus\":\"%s\"}".formatted(k, nombre, tel, k, estado)); }
+    void casa(String k, String asesor, String nombre, int precio, int foto) { hay("Property", k, "{\"ListingKey\":\"%s\",\"StandardStatus\":\"Active\",\"OperationType\":\"ForSale\",\"PropertySubType\":\"Single Family Residence\",\"SubdivisionName\":\"Burgos\",\"City\":\"Temixco\",\"ListPrice\":%d,\"ListPriceCurrency\":\"MXN\",\"LivingArea\":150.0,\"PublicRemarks\":\"Bonita casa\",\"ListAgentKey\":%s,\"ListAgentFullName\":\"%s\",\"Media\":[{\"MediaURL\":\"https://cdn.example/media/properties/%s%d/1.jpg\"}]}".formatted(k, precio, asesor == null ? "null" : "\"" + asesor + "\"", nombre, FOTO, foto)); }
+    void caso(String k, String asesor, String tel, String etapa, String casa) { hay("Lead", k, "{\"LeadKey\":\"%s\",\"FirstName\":\"Cliente\",\"LastName\":\"%s\",\"Phones\":[{\"number\":\"+52%s\",\"isPrimary\":true}],\"Emails\":[],\"Stage\":\"%s\",\"AssignedMemberKey\":\"%s\",\"ContactMedium\":\"WhatsApp\",\"InterestListingKey\":%s,\"OriginalEntryTimestamp\":\"2026-12-01T10:00:00+00:00\"}".formatted(k, k, tel, etapa, asesor, casa == null ? "null" : "\"" + casa + "\"")); }
+    void cliente(String k, String asesor, String tel) { hay("Client", k, "{\"ClientKey\":\"%s\",\"PrimaryMemberKey\":\"%s\",\"Phones\":[{\"number\":\"%s\"}]}".formatted(k, asesor, tel)); }
+    Propiedad de(String clave) { return propiedades.findByClaveIgnoreCase(clave).orElseThrow(); }
+    Long deCartera(String tel) { return jdbc.queryForList("select asesor_id from cartera where telefono = ?", Long.class, tel).stream().findFirst().orElse(null); }
+
+    @Test void uneAsesoresSinEncenderANadieYApagaLasBajas() {
+        Asesor ana = asesor("Ana Uno", "7770000001"); persona("m1", "Ana Uno Pérez", "7770000001", "Active"); persona("m2", "Beto Dos", "7770000002", "Active"); persona("m3", "Se Fue", "7770000003", "Inactive");
+        aplicador.aplicar(listo); aplicador.aplicar(listo); assertThat(asesores.count()).isEqualTo(2); assertThat(asesores.findById(ana.id).orElseThrow()).satisfies(a -> { assertThat(a.externoId).isEqualTo("m1"); assertThat(a.nombre).isEqualTo("Ana Uno Pérez"); assertThat(a.estado).isEqualTo("ACTIVO"); });
+        assertThat(asesores.findByTelefono("7770000002").orElseThrow()).satisfies(a -> { assertThat(a.estado).isEqualTo("APAGADO"); assertThat(a.recibe).isFalse(); });
+        persona("m1", "Ana Uno Pérez", "7770000001", "Inactive"); aplicador.aplicar(listo); assertThat(asesores.findById(ana.id).orElseThrow().estado).isEqualTo("APAGADO");
+    }
+    @Test void lasPropiedadesSeUnenPorClaveConSuCaptadorDeHoyYLasRetiradasDejanDeOfrecerse() {
+        Asesor ana = asesor("Ana Uno", "7770000001"); persona("m1", "Ana Uno", "7770000001", "Active");
+        Propiedad p = propiedad("700001--656", ana), q = propiedad("700002--656", ana), r = propiedad("GI-ABC", ana); p.origenId = FOTO + "1"; p.tipo = "Casa sola"; p.fichaUrl = "https://ejemplo.test/p"; q.origenId = FOTO + "2"; r.origenId = FOTO + "3"; propiedades.saveAll(List.of(p, q, r));
+        casa("700001", "m1", "Ana Uno", 3500000, 1); casa("GI-ABC", "m9", "Se Fue", 2000000, 3); casa("700009", null, "Ana Uno", 4000000, 9); aplicador.aplicar(listo);
+        assertThat(de("700001--656")).satisfies(x -> { assertThat(x.id).isEqualTo(p.id); assertThat(x.precio).isEqualByComparingTo("3500000"); assertThat(x.tipo).isEqualTo("Casa sola"); assertThat(x.fichaUrl).isEqualTo("https://ejemplo.test/p"); assertThat(x.captadorId).isEqualTo(ana.id); assertThat(x.descripcion).isEqualTo("Bonita casa"); });
+        assertThat(de("GI-ABC").captadorId).as("quien captó ya no está: no se queda el anterior").isNull(); assertThat(de("700009--656").captadorId).isEqualTo(ana.id); assertThat(de("700009--656").tipo).isEqualTo("Casa"); assertThat(de("700002--656").estado).isEqualTo("PENDIENTE");
+        int veces = jdbc.queryForObject("select count(*) from auditoria", Integer.class); aplicador.aplicar(listo); assertThat(propiedades.count()).isEqualTo(4); assertThat(jdbc.queryForObject("select count(*) from auditoria", Integer.class)).as("sin cambios no se llena la bitácora").isEqualTo(veces);
+    }
+    @Test void siLasClavesNoCoincidenNoTocaElInventario() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); for (int i = 1; i < 4; i++) { Propiedad p = propiedad("70000" + i + "--656", null); p.origenId = FOTO + i; propiedades.save(p); } casa("999999", "m1", "Ana Uno", 3500000, 8);
+        aplicador.aplicar(listo); assertThat(propiedades.count()).isEqualTo(3); assertThat(de("700001--656").estado).isEqualTo("ACTIVA"); assertThat(aplicador.estado().get("Propiedades")).startsWith("No se aplicó");
+    }
+    @Test void quienAtiendeSaleDelProspectoAbiertoYLuegoDelClienteYElRepartoLoRespeta() {
+        Asesor ana = asesor("Ana Uno", "7770000001"), beto = asesor("Beto Dos", "7770000002"); guardia(beto, "2026-12-16"); persona("m1", "Ana Uno", "7770000001", "Active"); persona("m2", "Beto Dos", "7770000002", "Active");
+        jdbc.update("insert into cartera values ('7771119999', ?, now())", ana.id);
+        cliente("c1", "m2", "+52 777 111 0001"); caso("l1", "m1", "7771110001", "Contactado", null); cliente("c2", "m1", "5217771110002"); cliente("c3", "m2", "7771110003"); caso("l3", "m1", "7771110003", "Cerrado Perdido", null); cliente("c4", "m9", "7771110004"); aplicador.aplicar(listo);
+        assertThat(deCartera("7771110001")).isEqualTo(ana.id); assertThat(deCartera("7771110002")).isEqualTo(ana.id); assertThat(deCartera("7771110003")).isEqualTo(beto.id); assertThat(deCartera("7771110004")).isNull(); assertThat(deCartera("7771119999")).as("lo que ya no está en 21Online sale").isNull();
+        assertThat(de(llega("7771110002", "Busco casa", null))).isEqualTo("Ana Uno"); assertThat(enviados).isEmpty();
+    }
+    @Test void losProspectosEntranUnaVezLigadosASuPropiedadYSinAvisar() {
+        Asesor ana = asesor("Ana Uno", "7770000001"); persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); caso("l1", "m1", "7771110001", "Contactado", "700001"); caso("l2", "m1", "7771110002", "Nuevo", null);
+        aplicador.aplicar(listo); aplicador.aplicar(listo); assertThat(leads.count()).isEqualTo(2); Lead l = leads.findAll().stream().filter(x -> "l1".equals(x.externoId)).findFirst().orElseThrow();
+        assertThat(l.asesorId).isEqualTo(ana.id); assertThat(l.etapa).isEqualTo("CONTACTADO"); assertThat(l.propiedadId).isEqualTo(de("700001--656").id); motor.vuelta(); envia(); assertThat(enviados).isEmpty();
+        caso("l1", "m1", "7771110001", "Propuesta", "700001"); aplicador.aplicar(listo); assertThat(ver(l).etapa).isEqualTo("PROPUESTA");
+    }
+    @Test void siLosProspectosTienenOtroIdentificadorNoSeDuplican() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); for (int i = 1; i < 4; i++) caso("l" + i, "m1", "777111000" + i, "Nuevo", null); aplicador.aplicar(listo); jdbc.update("update espejo21 set llave = 'z' || llave, datos = jsonb_set(datos, '{LeadKey}', to_jsonb('z' || llave)) where tipo = 'Lead'");
+        aplicador.aplicar(listo); assertThat(leads.count()).isEqualTo(3); assertThat(aplicador.estado().get("Prospectos")).contains("se duplicarían");
+    }
+}
