@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 @Transactional
 public class Api {
-    static final String MANDA = "hasAnyRole('ADMIN','DIRECCION','OFICINA')", DIRIGE = "hasAnyRole('ADMIN','DIRECCION')", ADMIN = "hasRole('ADMIN')", OPERA = "hasAnyRole('ADMIN','DIRECCION','OFICINA','ASESOR')";
+    static final String MANDA = "hasAnyRole('ADMIN','DIRECCION','OFICINA')", DIRIGE = "hasAnyRole('ADMIN','DIRECCION')", OPERA = "hasAnyRole('ADMIN','DIRECCION','OFICINA','ASESOR')";
     private static final List<String> ETAPAS = List.of("NUEVO", "CONTACTADO", "CALIFICADO", "VISITA", "PROPUESTA", "NEGOCIACION", "GANADO", "PERDIDO", "OTRO");
     private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Repos.Propiedades propiedades;
     private final Repos.Mensajes mensajes; private final Repos.Eventos eventos; private final Repos.Faltas faltas; private final Repos.Citas citasRepo; private final Repos.Alertas alertas;
@@ -302,13 +302,15 @@ public class Api {
     }
     @PreAuthorize(DIRIGE) @GetMapping("/auditoria") public List<Auditoria> auditoria(@AuthenticationPrincipal Usuario u) { return u.prueba ? List.of() : auditorias.findTop200ByOrderByIdDesc(); }
 
-    @PreAuthorize(ADMIN) @GetMapping("/usuarios") public List<Usuario> usuarios(@AuthenticationPrincipal Usuario yo) { return yo.prueba ? List.of() : usuarios.findAll(org.springframework.data.domain.Sort.by("nombre")).stream().filter(u -> !u.prueba).toList(); }
+    @PreAuthorize(DIRIGE) @GetMapping("/usuarios") public List<Usuario> usuarios(@AuthenticationPrincipal Usuario yo) { return yo.prueba ? List.of() : usuarios.findAll(org.springframework.data.domain.Sort.by("nombre")).stream().filter(u -> !u.prueba).toList(); }
     public record UsuarioDatos(@NotBlank @Email String correo, @NotBlank @Size(max = 120) String nombre, @NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA") String rol, Long asesorId, boolean activo, @Size(min = 12, max = 72) String clave) { }
-    @PreAuthorize(ADMIN) @PutMapping("/usuarios") public void usuario(@Valid @RequestBody UsuarioDatos x, @AuthenticationPrincipal Usuario yo) {
+    /** Dirección da de alta a su equipo, pero no crea ni cambia administradores: así nadie se sube el rol. */
+    @PreAuthorize(DIRIGE) @PutMapping("/usuarios") public void usuario(@Valid @RequestBody UsuarioDatos x, @AuthenticationPrincipal Usuario yo) {
         String correo = x.correo.strip().toLowerCase(); Usuario u = usuarios.findByCorreo(correo).orElseGet(Usuario::new);
+        if (!yo.rol.equals("ADMIN") && (x.rol.equals("ADMIN") || "ADMIN".equals(u.rol))) throw new IllegalArgumentException("Solo un administrador puede crear o cambiar cuentas de administrador");
         if (u.id == null && x.clave == null) throw new IllegalArgumentException("Escribe una contraseña temporal de al menos 12 caracteres");
         if (x.rol.equals("ASESOR") && x.asesorId == null) throw new IllegalArgumentException("Elige a qué asesor corresponde");
-        if (yo.id.equals(u.id) && (!x.activo || !x.rol.equals("ADMIN"))) throw new IllegalArgumentException("No puedes quitarte tu propio acceso");
+        if (yo.id.equals(u.id) && (!x.activo || !x.rol.equals(yo.rol))) throw new IllegalArgumentException("No puedes quitarte tu propio acceso");
         u.correo = correo; u.nombre = x.nombre.strip(); u.rol = x.rol; u.asesorId = x.asesorId; u.activo = x.activo;
         if (x.clave != null) { u.clave = claves.encode(x.clave); u.debeCambiar = true; u.fallos = 0; u.bloqueadoHasta = null; }
         usuarios.saveAndFlush(u); sesiones.revocarDe(yo.id.equals(u.id) ? -1L : u.id); d.auditar(yo, "USUARIO", correo, x.rol);

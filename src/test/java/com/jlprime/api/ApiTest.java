@@ -83,6 +83,16 @@ class ApiTest extends Base {
         web.perform(j(post("/api/v1/leads/" + mio.id + "/notas"), "{\"texto\":\"Prefiere tardes\"}").cookie(as)).andExpect(status().isOk());
         web.perform(j(post("/api/v1/leads/" + mio.id + "/bot/pausar"), "").cookie(as)).andExpect(status().isOk()); assertThat(ver(mio).botPausado).isTrue();
     }
+    @Test void direccionDaDeAltaPeroNoTocaAdministradores() throws Exception {
+        Cookie[] ad = admin(), di = usuario(ad, "DIRECCION", null); String u = "{\"correo\":\"%s\",\"nombre\":\"X\",\"rol\":\"%s\",\"asesorId\":null,\"activo\":true,\"clave\":\"" + CLAVE + "\"}";
+        String jefe = jdbc.queryForObject("select correo from usuario where rol = 'ADMIN' and not prueba", String.class), antes = jdbc.queryForObject("select clave from usuario where correo = ?", String.class, jefe);
+        web.perform(get("/api/v1/usuarios").cookie(di)).andExpect(status().isOk());
+        web.perform(j(put("/api/v1/usuarios"), u.formatted("gerencia@ejemplo.test", "OFICINA")).cookie(di)).andExpect(status().isOk());
+        for (String[] x : new String[][]{{"nuevo@ejemplo.test", "ADMIN"}, {"gerencia@ejemplo.test", "ADMIN"}, {"direccion@ejemplo.test", "ADMIN"}, {jefe, "ADMIN"}, {jefe, "CONSULTA"}, {"direccion@ejemplo.test", "CONSULTA"}})
+            web.perform(j(put("/api/v1/usuarios"), u.formatted(x[0], x[1])).cookie(di)).andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("select clave from usuario where correo = ?", String.class, jefe)).isEqualTo(antes); assertThat(jdbc.queryForObject("select count(*) from usuario where rol = 'ADMIN' and not prueba", Integer.class)).isEqualTo(1);
+        web.perform(j(put("/api/v1/usuarios"), u.formatted("nuevo@ejemplo.test", "ADMIN")).cookie(ad)).andExpect(status().isOk());
+    }
     @Test void perderExigeMotivoYNoSePisanCambios() throws Exception {
         Cookie[] ad = admin(); Lead l = llega("7771110001", "Hola", null); long v = ver(l).version;
         String f = "{\"etapa\":\"%s\",\"motivo\":%s,\"version\":%d}";
