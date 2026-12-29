@@ -39,6 +39,7 @@ public final class Busqueda {
         if (tipo == null) return null; String q = corrige(tipo);
         return q.matches(".*\\b(terreno|lote|predio).*") ? "TERRENO" : q.matches(".*\\b(casa|depa|depto|penthouse|loft|quinta|villa|condominio|residencial).*") ? "VIVIENDA" : "COMERCIAL";
     }
+    public static boolean nombraTipo(String texto) { String q = corrige(texto); return TIPOS.keySet().stream().anyMatch(t -> t.matcher(q).find()); }
     public static boolean tipo(String pide, Propiedad p) { return nivel(pide, p) > 0; }
     /** 2: es lo que pide. 1: no lo es, pero su ficha dice que podría adaptarse. 0: no cumple. */
     public static int nivel(String pide, Propiedad p) {

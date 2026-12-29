@@ -18,8 +18,8 @@ import tools.jackson.databind.ObjectMapper;
 public class AsignacionesApi {
     static final String VE = "hasAnyRole('ADMIN','DIRECCION','OFICINA') and !principal.prueba", DIRIGE = "hasAnyRole('ADMIN','DIRECCION') and !principal.prueba";
     private static final String FILA = "select a.id, a.estado, a.entro_en, a.detectado_en, a.verificado_en, a.resuelto_en, a.canal, a.regla, a.certeza, a.motivo, a.detalle, a.acerto, a.clase, a.porque, a.propiedad_estado, a.revisada_por, coalesce(nullif(trim(coalesce(e.datos->>'FirstName', '') || ' ' || coalesce(e.datos->>'LastName', '')), ''), 'Sin nombre') cliente, right((telefonos21(e.datos))[1], 4) telefono, mi.datos->>'MemberFullName' inicial, ma.datos->>'MemberFullName' actual, t.nombre toca, c.nombre captador, p.clave propiedad, a.propiedad_de from asignacion a left join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key left join espejo21 mi on mi.tipo = 'Member' and mi.llave = a.inicial_key left join espejo21 ma on ma.tipo = 'Member' and ma.llave = a.actual_key left join asesor t on t.id = a.asesor_id left join asesor c on c.id = a.captador_id left join propiedad p on p.id = a.propiedad_id ";
-    private final JdbcTemplate jdbc; private final Control control; private final Supervision supervision; private final Ejecutor ejecutor; private final Datos d; private final ObjectMapper json = new ObjectMapper();
-    public AsignacionesApi(JdbcTemplate jdbc, Control control, Supervision supervision, Ejecutor ejecutor, Datos d) { this.jdbc = jdbc; this.control = control; this.supervision = supervision; this.ejecutor = ejecutor; this.d = d; }
+    private final JdbcTemplate jdbc; private final Control control; private final Supervision supervision; private final Ejecutor ejecutor; private final Entradas21 entradas; private final Datos d; private final ObjectMapper json = new ObjectMapper();
+    public AsignacionesApi(JdbcTemplate jdbc, Control control, Supervision supervision, Ejecutor ejecutor, Entradas21 entradas, Datos d) { this.jdbc = jdbc; this.control = control; this.supervision = supervision; this.ejecutor = ejecutor; this.entradas = entradas; this.d = d; }
 
     /** corregibles y correctas cuentan solo lo comprobado; lo demás se informa como no determinado, nunca como error de alguien. */
     @GetMapping public Map<String, Object> ver(@RequestParam(defaultValue = "7") @Min(1) @Max(90) int dias) {
@@ -44,13 +44,19 @@ public class AsignacionesApi {
     }
 
     /** Los anuncios por los que ha escrito alguien y la propiedad que promueven, si ya se dijo. Primero los que faltan. */
-    @GetMapping("/anuncios") public List<Map<String, Object>> anuncios() { return jdbc.queryForList("select z.anuncio id, max(z.anuncio_nombre) nombre, max(z.campana) campana, count(distinct z.telefono) personas, max(z.dicho_en) ultimo, p.clave propiedad, c.nombre captador, n.id is not null revisado from zernio_evento z left join anuncio n on n.id = z.anuncio left join propiedad p on p.id = n.propiedad_id left join asesor c on c.id = p.captador_id where z.anuncio is not null group by z.anuncio, p.clave, c.nombre, n.id order by n.id is not null, personas desc limit 200"); }
+    @GetMapping("/anuncios") public List<Map<String, Object>> anuncios() { return jdbc.queryForList("select z.anuncio id, max(z.anuncio_nombre) nombre, max(z.campana) campana, count(distinct z.telefono) personas, max(z.dicho_en) ultimo, p.clave propiedad, c.nombre captador, n.id is not null revisado, max(array_to_string(z.candidatas, ',')) filter (where z.origen = 'ANUNCIO' and z.confianza = 'MEDIA') parece from zernio_evento z left join anuncio n on n.id = z.anuncio left join propiedad p on p.id = n.propiedad_id left join asesor c on c.id = p.captador_id where z.anuncio is not null group by z.anuncio, p.clave, c.nombre, n.id order by n.id is not null, personas desc limit 200"); }
     public record Promueve(@NotNull @Size(max = 40) String clave) { }
     /** Clave vacía: el anuncio no es de una sola propiedad. shortcut: un anuncio guarda solo su propiedad de hoy; con fechas si llegan a reutilizar anuncios. */
     @PutMapping("/anuncios/{id}") public void anuncio(@PathVariable String id, @Valid @RequestBody Promueve x, @AuthenticationPrincipal Usuario u) {
         if (jdbc.queryForObject("select count(*) from zernio_evento where anuncio = ?", Integer.class, id) == 0) throw new IllegalArgumentException("Ese anuncio no existe"); String k = x.clave.strip();
         jdbc.update("insert into anuncio values (?, ?, ?, ?) on conflict (id) do update set propiedad_id = excluded.propiedad_id, quien = excluded.quien, en = excluded.en", id, k.isEmpty() ? null : supervision.delInventario(k).id, u.nombre, Timestamp.from(d.reloj.ahora()));
         d.auditar(u, "ASIGNACION_ANUNCIO", id, k);
+    }
+
+    /** Lo que pasó con cada solicitud para «Fuentes de leads». Sin nombre ni teléfono completo. */
+    @GetMapping("/entradas") public Map<String, Object> entradas() {
+        var m = new LinkedHashMap<String, Object>(); m.put("falta", entradas.falta());
+        m.put("solicitudes", jdbc.queryForList("select e.id, e.estado, e.detalle, e.creada_en, e.enviada_en, e.cerrada_en, right(e.telefono, 4) telefono, p.clave propiedad from entrada21 e join propiedad p on p.id = e.propiedad_id order by e.id desc limit 100")); return m;
     }
 
     @PreAuthorize(DIRIGE) @GetMapping("/control") public Map<String, Object> control() { return control.ver(); }

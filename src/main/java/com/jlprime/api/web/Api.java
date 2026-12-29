@@ -32,11 +32,11 @@ public class Api {
     private final Repos.Ajustes ajustes; private final Repos.Prompts prompts; private final Repos.Auditorias auditorias; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Repos.Salidas salidas;
     private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final com.jlprime.api.canal.Redes redes; private final PasswordEncoder claves; private final Config cfg; private final com.jlprime.api.c21.Sincronizador c21;
 
-    private final com.jlprime.api.c21.Cloudinary fotos;
+    private final com.jlprime.api.c21.Cloudinary fotos; private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     public Api(Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Eventos eventos,
                Repos.Faltas faltas, Repos.Citas citasRepo, Repos.Alertas alertas, Repos.Ajustes ajustes, Repos.Prompts prompts, Repos.Auditorias auditorias, Repos.Usuarios usuarios, Repos.Sesiones sesiones,
-               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21, com.jlprime.api.c21.Cloudinary fotos, com.jlprime.api.canal.Redes redes) {
-        this.redes = redes;
+               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21, com.jlprime.api.c21.Cloudinary fotos, com.jlprime.api.canal.Redes redes, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.redes = redes; this.jdbc = jdbc;
         this.fotos = fotos;
         this.c21 = c21;
         this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades; this.mensajes = mensajes; this.eventos = eventos; this.faltas = faltas;
@@ -184,11 +184,13 @@ public class Api {
     @PreAuthorize(MANDA) @PostMapping("/alertas/{id}/resolver") public void resolver(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { alertas.findById(id).ifPresent(a -> { if (a.leadId != null) mio(a.leadId, u); a.resuelta = true; d.auditar(u, "ALERTA_RESUELTA", "alerta " + id, a.tipo); }); }
 
     // ---------- Asesores, faltas y guardias ----------
-    public record AsesorVista(Long id, String nombre, String telefono, String correo, String estado, boolean recibe, long recibidosHoy, long abiertos, List<Falta> faltas) { }
+    public record AsesorVista(Long id, String nombre, String telefono, String correo, String estado, boolean recibe, long recibidosHoy, long abiertos, List<Falta> faltas, String puesto, String foto) { }
     @GetMapping("/asesores") public List<AsesorVista> asesores(@AuthenticationPrincipal Usuario u) {
-        LocalDate hoy = d.reloj.mx().toLocalDate();
+        LocalDate hoy = d.reloj.mx().toLocalDate(); Map<Long, List<Falta>> van = faltas.findByFechaAndQuitadaFalseOrderByIdAsc(hoy).stream().collect(Collectors.groupingBy(f -> f.asesorId)); Map<Long, long[]> n = new HashMap<>(); Map<String, String> fotos = new HashMap<>();
+        jdbc.query("select a.id, (select count(*) from lead_evento e where e.asesor_id = a.id and e.tipo = 'ASIGNADO' and e.en >= ?), (select count(*) from lead l where l.asesor_id = a.id and l.etapa not in ('GANADO','PERDIDO')) from asesor a", r -> { n.put(r.getLong(1), new long[]{r.getLong(2), r.getLong(3)}); }, java.sql.Timestamp.from(d.reloj.hoy()));
+        jdbc.query("select llave, datos->>'MemberPhotoURL' from espejo21 where tipo = 'Member' and retirado_en is null and datos->>'MemberPhotoURL' like 'https://%'", r -> { fotos.put(r.getString(1), r.getString(2)); });
         return asesores.findAll().stream().filter(a -> a.prueba == u.prueba && (!esAsesor(u) || a.id.equals(u.asesorId))).sorted(Comparator.comparing(a -> a.nombre)).map(a -> new AsesorVista(a.id, a.nombre, a.telefono, a.correo, a.estado, a.recibe,
-                eventos.recibidos(a.id, d.reloj.hoy()), leads.abiertosDe(a.id), faltas.findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(a.id, hoy))).toList();
+                n.get(a.id)[0], n.get(a.id)[1], van.getOrDefault(a.id, List.of()), a.puesto, a.externoId == null ? null : fotos.get(a.externoId))).toList();
     }
     public record AsesorDatos(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @NotNull @Pattern(regexp = "ACTIVO|PAUSA|APAGADO") String estado, boolean recibe) { }
     @PreAuthorize(DIRIGE) @PostMapping("/asesores") public Map<String, Long> crearAsesor(@Valid @RequestBody AsesorDatos x, @AuthenticationPrincipal Usuario u) { return Map.of("id", poner(new Asesor(), x, u)); }

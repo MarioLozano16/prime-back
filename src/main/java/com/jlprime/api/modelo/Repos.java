@@ -52,7 +52,7 @@ public interface Repos {
         @Query("select count(e) from LeadEvento e where e.asesorId = ?1 and e.tipo = 'ASIGNADO' and e.detalle like 'CAPTADOR%' and e.en >= ?2") long comoCaptador(Long asesor, Instant desde);
     }
     interface Faltas extends JpaRepository<Falta, Long> {
-        List<Falta> findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(Long a, LocalDate f);
+        List<Falta> findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(Long a, LocalDate f); List<Falta> findByFechaAndQuitadaFalseOrderByIdAsc(LocalDate f);
     }
     interface Salidas extends JpaRepository<Salida, Long> {
         @Query(value = "select * from salida where estado = 'PENDIENTE' and no_antes <= ?1 order by id limit 1 for update skip locked", nativeQuery = true)

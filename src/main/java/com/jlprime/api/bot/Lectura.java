@@ -18,7 +18,7 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
     private static final java.util.Map<String, Object[]> PORTALES = java.util.Map.of("inmuebles24.com", new Object[]{"Inmuebles24", Pattern.compile("-(\\d{6,12})\\.html")},
             "mercadolibre.com.mx", new Object[]{"Mercado Libre", Pattern.compile("(?i)(MLM-?\\d{6,12})")}, "easybroker.com", new Object[]{"EasyBroker", Pattern.compile("(?i)(EB-[A-Z0-9]{4,10})")});
     /** El portal y el número de anuncio que dice la dirección. La liga se lee, nunca se abre. */
-    static String portal(String texto) {
+    public static String portal(String texto) {
         for (Matcher m = LIGA.matcher(texto); m.find(); ) try {
             java.net.URI u = java.net.URI.create(m.group().toLowerCase().startsWith("www.") ? "https://" + m.group() : m.group()); String h = u.getHost() == null ? "" : u.getHost().toLowerCase();
             for (var p : PORTALES.entrySet()) if (h.equals(p.getKey()) || h.endsWith("." + p.getKey())) { Matcher n = ((Pattern) p.getValue()[1]).matcher(String.valueOf(u.getPath())); return p.getValue()[0] + (n.find() ? ", anuncio " + n.group(1).toUpperCase() : ""); }
@@ -26,8 +26,11 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
         return null;
     }
 
+    /** Todas las claves que nombra, en orden y sin repetir. */
+    public static java.util.Set<String> claves(String texto) { var r = new java.util.LinkedHashSet<String>(); for (Pattern p : new Pattern[]{CLAVE, NUESTRA, ENLACE}) for (Matcher m = p.matcher(texto); m.find(); ) if (m.group(1).matches(".*\\d.*")) r.add(m.group(1)); return r; }
+
     /** Cantidades de 1,000 en adelante. todas=false: solo las escritas como dinero ($, comas, pesos, mil, millones). */
-    static java.util.Set<BigDecimal> montos(String original, boolean todas) {
+    public static java.util.Set<BigDecimal> montos(String original, boolean todas) {
         String t = plano(original); java.util.Set<BigDecimal> r = new java.util.HashSet<>();
         for (Matcher m = DINERO.matcher(t); m.find(); ) {
             BigDecimal n = new BigDecimal(m.group(2).replaceAll("[, ]", "")); String u = m.group(3);

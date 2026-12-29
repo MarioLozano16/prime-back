@@ -210,7 +210,7 @@ import tools.jackson.databind.*;
     }
     @Test void loQueSeVioConDatosReales() throws Exception {
         Propiedad p = propiedades.porClave("700001").orElseThrow(); p.clave = "700001--656"; p.descripcion = "Casa amplia.\nUBICACIÓN\u00a0Y\u00a0ZONA\nCerca de todo."; assertThat(Recomendador.mensaje(p, 1)).endsWith("Clave 700001."); assertThat(Ficha.nombre(p)).isEqualTo("Ficha-700001.pdf");
-        doCallRealMethod().when(ficha).pdf(any()); try (var d = org.apache.pdfbox.Loader.loadPDF(ficha.pdf(p))) { assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(d)).contains("Casa amplia.\nUBICACIÓN Y ZONA\nCerca de todo.").doesNotContain("--656"); }
+        doCallRealMethod().when(ficha).pdf(any()); try (var d = org.apache.pdfbox.Loader.loadPDF(ficha.pdf(p))) { var lee = new org.apache.pdfbox.text.PDFTextStripper(); lee.setLineSeparator("\n"); assertThat(lee.getText(d)).contains("Casa amplia.\nUBICACIÓN Y ZONA\nCerca de todo.").doesNotContain("--656"); }
         prende(); ia(usa("registrar_perfil", Map.of("zonas", List.of("Palmira"))), di("¿Vería otras?"), usa("registrar_perfil", Map.of("zonas", List.of("otras zonas"), "acepta_otras_zonas", true)), di("Con gusto.")); dice("en Palmira"); dice("sí, en otras zonas"); assertThat(perfil()).contains("Palmira").doesNotContain("otras zonas");
     }
     /** Lo que falló de verdad el 23 de diciembre: los dos edificios existían y se dijo que no. */

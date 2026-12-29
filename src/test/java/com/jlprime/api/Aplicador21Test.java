@@ -52,7 +52,7 @@ class Aplicador21Test extends Base {
         Asesor ana = asesor("Ana Uno", "7770000001"); persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); caso("l1", "m1", "7771110001", "Contactado", "700001"); caso("l2", "m1", "7771110002", "Nuevo", null);
         aplicador.aplicar(listo); aplicador.aplicar(listo); assertThat(leads.count()).isEqualTo(2); Lead l = leads.findAll().stream().filter(x -> "l1".equals(x.externoId)).findFirst().orElseThrow();
         assertThat(l.asesorId).isEqualTo(ana.id); assertThat(l.etapa).isEqualTo("CONTACTADO"); assertThat(l.propiedadId).isEqualTo(de("700001--656").id); motor.vuelta(); envia(); assertThat(enviados).isEmpty();
-        caso("l1", "m1", "7771110001", "Propuesta", "700001"); aplicador.aplicar(listo); assertThat(ver(l).etapa).isEqualTo("PROPUESTA");
+        caso("l1", "m1", "7771110001", "Propuesta", "700001"); aplicador.aplicar(listo); assertThat(ver(l).etapa).isEqualTo("PROPUESTA"); jdbc.update("update espejo21 set datos = datos || '{\"Stage\":\"Cerrado Ganado\",\"ModificationTimestamp\":\"2026-12-14T10:00:00Z\"}' where llave = 'l1'"); aplicador.aplicar(listo); assertThat(ver(l).etapa).isEqualTo("GANADO"); assertThat(ver(l).etapaEn).as("el cierre no lleva la fecha de llegada").isEqualTo(java.time.Instant.parse("2026-12-14T10:00:00Z"));
     }
     @Test void siLosProspectosTienenOtroIdentificadorNoSeDuplican() {
         persona("m1", "Ana Uno", "7770000001", "Active"); for (int i = 1; i < 4; i++) caso("l" + i, "m1", "777111000" + i, "Nuevo", null); aplicador.aplicar(listo); jdbc.update("update espejo21 set llave = 'z' || llave, datos = jsonb_set(datos, '{LeadKey}', to_jsonb('z' || llave)) where tipo = 'Lead'");

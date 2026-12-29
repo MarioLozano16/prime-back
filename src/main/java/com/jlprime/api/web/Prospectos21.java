@@ -85,12 +85,13 @@ public class Prospectos21 {
         return r;
     }
 
+    public static String etapa(String de21) { return ETAPAS.get(Directorio.llano(de21)); }
     private Fila leer(Map<String, String> f, Map<String, List<Asesor>> nombres) {
         Fila x = new Fila(); x.f = f; x.id = x.v("id"); String n = x.v("name").replaceAll("\\s+", " "); x.nombre = n.isEmpty() ? "Sin nombre" : n.substring(0, Math.min(120, n.length()));
         String t = x.v("phone").replaceAll("\\D", ""); if (t.matches("520\\d{11}")) t = t.substring(4);       // 52 01 y los diez dígitos
         x.tel = t.length() > 13 ? null : Coordinador.telefono(t);                                              // más largo es un ID de Instagram o Messenger
         String c = x.v("email").toLowerCase(); x.correo = c.matches("\\S+@\\S+\\.\\S+") ? c : null;
-        x.etapa = ETAPAS.get(Directorio.llano(x.v("stage"))); List<Asesor> son = nombres.getOrDefault(Directorio.llano(x.v("assigned user")), List.of()); x.asesor = son.size() == 1 ? son.getFirst() : null;
+        x.etapa = etapa(x.v("stage")); List<Asesor> son = nombres.getOrDefault(Directorio.llano(x.v("assigned user")), List.of()); x.asesor = son.size() == 1 ? son.getFirst() : null;
         x.que = x.nombre + (x.tel == null ? "" : " · …" + x.tel.substring(x.tel.length() - 4));
         try { x.creado = OffsetDateTime.parse(x.v("created at")).toInstant(); x.seguido = x.v("last follow-up").isEmpty() ? null : OffsetDateTime.parse(x.v("last follow-up")).toInstant(); } catch (RuntimeException e) { x.error = "Fecha no válida"; }
         if (x.id.isEmpty()) x.error = "Sin identificador"; else if (x.etapa == null) x.error = "Etapa desconocida: " + x.v("stage");
