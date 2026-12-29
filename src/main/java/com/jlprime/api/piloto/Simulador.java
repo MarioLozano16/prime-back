@@ -29,7 +29,7 @@ public class Simulador {
     private record Previo(Lazo lazo, Asesor quien, String evidencia) { static final Previo NADIE = new Previo(Lazo.NINGUNO, null, null); }
     /** Quién ya lo atendía cuando empezó la conversación: 12 meses en Salvia, 21Online o la lista de la oficina. El prospecto que esta misma conversación creó en 21Online no cuenta. */
     private Previo relacion(Piloto.Caso c) {
-        if (c.escenario().equals("NUEVO")) return Previo.NADIE;
+        if (c.escenario().equals("NUEVO")) return new Previo(Lazo.NINGUNO, null, "Cliente nuevo simulado: no se toma en cuenta su historial");
         if (c.escenario().equals("EXISTENTE")) return Optional.ofNullable(c.protegido()).flatMap(asesores::findById).map(a -> new Previo(Lazo.VIGENTE, a, "relación simulada")).orElse(Previo.NADIE);
         String t = c.simulado() ? permiso.telefono() : c.telefono(); if (t == null || t.length() < 10) return Previo.NADIE; String diez = t.substring(t.length() - 10);
         var aqui = jdbc.queryForList("select l.asesor_id from lead l join cliente c on c.id = l.cliente_id where right(regexp_replace(c.telefono, '\\D', '', 'g'), 10) = ? and not c.prueba and l.asesor_id is not null and l.atendido_en is not null and l.importado_en is null and l.llego_en > ? order by l.id desc limit 1", Long.class, diez, Piloto.ts(d.reloj.ahora().minus(Duration.ofDays(365)))).stream().findFirst().flatMap(asesores::findById).filter(a -> !a.prueba);

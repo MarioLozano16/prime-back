@@ -30,7 +30,7 @@ public class Supervision {
         if (control.detenido()) return; if (control.activo("prioritario") && control.hayCupo()) espejo.prospectos();
         if (control.activo("sombra")) { revisar(); calendario(); } if (control.activo("ejecucion")) ejecutor.vuelta();
     }
-    static final String HUELLA = "md5(concat_ws('|', e.datos->>'AssignedMemberKey', '#', e.datos->>'InterestListingKey', '#', (select max(z.id) from zernio_evento z where z.telefono = any(telefonos21(e.datos)) and z.clave is not null), '#', (select max(p.id) from asignacion_propiedad p where p.asignacion_id = a.id and p.que in ('CONFIRMADA','CORREGIDA')))))";
+    static final String HUELLA = "md5(concat_ws('|', e.datos->>'AssignedMemberKey', '#', e.datos->>'InterestListingKey', '#', (select count(*) from zernio_evento z where z.telefono = any(telefonos21(e.datos)) and (z.clave is not null or z.dudas is null) and z.dicho_en between (e.datos->>'OriginalEntryTimestamp')::timestamptz - interval '1 hour' and (e.datos->>'OriginalEntryTimestamp')::timestamptz + interval '1 hour'), '#', (select max(p.id) from asignacion_propiedad p where p.asignacion_id = a.id and p.que in ('CONFIRMADA','CORREGIDA'))))";
     public int revisar() {
         Instant desde = control.desde().orElse(null); if (desde == null) return 0; int n = 0;
         for (String k : jdbc.queryForList(NUEVA + HUELLA + ") order by e.modificado limit 200", String.class, Timestamp.from(desde))) try { evaluar(k); n++; } catch (RuntimeException e) { LOG.warn("Asignación sin evaluar: {}", e.getClass().getSimpleName()); }

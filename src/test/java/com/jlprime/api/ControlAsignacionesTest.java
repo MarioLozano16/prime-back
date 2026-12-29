@@ -63,7 +63,7 @@ class ControlAsignacionesTest extends Base {
     // ---- Propiedad de interés
     @Test void si21OnlineCambiaLaPropiedadAquiTambienPeroNoPisaLaDelCliente() {
         doReturn(true).when(espejo).listo(any()); Propiedad otra = propiedad("700002--656", ana); guarda("Property", "700001", "{\"ListingKey\":\"700001\"}", "2026-01-01T00:00:00Z"); lead("l1", "m1", "700001"); aplicador.aplicar(espejo); Lead l = leads.findAll().getFirst(); Long primera = l.propiedadId; assertThat(primera).isNotNull();
-        lead("l1", "m1", "700002"); aplicador.aplicar(espejo); assertThat(ver(l).propiedadId).isEqualTo(otra.id); Lead x = ver(l); x.propiedadId = primera; leads.save(x); lead("l1", "m1", "700001"); aplicador.aplicar(espejo); lead("l1", "m1", "700002"); aplicador.aplicar(espejo); assertThat(ver(l).propiedadId).isIn(primera, otra.id);
+        lead("l1", "m1", "700002"); aplicador.aplicar(espejo); assertThat(ver(l).propiedadId).isEqualTo(otra.id); Lead x = ver(l); x.propiedadId = primera; leads.save(x); propiedad("700003--656", beto); lead("l1", "m1", "700003"); aplicador.aplicar(espejo); assertThat(ver(l).propiedadId).as("lo que dijo el cliente se queda").isEqualTo(primera);
     }
 
     // ---- Comparación
@@ -78,6 +78,10 @@ class ControlAsignacionesTest extends Base {
     @Test void sinVerElMensajeNoAcusaANadie() { lead("l1", "m1", null); assertThat(evalua("l1")).containsEntry("estado", "INFORMACION_INSUFICIENTE").containsEntry("acerto", null).containsEntry("toca_key", "m3"); }
     @Test void conElAvisoDeZernioYaSeSabe() { lead("l1", "m3", null); evalua("l1"); dijo("700001", null); assertThat(evalua("l1")).containsEntry("toca_key", "m2").containsEntry("acerto", false).containsEntry("estado", "EJECUCION_NO_DISPONIBLE"); }
     @Test void siEscribioSinPedirPropiedadLaGuardiaEsCorrecta() { lead("l1", "m3", null); dijo(null, null); assertThat(evalua("l1")).containsEntry("estado", "ASIGNACION_CORRECTA").containsEntry("acerto", true); }
+    @Test void siElAvisoLlegaDespuesSeVuelveADecidir() {
+        prende(); jdbc.update("update asignacion_control set valor = '2026-12-16T15:00:00Z' where clave = 'sombra_desde'"); lead("l1", "m3", null); assertThat(supervision.revisar()).isEqualTo(1); assertThat(caso("l1")).containsEntry("estado", "INFORMACION_INSUFICIENTE"); dijo(null, "No traía texto"); assertThat(supervision.revisar()).as("no aporta nada").isZero();
+        dijo(null, null); assertThat(supervision.revisar()).isEqualTo(1); assertThat(caso("l1")).containsEntry("estado", "ASIGNACION_CORRECTA"); dijo("700001", null); assertThat(supervision.revisar()).isEqualTo(1); assertThat(caso("l1")).containsEntry("toca_key", "m2"); assertThat(supervision.revisar()).isZero();
+    }
     @Test void siElClienteYElRegistroDicenPropiedadesDistintasSeRevisa() { propiedad("700002--656", ana); lead("l1", "m2", "700001"); dijo("700002", null); assertThat(evalua("l1")).containsEntry("regla", "PROPIEDAD_AMBIGUA").containsEntry("acerto", null); supervision.corregir((Long) caso("l1").get("id"), "700002", "Lo dijo por teléfono", "Oficina"); assertThat(caso("l1")).containsEntry("toca_key", "m1"); }
     @Test void ausenteODadoDeBajaNoSeProponeYLaCuentaApagadaEnSalviaNoImporta() {
         lead("l1", "m3", "700001"); jdbc.update("insert into asesor_reparto values (?, null, '2026-12-15', '2026-12-17', 'Vacaciones', 'Oficina', now())", beto.id); assertThat(evalua("l1")).containsEntry("toca_key", "m3").containsEntry("acerto", true); jdbc.update("delete from asesor_reparto"); assertThat(evalua("l1")).containsEntry("toca_key", "m2");
