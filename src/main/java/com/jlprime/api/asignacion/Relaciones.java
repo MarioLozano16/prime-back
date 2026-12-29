@@ -28,7 +28,7 @@ public class Relaciones {
     /** propio: el LeadKey que se está evaluando. dias: cuánto se respeta la relación. */
     public Previa antes(String telefono, Instant momento, String propio, int dias) {
         String t = diez(telefono); if (t == null) return new Previa(Lazo.NINGUNO, null, null, null, List.of(), false);
-        List<Fila> xs = jdbc.query("select tipo, llave, coalesce(datos->>'AssignedMemberKey', datos->>'PrimaryMemberKey') quien, datos->>'Stage' etapa, datos->>'OriginalEntryTimestamp' entro, modificado, visto_desde from espejo21 where tipo in ('Client','Lead') and retirado_en is null and telefonos21(datos) @> array[?] and llave is distinct from ?",
+        List<Fila> xs = jdbc.query("select tipo, llave, coalesce(datos->>'AssignedMemberKey', datos->>'PrimaryMemberKey') quien, datos->>'Stage' etapa, datos->>'OriginalEntryTimestamp' entro, modificado, visto_desde from espejo21 where tipo in ('Client','Lead') and retirado_en is null and telefonos21(datos) @> array[?]::text[] and llave is distinct from ?",
                 (r, i) -> new Fila(r.getString(1), r.getString(2), vacio(r.getString(3)), r.getString(4), fecha(r.getString(5)), en(r, 6), en(r, 7)), t, propio);
         boolean conoce = !xs.isEmpty(); Instant corte = momento.minus(MISMO_INGRESO); List<String> dudas = new ArrayList<>(); record Prueba(String quien, Instant desde, String como) { } List<Prueba> son = new ArrayList<>();
         for (Fila f : xs.stream().filter(f -> f.tipo.equals("Lead")).toList()) {
