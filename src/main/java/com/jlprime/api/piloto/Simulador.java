@@ -27,14 +27,14 @@ public class Simulador {
     private static String disponible(boolean sin) { return sin ? "Pendiente: las cuentas de asesores siguen apagadas en Salvia; se confirma en 21Online" : "Verificada en Salvia"; }
 
     private record Previo(Lazo lazo, Asesor quien, String evidencia) { static final Previo NADIE = new Previo(Lazo.NINGUNO, null, null); }
-    /** Quién ya lo atendía cuando empezó la conversación: 12 meses en Salvia, 21Online o la lista de la oficina. El prospecto que esta misma conversación creó en 21Online no cuenta. */
+    /** Quién ya lo atendía cuando empezó la conversación: en Salvia, 21Online o la lista de la oficina. El prospecto que esta misma conversación creó en 21Online no cuenta. */
     private Previo relacion(Piloto.Caso c) {
         if (c.escenario().equals("NUEVO")) return new Previo(Lazo.NINGUNO, null, "Cliente nuevo simulado: no se toma en cuenta su historial");
         if (c.escenario().equals("EXISTENTE")) return Optional.ofNullable(c.protegido()).flatMap(asesores::findById).map(a -> new Previo(Lazo.VIGENTE, a, "relación simulada")).orElse(Previo.NADIE);
         String t = c.simulado() ? permiso.telefono() : c.telefono(); if (t == null || t.length() < 10) return Previo.NADIE; String diez = t.substring(t.length() - 10);
-        var aqui = jdbc.queryForList("select l.asesor_id from lead l join cliente c on c.id = l.cliente_id where right(regexp_replace(c.telefono, '\\D', '', 'g'), 10) = ? and not c.prueba and l.asesor_id is not null and l.atendido_en is not null and l.importado_en is null and l.llego_en > ? order by l.id desc limit 1", Long.class, diez, Piloto.ts(d.reloj.ahora().minus(Duration.ofDays(365)))).stream().findFirst().flatMap(asesores::findById).filter(a -> !a.prueba);
+        Instant ya = d.reloj.ahora(); boolean sin = sinActivar(); var aqui = leads.loAtendio(-1, diez, false, -1, ya.minus(Duration.ofDays(d.diasDeCartera(ya)))).flatMap(asesores::findById).filter(a -> !a.prueba && persona(a, sin).conserva());
         if (aqui.isPresent()) return new Previo(Lazo.VIGENTE, aqui.get(), "lo atendió aquí");
-        var r = relaciones.antes(t, c.desde(), null, 365);
+        var r = relaciones.antes(t, c.desde(), null, d.diasDeCartera(c.desde()));
         if (!r.conoce()) return jdbc.queryForList("select asesor_id from cartera where right(regexp_replace(telefono, '\\D', '', 'g'), 10) = ? limit 1", Long.class, diez).stream().findFirst().flatMap(asesores::findById).filter(a -> !a.prueba).map(a -> new Previo(Lazo.VIGENTE, a, "está en la lista de la oficina")).orElse(Previo.NADIE);
         if (r.lazo() == Lazo.INSUFICIENTE) return new Previo(r.lazo(), null, r.evidencia());
         return reales().stream().filter(a -> r.miembro() != null && r.miembro().equals(a.externoId)).findFirst().map(a -> new Previo(r.lazo(), a, r.evidencia())).orElse(Previo.NADIE);
@@ -54,7 +54,7 @@ public class Simulador {
         var otros = si.stream().skip(1).map(x -> x.captadorId).filter(x -> x != null && (cap == null || !x.equals(cap.id))).distinct().map(asesores::findById).flatMap(Optional::stream).map(a -> a.nombre).toList();
         Decision x = Decisor.decidir(new Hechos(Horario.guardias(t), List.of("INVERTIR", "DIRECCION", "QUEJA").contains(motivo) ? Solicitud.DIRECCION : List.of("VENDER", "DAR_EN_RENTA").contains(motivo) ? Solicitud.OFRECE : Solicitud.NORMAL,
                 new Relacion(previo.lazo, previo.quien == null ? null : persona(previo.quien, sin), false, previo.evidencia, List.of()), p == null ? Interes.NADA : new Interes(Casa.PROPIA, Recomendador.clave(p), p.estado, cap == null ? null : persona(cap, sin), otros.isEmpty() ? null : "Le interesan varias: responde quien captó la primera que confirmó; se avisaría también a " + String.join(", ", otros)),
-                Set.of(), d.calendarioCargado(false), () -> turno(t, sin), () -> sin ? null : reales().stream().map(a -> persona(a, false)).toList(), List.of()), new Reglas(d.numero("captador_tope_dia"), false));
+                Set.of(), d.calendarioCargado(false), () -> turno(t, sin), () -> sin ? null : reales().stream().map(a -> persona(a, false)).toList(), List.of()), new Reglas(d.numero("captador_tope_dia"), false, d.avisaTarde(t)));
         antes.addAll(x.pasos()); return new Resultado(x.asesorId(), x.quien(), x.motivo(), x.disponibilidad() != null ? x.disponibilidad() : x.que() == Que.DIRECCION ? "No aplica" : x.que() == Que.OFICINA ? "No disponible" : "Pendiente", antes);
     }
     private Persona persona(Asesor a, boolean sin) {

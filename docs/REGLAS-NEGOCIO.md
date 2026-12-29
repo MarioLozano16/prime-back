@@ -6,9 +6,10 @@
 
 | Función original | Estado | Dónde |
 |---|---|---|
-| Su asesor primero; hasta 12 meses; nunca se lo quitan y se avisa a dirección | Probada | `Motor.suAsesor`, `volvio` |
+| Su asesor primero; hasta 12 meses (ajuste `cartera_meses`; cumplidos exactos todavía cuentan); nunca se lo quitan y se avisa a dirección. Los 12 meses vienen del primer código de Salvia: no consta que Dirección los haya aprobado ni que 21Online use el mismo plazo | Probada | `Datos.diasDeCartera`, `Motor.suAsesor`, `volvio` |
 | Captador: 25 min, avisos a los 10 y 18, máximo 10 al día | Probada | `Motor.asignar` |
 | Guardia 9:00–17:45 por quien recibió menos hoy; aviso a los 5; pasa a los 10 | Probada | `Motor.asignar` |
+| Entre las 17:45 y las 20:00 (lun–sáb) lo nuevo espera a la guardia siguiente. Con el ajuste `oficina_tarde` en sí, además se avisa a la oficina por si quiere asignarlo; no cambia a quién le toca. De fábrica está en no | Probada | `Decisor`, `Motor.asignar` |
 | Asesor con menos clientes abiertos | Probada | `Motor.asignar` |
 | Oficina asigna a mano (lun–sáb); avisos a los 15 y 30 | Probada | `Motor.manual` |
 | Acepto / No disponible; el botón viejo no sirve | Probada | `Motor.aceptar`, `noDisponible` |
@@ -35,7 +36,8 @@
 | Más de 25 clientes en 15 minutos, o un mensaje sin procesar: alerta a dirección | Probada la primera | `Datos.alertaDelDia` |
 | Sin calendario de guardias cargado, el cliente espera y se avisa a la oficina | Probada | `Motor.asignar` |
 | «No disponible» no quita un cliente que ya era de ese asesor | Probada | `Motor.noDisponible` |
-| Directorio y guardias desde un archivo; nadie nuevo queda recibiendo clientes | Probada | `Directorio` |
+| Directorio y guardias desde un archivo (Excel o CSV) con vista previa; nadie nuevo queda recibiendo clientes; un nombre que no coincide con una sola persona se rechaza | Probada | `Directorio` |
+| Cobertura de guardias por día, a 7, 15 y 30 días: huecos, turnos fuera de horario o en día cerrado, y personas que no pueden cubrir | Probada | `Calendario` |
 
 ## Bot
 

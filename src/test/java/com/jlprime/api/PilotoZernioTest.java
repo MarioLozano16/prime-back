@@ -247,6 +247,14 @@ import tools.jackson.databind.*;
         dice("/cliente_nuevo"); interesa("700003"); assertThat(asigna()).contains("Se propondría a: Captador Otro");
         dice("/identidad_real"); suya.recibe = false; asesores.save(suya); assertThat(asigna()).contains("Pasaría a: Oficina", "no se le da a otro"); suya.recibe = true; asesores.save(suya); assertThat(huella()).isEqualTo(antes);
     }
+    /** El simulador y el reparto de verdad contestan lo mismo. */
+    @Test void s02b_mismaVigenciaQueElRepartoYAvisoDeLaTarde() {
+        Asesor suya = asesor("Asesora Suya", "7770000001"), otra = asesor("Guardia Dos", "7770000002"); guardia(otra, "2026-12-16"); Cliente c = new Cliente(); c.nombre = "Cliente QA"; c.telefono = "7775554321"; c = clientes.save(c);
+        for (int i = 0; i < 2; i++) { Lead l = new Lead(); l.clienteId = c.id; l.canal = "WHATSAPP"; l.etapa = "PERDIDO"; l.motivoCierre = "QA"; l.reparto = "ATENDIDO"; l.asesorId = i == 0 ? suya.id : otra.id; l.llegoEn = l.etapaEn = reloj.t.minus(java.time.Duration.ofDays(400 - 370 * i)); l.atendidoEn = i == 0 ? l.llegoEn : null; leads.save(l); }
+        prende(); assertThat(asigna()).as("13 meses, y la otra nunca le contestó").contains("Asesor de guardia"); jdbc.update("update ajuste set valor = '14' where clave = 'cartera_meses'"); assertThat(asigna()).contains("Se propondría a: Asesora Suya", "Ya es su cliente");
+        jdbc.update("update ajuste set valor = '12' where clave = 'cartera_meses'"); a("2026-12-16T18:00"); assertThat(asigna()).contains("Guardia del siguiente turno").doesNotContain("Se avisa a la oficina"); jdbc.update("update ajuste set valor = 'si' where clave = 'oficina_tarde'"); assertThat(asigna()).contains("Guardia del siguiente turno", "Se avisa a la oficina");
+        a("2026-12-16T21:00"); assertThat(asigna()).doesNotContain("Se avisa a la oficina"); assertThat(alertas.findAll()).noneMatch(x -> x.tipo.equals("TARDE_OFICINA"));
+    }
     @Test void s03_clienteExistenteSimulado() {
         asesor("Samuel Prueba", "7770000001"); String antes = huella(); prende(); dice("/cliente_existente samuel"); assertThat(diag.getLast()).contains("Samuel Prueba", "relación simulada"); assertThat(asigna()).contains("Se propondría a: Samuel Prueba");
         dice("/cliente_existente nadie"); assertThat(diag.getLast()).contains("No hay un asesor con ese nombre"); assertThat(huella()).isEqualTo(antes);

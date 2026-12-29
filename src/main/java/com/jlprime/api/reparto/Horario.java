@@ -24,6 +24,11 @@ public final class Horario {
     /** La oficina asigna a mano de lunes a sábado. */
     public static boolean oficina(ZonedDateTime t) { return guardias(t) && t.getDayOfWeek() != DayOfWeek.SUNDAY; }
 
+    /** Ya terminó la guardia y la oficina sigue abierta. */
+    public static boolean tarde(ZonedDateTime t) { return abierto(t) && !guardias(t) && t.getDayOfWeek() != DayOfWeek.SUNDAY; }
+    /** Un turno que no toca el horario de guardia nunca recibe a nadie. */
+    public static boolean cuenta(LocalDate d, LocalTime inicio, LocalTime fin) { return !cerrado(d) && inicio.isBefore(finGuardia(d)) && fin.isAfter(ABRE); }
+
     /** La próxima vez que hay personas: hoy si aún no abre; si no, el siguiente día que se trabaja. */
     public static ZonedDateTime abre(ZonedDateTime t) {
         LocalDate d = t.toLocalTime().isBefore(ABRE) ? t.toLocalDate() : t.toLocalDate().plusDays(1);

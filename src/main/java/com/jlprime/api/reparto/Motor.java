@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class Motor {
-    private static final int DOCE_MESES = 365;
     private static final Map<String, String> OPERACION = Map.of("COMPRADOR", "Compra", "ARRENDATARIO", "Renta", "VENDEDOR", "Quiere vender", "ARRENDADOR", "Quiere dar en renta", "INVERSIONISTA", "Inversión");
     private final Repos.Leads leads; private final Repos.Asesores asesores; private final Repos.Guardias guardias;
     private final Repos.Propiedades propiedades; private final Repos.Clientes clientes; private final Repos.Eventos eventos;
@@ -49,11 +48,11 @@ public class Motor {
     private void asignar(Lead l, Map<Long, List<Lead>> listas) {
         ZonedDateTime t = d.reloj.mx();
         if (!Horario.abierto(t)) return;                         // espera a las 9:00
-        Set<Long> pasaron = new HashSet<>(eventos.yaPasaron(l.id)); Relacion previa = relacion(l, pasaron); Decision x = Decisor.decidir(hechos(l, t, previa, pasaron), new Reglas(d.numero("captador_tope_dia"), false));
+        Set<Long> pasaron = new HashSet<>(eventos.yaPasaron(l.id)); Relacion previa = relacion(l, pasaron); Decision x = Decisor.decidir(hechos(l, t, previa, pasaron), new Reglas(d.numero("captador_tope_dia"), false, d.avisaTarde(t)));
         if (x.incidencias().contains("TOPE_CAPTADOR")) d.alerta(l, "TOPE_CAPTADOR", x.descartados().getFirst().quien() + " llegó a su tope de hoy; el cliente pasa a la guardia", false);
         switch (x.que()) {
             case DIRECCION -> direccion(l, "INVERSIONISTA", "Un inversionista espera a dirección");
-            case ESPERAR -> { }                                  // después de las 17:45 espera a la guardia de mañana
+            case ESPERAR -> { if (x.incidencias().contains("AVISAR_OFICINA")) d.alertaDeHoy(l, "TARDE_OFICINA", "Llegó un cliente después de la guardia: pueden asignarlo hoy; si no, mañana le toca a la guardia", true); }      // después de las 17:45 espera a la guardia de mañana
             case ASIGNAR -> {
                 Asesor a = asesores.findById(x.asesorId()).orElseThrow(); dar(l, a, x.regla(), d.numero(x.regla().equals(Decisor.CAPTADOR) ? "captador_minutos" : "guardia_minutos"));
                 boolean deNoche = listas != null && l.llegoEn.isBefore(t.toLocalDate().atTime(Horario.ABRE).atZone(Horario.ZONA).toInstant());
@@ -87,7 +86,7 @@ public class Motor {
         if (!pasaron.isEmpty() || l.tipo.equals("INVERSIONISTA")) return Relacion.NADA;
         Asesor suyo = suAsesor(l); if (suyo != null) return new Relacion(Lazo.VIGENTE, persona(l, suyo), false, null, List.of());
         Cliente c = clientes.findById(l.clienteId).orElseThrow(); if (c.prueba) return Relacion.NADA;
-        var r = relaciones.antes(c.telefono, l.llegoEn, l.externoId, DOCE_MESES);
+        var r = relaciones.antes(c.telefono, l.llegoEn, l.externoId, d.diasDeCartera(l.llegoEn));
         if (!r.conoce()) return d.cartera(c.telefono).flatMap(asesores::findById).filter(a -> !a.prueba).map(a -> new Relacion(Lazo.VIGENTE, persona(l, a), false, "está en la lista de la oficina", List.of())).orElse(Relacion.NADA);
         if (r.lazo() == Lazo.INSUFICIENTE) return new Relacion(Lazo.INSUFICIENTE, null, false, r.evidencia(), List.of());
         return asesores.findAll().stream().filter(a -> !a.prueba && r.miembro() != null && r.miembro().equals(a.externoId)).findFirst().map(a -> new Relacion(r.lazo(), persona(l, a), false, r.evidencia(), List.of())).orElse(Relacion.NADA);
@@ -95,8 +94,8 @@ public class Motor {
 
     /** Tiene dueño pero no recibe aquí: decide una persona, no se le da a otro. */
     private void deOtro(Lead l, Asesor a) {
-        aLaOficina(l, "En 21Online ya lo atiende " + a.nombre + ", que no recibe clientes aquí");
-        d.alerta(l, "YA_EN_21ONLINE", "En 21Online este cliente ya es de " + a.nombre + ", que aquí no recibe clientes: asígnenlo a mano", true);
+        boolean de21 = l.externoId != null || l.atendidoEn == null; aLaOficina(l, (de21 ? "En 21Online ya lo atiende " : "Ya lo atendía ") + a.nombre + ", que no recibe clientes aquí");
+        d.alerta(l, "YA_EN_21ONLINE", (de21 ? "En 21Online este cliente ya es de " : "Este cliente ya era de ") + a.nombre + ", que aquí no recibe clientes: asígnenlo a mano", true);
     }
 
     /** Lo que llegó de noche: un solo mensaje por asesor y 10 minutos por cada cliente, desde las 9:10. */
@@ -117,9 +116,7 @@ public class Motor {
     }
 
     private Asesor suAsesor(Lead l) {
-        return leads.findFirstByClienteIdAndAsesorIdIsNotNullOrderByIdDesc(l.clienteId)
-                .filter(x -> x.asesorId != null && x.atendidoEn != null && x.llegoEn.isAfter(d.reloj.ahora().minus(Duration.ofDays(DOCE_MESES))))
-                .flatMap(x -> asesores.findById(x.asesorId)).filter(a -> a.recibe && !a.estado.equals("APAGADO")).orElse(null);
+        Instant ya = d.reloj.ahora(); return leads.loAtendio(l.clienteId, "", prueba(l), l.id, ya.minus(Duration.ofDays(d.diasDeCartera(ya)))).flatMap(asesores::findById).filter(a -> a.recibe && !a.estado.equals("APAGADO")).orElse(null);
     }
     /** Los clientes de prueba solo van con asesores de prueba, y los reales solo con reales. */
     private boolean recibe(Lead l, Asesor a) { return a.recibe && a.estado.equals("ACTIVO") && a.prueba == prueba(l); }
@@ -130,7 +127,7 @@ public class Motor {
     private void dar(Lead l, Asesor a, String nivel, int plazo) {
         l.asesorId = a.id; l.nivel = nivel; l.reparto = "AVISADO"; l.plazoMin = plazo; l.recordatorios = 0;
         l.asignadoEn = d.reloj.ahora(); l.avisoEn = null; l.relojEn = null; l.aceptadoEn = null; a.ultimoEn = l.asignadoEn;
-        d.evento(l, "ASIGNADO", nivel + " · " + a.nombre, "sistema");
+        d.resolver(l, "TARDE_OFICINA"); d.evento(l, "ASIGNADO", nivel + " · " + a.nombre, "sistema");
     }
     private void avisar(Lead l, Asesor a, String nota) {
         Cliente c = clientes.findById(l.clienteId).orElseThrow();
@@ -224,7 +221,7 @@ public class Motor {
     }
 
     private void manual(Lead l) {
-        if (!Horario.oficina(d.reloj.mx())) return;
+        ZonedDateTime t = d.reloj.mx(); if (!Horario.oficina(t) && !d.avisaTarde(t)) return;
         long van = Horario.minutos(l.relojEn, d.reloj.ahora());
         if (van >= d.numero("manual_alerta")) d.alerta(l, "SIN_ASIGNAR_30", "Un cliente lleva 30 minutos sin que nadie lo asigne", true);
         else if (van >= d.numero("manual_recordatorio")) d.alerta(l, "SIN_ASIGNAR_15", "Un cliente lleva 15 minutos por asignar", false);
@@ -281,7 +278,7 @@ public class Motor {
         if (l.etapa.equals("OTRO")) return;                       // no es cliente: que vuelva a escribir no molesta a nadie
         Asesor a = l.asesorId == null ? null : asesores.findById(l.asesorId).orElse(null);
         if (a == null) { l.reparto = "PENDIENTE"; return; }
-        if (l.externoId != null && (!a.recibe || a.estado.equals("APAGADO"))) { deOtro(l, a); return; }
+        if (a.estado.equals("APAGADO") || l.externoId != null && !a.recibe) { deOtro(l, a); return; }
         if (!Horario.abierto(d.reloj.mx())) {                    // de noche no se molesta al asesor: al abrir se le avisa primero a él
             l.reparto = "PENDIENTE"; l.relojEn = null; d.evento(l, "EN_ESPERA", "Volvió a escribir con la oficina cerrada; " + a.nombre + " recibe el aviso al abrir", "sistema"); return;
         }

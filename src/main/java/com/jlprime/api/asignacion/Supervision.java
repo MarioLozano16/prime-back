@@ -89,7 +89,7 @@ public class Supervision {
     }
 
     private Hechos hechos(Prospecto p, Interes interes, String llave) {
-        ZonedDateTime t = p.entro.atZone(Horario.ZONA), turno = Horario.guardias(t) ? t : Horario.abre(t); String tel = p.telefonos.isEmpty() ? null : p.telefonos.getFirst(); var r = relaciones.antes(tel, p.entro, llave, 365); var dudas = new ArrayList<String>();
+        ZonedDateTime t = p.entro.atZone(Horario.ZONA), turno = Horario.guardias(t) ? t : Horario.abre(t); String tel = p.telefonos.isEmpty() ? null : p.telefonos.getFirst(); var r = relaciones.antes(tel, p.entro, llave, d.diasDeCartera(p.entro)); var dudas = new ArrayList<String>();
         Asesor suyo = r.miembro() == null ? null : asesores.findAll().stream().filter(a -> !a.prueba && r.miembro().equals(a.externoId)).findFirst().orElse(null);
         Relacion previa = r.lazo() == Lazo.INSUFICIENTE ? new Relacion(Lazo.INSUFICIENTE, null, false, r.evidencia(), List.of()) : suyo == null ? Relacion.NADA : new Relacion(r.lazo(), persona(suyo, turno.toLocalDate()), false, r.evidencia(), r.otros().stream().map(this::nombre).toList());
         if (tel == null) dudas.add("El prospecto no trae teléfono: no se puede saber si ya era cliente");

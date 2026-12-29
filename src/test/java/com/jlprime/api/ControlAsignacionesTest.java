@@ -27,7 +27,7 @@ import org.springframework.test.context.bean.override.mockito.*;
 /** Supervisión de 21Online con personas ficticias. El ejecutor de aquí es simulado: el de verdad no existe. */
 @TestPropertySource(properties = {"jlprime.asignacion.ejecucion=true", "jlprime.asignacion.zernio-secreto=secreto-de-prueba"})
 class ControlAsignacionesTest extends Base {
-    @Autowired Supervision supervision; @Autowired Relaciones relaciones; @Autowired Control control; @Autowired Ejecutor ejecutor; @Autowired Aplicador21 aplicador; @MockitoBean Destino21 destino; @MockitoSpyBean Espejo21 espejo; Asesor ana, beto, caro;
+    @Autowired Supervision supervision; @Autowired Relaciones relaciones; @Autowired Control control; @Autowired Ejecutor ejecutor; @Autowired Aplicador21 aplicador; @MockitoBean Destino21 destino; @MockitoSpyBean Espejo21 espejo; @Autowired com.jlprime.api.reparto.Datos d; Asesor ana, beto, caro;
     static final String T = "7771110001";
     @BeforeEach void arma() {
         jdbc.execute("truncate espejo21, espejo21_cambio, asignacion, zernio_evento, anuncio, entrada21, asignacion_cambio, c21_consumo, asesor_reparto restart identity cascade"); jdbc.update("update asignacion_control set valor = case clave when 'sombra_desde' then '-' when 'caducidad_minutos' then '120' when 'api_mes' then '100000' else 'no' end");
@@ -58,6 +58,20 @@ class ControlAsignacionesTest extends Base {
     @Test void unTelefonoEnDosClientesDeAsesoresDistintosSeRevisa() { cliente("c1", "m1", "2026-06-01T10:00:00Z", "2026-07-01T10:00:00Z"); cliente("c2", "m2", "2026-06-01T10:00:00Z", "2026-07-01T10:00:00Z"); assertThat(antes(null).lazo()).isEqualTo(Lazo.INSUFICIENTE); }
     @Test void elMotorNoTomaComoSuyoAlQueSeLoAcabaDeDar21Online() {
         for (Asesor a : List.of(ana, beto, caro)) { a.estado = "ACTIVO"; a.recibe = true; asesores.save(a); } lead("l1", "m1", null); jdbc.update("insert into cartera values (?, ?, now())", T, ana.id); assertThat(de(llega(T, "Hola", null))).as("le toca a la guardia").isEqualTo("Caro Tres");
+    }
+
+    @Test void onceDoceYTreceMesesYElAjusteMandaTambienAqui() {
+        Instant llego = Instant.parse("2026-12-16T16:00:00Z"); int doce = d.diasDeCartera(llego); assertThat(doce).as("lo mismo de siempre").isEqualTo(365);
+        for (var x : Map.of("2026-01-16T16:00:00Z", Lazo.VIGENTE, "2025-12-16T16:00:00Z", Lazo.VIGENTE, "2025-12-16T15:59:59Z", Lazo.VENCIDO, "2025-11-16T16:00:00Z", Lazo.VENCIDO).entrySet()) { cliente("c1", "m1", "2024-01-01T10:00:00Z", x.getKey()); assertThat(relaciones.antes(T, llego, null, doce).lazo()).as(x.getKey()).isEqualTo(x.getValue()); }
+        cliente("c1", "m1", "2024-01-01T10:00:00Z", "2025-11-16T16:00:00Z"); dijo(null, null); lead("l1", "m3", null); assertThat(evalua("l1")).containsEntry("toca_key", "m3"); jdbc.update("update ajuste set valor = '14' where clave = 'cartera_meses'"); assertThat(evalua("l1")).containsEntry("toca_key", "m1").containsEntry("regla", "SU_ASESOR");
+    }
+    @Test void unProspectoAbiertoDeAntesProtegePorSuUltimoMovimiento() { lead("l0", "m1", T, null, "2024-01-01T10:00:00Z", "2026-11-01T10:00:00Z", "Contactado", "WhatsApp"); assertThat(antes("l1")).satisfies(r -> { assertThat(r.lazo()).isEqualTo(Lazo.VIGENTE); assertThat(r.miembro()).isEqualTo("m1"); }); }
+    @Test void loFusionadoNoCuentaYSinFechaNoSeAdivina() {
+        cliente("c1", "m1", "2026-06-01T10:00:00Z", "2026-07-01T10:00:00Z"); cliente("c2", "m2", "2026-06-01T10:00:00Z", "2026-07-01T10:00:00Z"); jdbc.update("update espejo21 set retirado_en = now() where llave = 'c2'"); assertThat(antes(null)).satisfies(r -> { assertThat(r.lazo()).isEqualTo(Lazo.VIGENTE); assertThat(r.miembro()).isEqualTo("m1"); });
+        jdbc.update("update espejo21 set datos = datos - 'OriginalEntryTimestamp' where llave = 'c1'"); assertThat(antes(null).lazo()).isEqualTo(Lazo.INSUFICIENTE);
+    }
+    @Test void siQuienLoAtendiaSeFueDeLaOficinaDecideUnaPersona() {
+        cliente("c1", "m1", "2026-06-01T10:00:00Z", "2026-11-01T10:00:00Z"); jdbc.update("update espejo21 set datos = jsonb_set(datos, '{MemberStatus}', '\"Inactive\"') where llave = 'm1'"); lead("l1", "m3", null); dijo(null, null); assertThat(evalua("l1")).containsEntry("regla", "SU_ASESOR_NO_RECIBE").containsEntry("estado", "REQUIERE_REVISION");
     }
 
     // ---- Propiedad de interés
