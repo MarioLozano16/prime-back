@@ -74,6 +74,15 @@ jlprime:
   cloudinary-llave: ${CLOUDINARY_API_KEY:}
   cloudinary-secreto: ${CLOUDINARY_API_SECRET:}
   cloudinary-nube: ${CLOUDINARY_CLOUD_NAME:}
+  # Asistente interno del equipo, en su propio número. Todo apagado: además hay que encenderlo en Salvia.
+  asistente:
+    enabled: ${INTERNAL_ASSISTANT_ENABLED:false}
+    envia: ${INTERNAL_ASSISTANT_SEND_ENABLED:false}
+    pruebas: ${INTERNAL_ASSISTANT_TEST_MODE:true}
+    phone-id: ${INTERNAL_ASSISTANT_PHONE_NUMBER_ID:}
+    token: ${INTERNAL_ASSISTANT_ACCESS_TOKEN:}      # vacío = el mismo de WHATSAPP_ACCESS_TOKEN
+    # Solo si su número es el mismo del bot de clientes: el bot deja de contestar ahí.
+    sustituye-bot: ${INTERNAL_ASSISTANT_REPLACES_BOT:false}
   # Piloto en el número institucional por Zernio. Todo apagado: además hay que encenderlo en Salvia.
   zernio:
     enabled: ${ZERNIO_ENABLED:false}

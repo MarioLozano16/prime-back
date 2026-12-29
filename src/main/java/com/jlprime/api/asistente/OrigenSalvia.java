@@ -1,0 +1,54 @@
+package com.jlprime.api.asistente;
+
+import com.jlprime.api.c21.Cloudinary;
+import com.jlprime.api.modelo.*;
+import com.jlprime.api.reparto.Reloj;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.*;
+import java.util.*;
+import java.util.regex.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/** Los datos reales, solo con SELECT. */
+@Component
+public class OrigenSalvia implements Origen {
+    private static final Pattern CONSTRUCCION = Pattern.compile("Construcción: ([\\d,.]*\\d) m²"), TERRENO = Pattern.compile("Terreno: ([\\d,.]*\\d) m²"), CAJONES = Pattern.compile("Estacionamientos: (\\d+)");
+    private final Repos.Propiedades propiedades; private final JdbcTemplate jdbc; private final Cloudinary fotos; private final Reloj reloj;
+    public OrigenSalvia(Repos.Propiedades propiedades, JdbcTemplate jdbc, Cloudinary fotos, Reloj reloj) { this.propiedades = propiedades; this.jdbc = jdbc; this.fotos = fotos; this.reloj = reloj; }
+    @Override public boolean ficticio() { return false; }
+
+    private record Extra(Boolean alberca, Boolean exclusiva, String direccion, LocalDate alta) { }
+    @Override public List<Casa> casas() {
+        Map<Long, String> gente = new HashMap<>(); jdbc.query("select id, nombre from asesor where not prueba", rs -> { gente.put(rs.getLong(1), rs.getString(2)); });
+        Map<String, Extra> mas = new HashMap<>();
+        jdbc.query("select lower(llave), datos->>'PoolPrivateYN', datos->>'ListingAgreement', datos->>'UnparsedAddress', coalesce(datos->>'OnMarketDate', datos->>'OriginalEntryTimestamp') from espejo21 where tipo = 'Property' and retirado_en is null", rs -> {
+            String pool = rs.getString(2), trato = rs.getString(3); mas.put(rs.getString(1), new Extra(pool == null ? null : Boolean.valueOf(pool), trato == null || trato.isBlank() ? null : trato.toLowerCase().contains("exclusiv") && !trato.toLowerCase().contains("non"), rs.getString(4), fecha(rs.getString(5)))); });
+        return propiedades.findAll().stream().filter(p -> !p.prueba).map(p -> {
+            Extra e = mas.getOrDefault(p.clave.replaceAll("--\\d+$", "").toLowerCase(), new Extra(null, null, null, null)); BigDecimal caj = n(CAJONES, p.caracteristicas), con = n(CONSTRUCCION, p.caracteristicas);
+            return new Casa(p, p.captadorId == null ? null : gente.get(p.captadorId), con, n(TERRENO, p.caracteristicas), caj == null ? null : caj.intValue(), e.alberca, e.exclusiva, e.direccion, e.alta); }).toList();
+    }
+    static BigDecimal n(Pattern p, String t) { Matcher m = p.matcher(t); try { return m.find() ? new BigDecimal(m.group(1).replace(",", "")) : null; } catch (NumberFormatException e) { return null; } }
+    private static LocalDate fecha(String t) { try { return t == null || t.length() < 10 ? null : LocalDate.parse(t.substring(0, 10)); } catch (java.time.format.DateTimeParseException e) { return null; } }
+    @Override public List<String> fotos(Casa c, int n) { return fotos.paraEnviar(c.p().id, n); }
+    @Override public List<Persona> asesores() { return jdbc.query("select id, nombre, puesto, telefono, correo, estado, recibe from asesor where not prueba order by nombre", (r, i) -> new Persona(r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getString(5), r.getString(6), r.getBoolean(7))); }
+    @Override public List<Turno> guardias(LocalDate a, LocalDate b) { return jdbc.query("select a.nombre, g.fecha, g.inicio, g.fin from guardia g join asesor a on a.id = g.asesor_id where not a.prueba and g.fecha between ? and ? order by g.fecha, a.nombre", (r, i) -> new Turno(r.getString(1), r.getObject(2, LocalDate.class), r.getObject(3, LocalTime.class), r.getObject(4, LocalTime.class)), a, b); }
+    @Override public List<Visita> citas(Long asesor, Instant a, Instant b) {
+        return jdbc.query("select c.inicio, k.nombre, p.titulo, c.lugar, c.estado, a.nombre from cita c join lead l on l.id = c.lead_id join cliente k on k.id = l.cliente_id left join propiedad p on p.id = c.propiedad_id left join asesor a on a.id = c.asesor_id where not k.prueba and c.inicio between ? and ? and (cast(? as bigint) is null or c.asesor_id = ?) order by c.inicio limit 30",
+                (r, i) -> new Visita(r.getTimestamp(1).toInstant(), r.getString(2), r.getString(3), r.getString(4), r.getString(5), r.getString(6)), Timestamp.from(a), Timestamp.from(b), asesor, asesor);
+    }
+    @Override public List<Prospecto> prospectos(Long asesor, Instant desde, int max) {
+        return jdbc.query("select l.id, k.nombre, l.etapa, l.tipo, l.zona, l.presupuesto, a.nombre, l.llego_en, l.resumen from lead l join cliente k on k.id = l.cliente_id left join asesor a on a.id = l.asesor_id where not k.prueba and l.etapa not in ('GANADO','PERDIDO','OTRO') and (cast(? as bigint) is null or l.asesor_id = ?) and (cast(? as timestamptz) is null or l.llego_en >= ?) order by l.llego_en desc limit ?",
+                (r, i) -> new Prospecto(r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getString(5), r.getBigDecimal(6), r.getString(7), r.getTimestamp(8).toInstant(), r.getString(9)), asesor, asesor, ts(desde), ts(desde), max);
+    }
+    @Override public List<Paso> historial(Long id) { return jdbc.query("select tipo || case when detalle = '' then '' else ': ' || detalle end, en, autor from lead_evento where lead_id = ? order by id desc limit 10", (r, i) -> new Paso(r.getString(1), r.getTimestamp(2).toInstant(), r.getString(3)), id); }
+    @Override public Map<String, Object> cifras(Long asesor, Instant desde) {
+        Map<String, Object> m = new LinkedHashMap<>(jdbc.queryForMap("select count(*) filter (where l.llego_en >= ?) prospectos_nuevos, count(*) filter (where l.etapa not in ('GANADO','PERDIDO','OTRO')) prospectos_abiertos, count(*) filter (where l.etapa = 'GANADO' and l.etapa_en >= ?) ganados, count(*) filter (where l.etapa = 'PERDIDO' and l.etapa_en >= ?) perdidos, count(*) filter (where l.asesor_id is null and l.etapa not in ('GANADO','PERDIDO','OTRO')) sin_asesor from lead l join cliente k on k.id = l.cliente_id where not k.prueba and (cast(? as bigint) is null or l.asesor_id = ?)", ts(desde), ts(desde), ts(desde), asesor, asesor));
+        m.putAll(jdbc.queryForMap("select count(*) citas, count(*) filter (where c.estado = 'CONFIRMADA') citas_confirmadas from cita c join lead l on l.id = c.lead_id join cliente k on k.id = l.cliente_id where not k.prueba and c.inicio >= ? and (cast(? as bigint) is null or c.asesor_id = ?)", ts(desde), asesor, asesor)); return m;
+    }
+    @Override public List<Movimiento> movimientos(String que, Instant desde) { return jdbc.query("select clave, que, antes, despues, en from propiedad_historia where que = ? and en >= ? order by id desc limit 100", (r, i) -> new Movimiento(r.getString(1), r.getString(2), r.getString(3), r.getString(4), r.getTimestamp(5).toInstant()), que, ts(desde)); }
+    @Override public Instant movimientosDesde() { Timestamp t = jdbc.queryForObject("select min(en) from propiedad_historia", Timestamp.class); return t == null ? null : t.toInstant(); }
+    @Override public Instant actualizado() { Timestamp t = jdbc.queryForObject("select max(visto_en) from espejo21 where tipo = 'Property' and retirado_en is null", Timestamp.class); return t == null ? null : t.toInstant(); }
+    private static Timestamp ts(Instant t) { return t == null ? null : Timestamp.from(t); }
+}
