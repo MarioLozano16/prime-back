@@ -1,7 +1,7 @@
 package com.jlprime.api.asignacion;
 
 import com.jlprime.api.modelo.*;
-import com.jlprime.api.reparto.Datos;
+import com.jlprime.api.reparto.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.sql.Timestamp;
@@ -18,8 +18,8 @@ import tools.jackson.databind.ObjectMapper;
 public class AsignacionesApi {
     static final String VE = "hasAnyRole('ADMIN','DIRECCION','OFICINA') and !principal.prueba", DIRIGE = "hasAnyRole('ADMIN','DIRECCION') and !principal.prueba";
     private static final String FILA = "select a.id, a.estado, a.entro_en, a.detectado_en, a.verificado_en, a.resuelto_en, a.canal, a.regla, a.certeza, a.motivo, a.detalle, a.acerto, a.clase, a.porque, a.propiedad_estado, a.revisada_por, coalesce(nullif(trim(coalesce(e.datos->>'FirstName', '') || ' ' || coalesce(e.datos->>'LastName', '')), ''), 'Sin nombre') cliente, right((telefonos21(e.datos))[1], 4) telefono, mi.datos->>'MemberFullName' inicial, ma.datos->>'MemberFullName' actual, t.nombre toca, c.nombre captador, p.clave propiedad, a.propiedad_de from asignacion a left join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key left join espejo21 mi on mi.tipo = 'Member' and mi.llave = a.inicial_key left join espejo21 ma on ma.tipo = 'Member' and ma.llave = a.actual_key left join asesor t on t.id = a.asesor_id left join asesor c on c.id = a.captador_id left join propiedad p on p.id = a.propiedad_id ";
-    private final JdbcTemplate jdbc; private final Control control; private final Supervision supervision; private final Ejecutor ejecutor; private final Entradas21 entradas; private final Datos d; private final ObjectMapper json = new ObjectMapper();
-    public AsignacionesApi(JdbcTemplate jdbc, Control control, Supervision supervision, Ejecutor ejecutor, Entradas21 entradas, Datos d) { this.jdbc = jdbc; this.control = control; this.supervision = supervision; this.ejecutor = ejecutor; this.entradas = entradas; this.d = d; }
+    private final JdbcTemplate jdbc; private final Control control; private final Supervision supervision; private final Ejecutor ejecutor; private final Entradas21 entradas; private final Datos d; private final Relaciones relaciones; private final ObjectMapper json = new ObjectMapper();
+    public AsignacionesApi(JdbcTemplate jdbc, Control control, Supervision supervision, Ejecutor ejecutor, Entradas21 entradas, Datos d, Relaciones relaciones) { this.relaciones = relaciones; this.jdbc = jdbc; this.control = control; this.supervision = supervision; this.ejecutor = ejecutor; this.entradas = entradas; this.d = d; }
 
     /** corregibles y correctas cuentan solo lo comprobado; lo demás se informa como no determinado, nunca como error de alguien. */
     @GetMapping public Map<String, Object> ver(@RequestParam(defaultValue = "7") @Min(1) @Max(90) int dias) {
@@ -31,7 +31,14 @@ public class AsignacionesApi {
     }
     @GetMapping("/{id:\\d+}") public Map<String, Object> caso(@PathVariable long id) {
         var xs = jdbc.queryForList(FILA + "where a.id = ?", id); if (xs.isEmpty()) throw new IllegalArgumentException("Ese caso no existe"); var m = new LinkedHashMap<>(xs.getFirst()); String x = jdbc.queryForObject("select decision::text from asignacion where id = ?", String.class, id); m.put("decision", x == null ? null : json.readValue(x, Map.class));
-        m.put("propiedades", jdbc.queryForList("select clave, que, evidencia, quien, en from asignacion_propiedad where asignacion_id = ? order by id", id)); m.put("historia", jdbc.queryForList("select tipo, texto, quien, en from asignacion_evento where asignacion_id = ? order by id", id)); return m;
+        m.put("propiedades", jdbc.queryForList("select clave, que, evidencia, quien, en from asignacion_propiedad where asignacion_id = ? order by id", id)); m.put("historia", jdbc.queryForList("select tipo, texto, quien, en from asignacion_evento where asignacion_id = ? order by id", id)); situacion(m, id); return m;
+    }
+    /** Con qué se compara: quién lo tenía antes, quién estaba de guardia ese día (según el calendario de hoy) y qué propiedad ligó 21Online. */
+    private void situacion(Map<String, Object> m, long id) {
+        var e = jdbc.queryForMap("select a.lead_key, (telefonos21(e.datos))[1] tel, nullif(e.datos->>'InterestListingKey', '') propiedad_21 from asignacion a left join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key where a.id = ?", id); m.put("propiedad_21", e.get("propiedad_21"));
+        Instant entro = ((Timestamp) m.get("entro_en")).toInstant(); ZonedDateTime t = entro.atZone(Horario.ZONA); LocalDate dia = (Horario.guardias(t) ? t : Horario.abre(t)).toLocalDate();
+        m.put("guardia_dia", dia); m.put("guardia", jdbc.queryForList("select distinct a.nombre from guardia g join asesor a on a.id = g.asesor_id where g.fecha = ? and not a.prueba order by 1", String.class, java.sql.Date.valueOf(dia)));
+        var r = relaciones.antes((String) e.get("tel"), entro, (String) e.get("lead_key"), 365); m.put("anterior", r.miembro() == null ? null : jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, r.miembro()).stream().findFirst().orElse(null)); m.put("anterior_como", r.evidencia());
     }
     public record Casa(@NotBlank @Size(max = 40) String clave, @NotBlank @Size(max = 300) String evidencia) { }
     @PostMapping("/{id}/propiedad") public void propiedad(@PathVariable long id, @Valid @RequestBody Casa x, @AuthenticationPrincipal Usuario u) { supervision.corregir(id, x.clave.strip(), x.evidencia.strip(), u.nombre); d.auditar(u, "ASIGNACION_PROPIEDAD", String.valueOf(id), x.clave); }

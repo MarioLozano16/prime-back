@@ -179,7 +179,18 @@ class ControlAsignacionesTest extends Base {
     }
     @Test void elAnuncioTraeSuSugerencia() throws Exception { zernio("a", mensaje("Info", ",\"metadata\":{\"referral\":{\"headline\":\"Casa en Burgos $3,000,000\",\"source_id\":\"120009\"}}"), "secreto-de-prueba", reloj.t); web.perform(get("/api/v1/asignaciones/anuncios").with(como("OFICINA", false))).andExpect(jsonPath("$[0].parece").value("700001--656")).andExpect(jsonPath("$[0].propiedad").isEmpty()); }
 
+    /** Solo el mensaje que entra dice qué quiere el cliente; los demás avisos se reciben sin guardar nada. */
+    @Test void losDemasAvisosDeZernioNoCambianNada() throws Exception {
+        int n = 0; for (String tipo : List.of("conversation.started", "referral.received", "message.sent", "message.delivered", "message.read", "algo.nuevo")) assertThat(zernio("x" + n++, mensaje("propiedad 700001", "").replace("message.received", tipo), "secreto-de-prueba", reloj.t)).isEqualTo(204);
+        assertThat(zernio("sale", mensaje("propiedad 700001", "").replace("\"createdAt\"", "\"direction\":\"outgoing\",\"createdAt\""), "secreto-de-prueba", reloj.t)).isEqualTo(204); for (String roto : List.of("{", "[]", "{\"type\":\"message.received\"}")) assertThat(zernio("r" + n++, roto, "secreto-de-prueba", reloj.t)).isIn(204, 400);
+        assertThat(jdbc.queryForObject("select count(*) from zernio_evento where clave is not null or telefono is not null", Integer.class)).isZero();
+    }
+
     // ---- Panel
+    @Test void elCasoDiceConQueSeComparo() throws Exception {
+        cliente("c1", "m1", "2026-06-01T10:00:00Z", "2026-11-01T10:00:00Z"); lead("l1", "m3", "700001"); long id = (Long) evalua("l1").get("id");
+        web.perform(get("/api/v1/asignaciones/" + id).with(como("OFICINA", false))).andExpect(status().isOk()).andExpect(jsonPath("$.propiedad_21").value("700001")).andExpect(jsonPath("$.anterior").value("Ana Uno")).andExpect(jsonPath("$.guardia_dia").value("2026-12-16")).andExpect(jsonPath("$.guardia[0]").isNotEmpty());
+    }
     org.springframework.test.web.servlet.request.RequestPostProcessor como(String rol, boolean prueba) { Usuario u = new Usuario(); u.nombre = "Persona de prueba"; u.rol = rol; u.prueba = prueba; return authentication(new UsernamePasswordAuthenticationToken(u, null, List.of(new SimpleGrantedAuthority("ROLE_" + rol)))); }
     @Test void elPanelRespetaLosRoles() throws Exception {
         lead("l1", "m3", "700001"); long id = (Long) evalua("l1").get("id"); web.perform(get("/api/v1/asignaciones").with(como("OFICINA", false))).andExpect(status().isOk()).andExpect(jsonPath("$.resumen.equivocadas").value(1)).andExpect(jsonPath("$.casos[0].toca").value("Beto Dos")).andExpect(jsonPath("$.casos[0].telefono").value("0001")); web.perform(get("/api/v1/asignaciones/" + id).with(como("DIRECCION", false))).andExpect(status().isOk()).andExpect(jsonPath("$.decision.pasos").isNotEmpty());
