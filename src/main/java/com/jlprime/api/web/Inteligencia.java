@@ -40,7 +40,8 @@ public class Inteligencia {
         r.put("desde", desde); r.put("hasta", hasta); r.put("zona", Horario.ZONA.getId());
         List<Long> n = cuenta("x.llego_en", lead + " where true", desde, dias, u);
         r.put("nuevos", serie(n));
-        r.put("contactados", serie(cuenta("x.atendido_en", lead + " where true", desde, dias, u)));
+        r.put("contactados", serie(cuenta("x.atendido_en", lead + " where x.importado_en is null", desde, dias, u)));
+        r.put("medibles", suma(cuenta("x.llego_en", lead + " where x.importado_en is null", desde, dias, u).subList((int) dias, (int) dias * 2)));      // de lo importado de 21Online no se sabe si lo contestaron
         r.put("visitas", serie(cuenta("x.inicio", " from cita x join lead l on l.id = x.lead_id join cliente c on c.id = l.cliente_id where x.estado <> 'CANCELADA'", desde, dias, u)));
         r.put("cierres", serie(cuenta("x.etapa_en", lead + " where x.etapa = 'GANADO'", desde, dias, u)));
         List<Dia> por = new ArrayList<>();

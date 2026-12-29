@@ -19,6 +19,8 @@ public class Lat21 {
     private final String base, cliente, clave; private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build(); private final ObjectMapper json = new ObjectMapper();
     private volatile String estado = "Sin comprobar"; private String pase; private Instant vence = Instant.EPOCH;
     public Lat21(@Value("${jlprime.c21.lat-url}") String base, @Value("${jlprime.c21.lat-client-id}") String cliente, @Value("${jlprime.c21.lat-client-secret}") String clave) { this.base = base.replaceAll("/+$", ""); this.cliente = cliente.strip(); this.clave = clave.strip(); }
+    /** Cada petición gasta del cupo del mes, también las repetidas. */
+    volatile Runnable cuenta = () -> { };
     public boolean configurada() { return !cliente.isEmpty() && !clave.isEmpty(); }
     /** En qué quedó la última comprobación. Nunca incluye la credencial. */
     public String estado() { return configurada() ? estado : "Falta la credencial"; }
@@ -35,7 +37,7 @@ public class Lat21 {
         for (int i = 1; ; i++) {
             long espera = i; Cliente21.Error mal;
             try {
-                Thread.sleep(PAUSA_MS); var x = http.send(HttpRequest.newBuilder(a).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + pase()).header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString()); int c = x.statusCode();
+                Thread.sleep(PAUSA_MS); String con = pase(); cuenta.run(); var x = http.send(HttpRequest.newBuilder(a).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + con).header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString()); int c = x.statusCode();
                 if (c == 200) return json.readTree(x.body());
                 mal = new Sin(c); if (c == 401 && !renovado) { renovado = true; pase = null; continue; }
                 if (c != 429 && c < 500) throw mal;

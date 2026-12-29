@@ -50,4 +50,33 @@ class Espejo21Test extends Base {
         assertThat(vivos("Office")).isEqualTo(1); assertThat(espejo.estado().getLast()).containsEntry("tipo", "Lead").containsEntry("falla", "Falta el permiso en 21Online");
     }
     @Test void unEnlaceQueNoEsDeLaApiNoSeSigue() { assertThatThrownBy(() -> lat.leer("https://otro.example/robar")).hasMessageContaining("no es de su API"); assertThatThrownBy(() -> lat.leer("/api/v1/external/../../otra")).hasMessageContaining("no es de su API"); assertThat(pedidos).isEmpty(); }
+
+    static String muchos(String tipo, int desde, int hasta) { return lista(null, java.util.stream.IntStream.range(desde, hasta).mapToObj(i -> x(tipo, "k" + i)).toArray(String[]::new)); }
+    Map<String, Object> de(String tipo) { return espejo.estado().stream().filter(e -> e.get("tipo").equals(tipo)).findFirst().orElseThrow(); }
+    @Test void siFaltanMuchosNadaSeRetiraHastaUnaSegundaLectura() {
+        da.put("Lead", muchos("Lead", 0, 40)); espejo.copiar(lat); da.put("Lead", muchos("Lead", 0, 25)); pasan(361); espejo.copiar(lat);
+        assertThat(vivos("Lead")).as("faltan 15 de 40 y siguen vigentes").isEqualTo(40); assertThat(de("Lead")).containsEntry("sospecha", 15).containsEntry("falla", null);
+        pasan(3); espejo.copiar(lat); assertThat(vivos("Lead")).as("tres minutos después no es otra lectura").isEqualTo(40);
+        pasan(15); espejo.copiar(lat); assertThat(vivos("Lead")).isEqualTo(25); assertThat(de("Lead").get("sospecha")).isNull();
+        assertThat(jdbc.queryForList("select que from espejo21_suceso where tipo = 'Lead' order by id", String.class)).containsExactly("SOSPECHA", "BAJAS");
+    }
+    @Test void siLaSegundaLecturaLosTraeNoPasoNada() {
+        da.put("Property", muchos("Listing", 0, 40)); espejo.copiar(lat); da.put("Property", muchos("Listing", 0, 34)); pasan(15); espejo.copiar(lat); da.put("Property", muchos("Listing", 0, 40)); pasan(15); espejo.copiar(lat);
+        assertThat(vivos("Property")).isEqualTo(40); assertThat(jdbc.queryForList("select que from espejo21_suceso where tipo = 'Property' order by id", String.class)).containsExactly("SOSPECHA", "DESCARTADA");
+        da.put("Property", muchos("Listing", 6, 40)); pasan(15); espejo.copiar(lat); da.put("Property", muchos("Listing", 0, 33)); pasan(15); espejo.copiar(lat); assertThat(vivos("Property")).as("faltan otros: tampoco es la misma baja").isEqualTo(40);
+    }
+    @Test void lasBajasOficialesSeCreenALaPrimera() {
+        da.put("Client", muchos("Client", 0, 40)); espejo.copiar(lat); da.put("Client", muchos("Client", 0, 30)); da.put("removed", muchos("Client", 30, 40)); pasan(361); espejo.copiar(lat);
+        assertThat(vivos("Client")).isEqualTo(30); assertThat(pedidos).anyMatch(p -> p.contains("Client/removed?since=2026-12-16T15%3A50%3A00Z"));
+    }
+    @Test void cadaFechaDiceLoSuyoYSobreviveAlReinicio() {
+        da.put("Lead", lista(null, x("Lead", "a"))); espejo.copiar(lat); var completa = de("Lead").get("completa"); pasan(15); espejo.copiar(lat); assertThat(de("Lead").get("completa")).isEqualTo(completa); assertThat(de("Lead").get("parcial")).isEqualTo(reloj.ahora());
+        codigo.put("Lead", 403); pasan(15); espejo.copiar(lat); assertThat(de("Lead")).containsEntry("fallasSeguidas", 1).containsEntry("completa", completa); assertThat(de("Lead").get("intento")).isEqualTo(reloj.ahora()); assertThat(de("Lead").get("bien")).isNotEqualTo(reloj.ahora());
+        espejo = new Espejo21(lat, jdbc, tx, reloj); assertThat(de("Lead").get("leido")).isEqualTo(completa); assertThat(espejo.listo("Lead")).as("reiniciar obliga a volver a leer completo").isFalse();
+    }
+    @Test void cadaPeticionSeCuentaYSinCupoNoSeLee() {
+        espejo.copiar(lat); assertThat(jdbc.queryForObject("select sum(lecturas) from c21_consumo", Integer.class)).isEqualTo(pedidos.size()); int tope = Integer.parseInt(jdbc.queryForObject("select valor from asignacion_control where clave = 'api_mes'", String.class));
+        jdbc.update("update c21_consumo set lecturas = ?", tope * 92 / 100); int van = pedidos.size(); pasan(60); espejo.copiar(lat); assertThat(pedidos.subList(van, pedidos.size())).hasSize(3).noneMatch(p -> p.contains("/Client") || p.contains("/Office"));
+        jdbc.update("update c21_consumo set lecturas = ?", tope); van = pedidos.size(); pasan(60); espejo.copiar(lat); assertThat(pedidos).hasSize(van); assertThat(de("Lead").get("falla").toString()).contains("cupo");
+    }
 }

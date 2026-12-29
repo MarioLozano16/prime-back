@@ -32,13 +32,19 @@ public class Aplicador21 {
     /** Lo que quedó de cada parte, para Ajustes. */
     public Map<String, String> estado() { synchronized (resultado) { return new LinkedHashMap<>(resultado); } }
 
-    public void vuelta() { aplicar(espejo); }
+    public void vuelta() { vigilar(); aplicar(espejo); }
+    /** Un solo aviso abierto mientras dure; se quita solo. No es urgente: no manda mensajes a nadie. */
+    void vigilar() {
+        List<String> mal = jdbc.queryForList("select case tipo when 'Office' then 'la oficina' when 'Member' then 'el equipo' when 'Property' then 'las propiedades' when 'Client' then 'los clientes' else 'los prospectos' end || case when sospecha_en is not null then ': faltaron ' || sospecha_faltan || ' en una lectura' else ': ' || falla end from espejo21_estado where sospecha_en is not null or fallas_seguidas >= 4 order by tipo", String.class);
+        if (mal.isEmpty()) d.resolver("LECTURA_21"); else if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = 'LECTURA_21' and not resuelta)", Boolean.class))) d.aviso("LECTURA_21", "La lectura de 21Online necesita revisión en " + String.join("; ", mal) + ". Lo último que se leyó bien sigue vigente.");
+    }
     /** Los asesores van primero: lo demás se une por su identificador. Si una parte falla, las otras siguen. */
     public synchronized void aplicar(Espejo21 e) {
         if (!e.listo("Member") || !parte("Asesores", this::personas)) return;
-        if (e.listo("Property")) parte("Propiedades", this::inventario);
-        if (e.listo("Lead")) parte("Prospectos", this::casos);
-        if (e.listo("Client") && e.listo("Lead")) parte("Clientes con asesor", this::cartera);
+        e.aplicada("Member");
+        if (e.listo("Property") && parte("Propiedades", this::inventario)) e.aplicada("Property");
+        if (e.listo("Lead") && parte("Prospectos", this::casos)) e.aplicada("Lead");
+        if (e.listo("Client") && e.listo("Lead") && parte("Clientes con asesor", this::cartera)) e.aplicada("Client");
     }
     private boolean parte(String cual, Supplier<String> hace) {
         String r; boolean bien = true; try { r = hace.get(); } catch (RuntimeException x) { bien = false; r = "No se aplicó: " + (x instanceof Cliente21.Error || x instanceof IllegalArgumentException ? x.getMessage() : x.getClass().getSimpleName()); }

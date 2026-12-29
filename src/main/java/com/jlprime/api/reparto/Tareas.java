@@ -17,7 +17,10 @@ public class Tareas {
     public Tareas(Motor motor, Citas citas, Buzon buzon, Recepcion recepcion, Repos.Sesiones sesiones, Reloj reloj, Agente agente, Reportes reportes, Sincronizador c21, Whatsapp wa, Portal portal, Cloudinary fotos, Anterior anterior, com.jlprime.api.piloto.Piloto piloto, Espejo21 espejo, Aplicador21 aplicador, com.jlprime.api.asignacion.Supervision supervision) { this.supervision = supervision; this.aplicador = aplicador; this.espejo = espejo; this.piloto = piloto; this.anterior = anterior; this.portal = portal; this.fotos = fotos; this.c21 = c21; this.wa = wa; this.agente = agente; this.reportes = reportes; this.motor = motor; this.citas = citas; this.buzon = buzon; this.recepcion = recepcion; this.sesiones = sesiones; this.reloj = reloj; }
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class) public void alArrancar() { Thread.startVirtualThread(() -> { buzon.llave(); wa.plantillas(); }); }
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 3_600_000) public void llave() { buzon.llave(); }
-    @Scheduled(fixedDelay = 20_000, initialDelay = 5_000) public void reparto() { motor.vuelta(); }
+    @Scheduled(fixedDelay = 20_000, initialDelay = 5_000) public void reparto() { motor.vuelta(); latido = reloj.ahora(); }
+    private volatile java.time.Instant latido;
+    /** La última vuelta completa del reparto: si se detiene, las tareas dejaron de correr. */
+    public java.time.Instant latido() { return latido; }
     @Scheduled(fixedDelay = 60_000, initialDelay = 15_000) public void citas() { citas.vuelta(); }
     // Entrada, IA y salida por separado y seguido: el cliente está esperando.
     @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void entrada() { recepcion.vuelta(); }

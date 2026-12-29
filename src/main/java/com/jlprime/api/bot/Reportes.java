@@ -168,8 +168,10 @@ public class Reportes {
         String real = " l join cliente c on c.id = l.cliente_id and not c.prueba ", ev = "select count(*) from lead_evento e join lead l on l.id = e.lead_id join cliente c on c.id = l.cliente_id and not c.prueba where e.en >= ? and e.en < ? and e.tipo = ";
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("Clientes que llegaron", n("select count(*) from lead" + real + "where externo_id is null and llego_en >= ? and llego_en < ?", x, y));
-        m.put("Atendidos por su asesor", n("select count(*) from lead" + real + "where atendido_en >= ? and atendido_en < ?", x, y));
-        m.put("Minutos promedio del aviso al primer mensaje", n("select coalesce(round(avg(extract(epoch from atendido_en - coalesce(aviso_en, asignado_en)) / 60)), 0)::bigint from lead" + real + "where atendido_en >= ? and atendido_en < ? and atendido_en >= coalesce(aviso_en, asignado_en)", x, y));
+        m.put("Atendidos por su asesor", n("select count(*) from lead" + real + "where importado_en is null and atendido_en >= ? and atendido_en < ?", x, y));
+        var min = jdbc.queryForObject("select round(avg(extract(epoch from atendido_en - coalesce(aviso_en, asignado_en)) / 60))::bigint from lead" + real + "where importado_en is null and atendido_en >= ? and atendido_en < ? and atendido_en >= coalesce(aviso_en, asignado_en)", Long.class, x, y);
+        if (min != null) m.put("Minutos promedio del aviso al primer mensaje", min);      // sin nadie que medir no hay promedio: un cero diría «al instante»
+        long de21 = n("select count(*) from lead" + real + "where externo_id is not null and llego_en >= ? and llego_en < ?", x, y); if (de21 > 0) m.put("Prospectos de 21Online, sin medir su atención", de21);
         m.put("Pasaron a otro asesor", n(ev + "'PASA'", x, y));
         m.put("Pasaron a Calificado", n(ev + "'CALIFICADO'", x, y));
         m.put("Pidieron visita", n(ev + "'PIDE_VISITA'", x, y));

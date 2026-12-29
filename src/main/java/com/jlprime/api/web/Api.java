@@ -169,9 +169,9 @@ public class Api {
     @GetMapping("/tablero") public Map<String, Object> tablero(@AuthenticationPrincipal Usuario u) {
         List<Fila> todos = leads(u, false); Instant hoy = d.reloj.hoy();
         List<Fila> deHoy = todos.stream().filter(l -> !l.llegoEn.isBefore(hoy)).toList();
-        OptionalDouble min = deHoy.stream().filter(l -> l.atendidoEn != null).mapToLong(l -> Horario.minutos(l.llegoEn, l.atendidoEn)).average();
+        OptionalDouble min = deHoy.stream().filter(l -> l.atendidoEn != null && !l.de21).mapToLong(l -> Horario.minutos(l.llegoEn, l.atendidoEn)).average();
         Map<String, Object> r = new LinkedHashMap<>();
-        r.put("llegaron", deHoy.size()); r.put("atendidos", deHoy.stream().filter(l -> l.atendidoEn != null).count());
+        r.put("llegaron", deHoy.size()); r.put("medibles", deHoy.stream().filter(l -> !l.de21).count()); r.put("atendidos", deHoy.stream().filter(l -> l.atendidoEn != null && !l.de21).count());
         r.put("esperan", todos.stream().filter(l -> !l.reparto.equals("ATENDIDO") && !List.of("GANADO", "PERDIDO").contains(l.etapa)).count());
         r.put("minutos", min.isPresent() ? Math.round(min.getAsDouble()) : null);
         Map<String, Long> cuantos = new HashMap<>();
