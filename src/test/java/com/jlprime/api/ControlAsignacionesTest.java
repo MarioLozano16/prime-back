@@ -30,7 +30,7 @@ class ControlAsignacionesTest extends Base {
     @Autowired Supervision supervision; @Autowired Relaciones relaciones; @Autowired Control control; @Autowired Ejecutor ejecutor; @Autowired Aplicador21 aplicador; @MockitoBean Destino21 destino; @MockitoSpyBean Espejo21 espejo; Asesor ana, beto, caro;
     static final String T = "7771110001";
     @BeforeEach void arma() {
-        jdbc.execute("truncate espejo21, espejo21_cambio, asignacion, zernio_evento, asignacion_cambio, c21_consumo, asesor_reparto restart identity cascade"); jdbc.update("update asignacion_control set valor = case clave when 'sombra_desde' then '-' when 'caducidad_minutos' then '120' when 'api_mes' then '100000' else 'no' end");
+        jdbc.execute("truncate espejo21, espejo21_cambio, asignacion, zernio_evento, anuncio, entrada21, asignacion_cambio, c21_consumo, asesor_reparto restart identity cascade"); jdbc.update("update asignacion_control set valor = case clave when 'sombra_desde' then '-' when 'caducidad_minutos' then '120' when 'api_mes' then '100000' else 'no' end");
         ana = persona("m1", "Ana Uno", "7770000001"); beto = persona("m2", "Beto Dos", "7770000002"); caro = persona("m3", "Caro Tres", "7770000003"); guardia(caro, "2026-12-16"); Propiedad p = propiedad("700001--656", beto); assertThat(p.id).isNotNull(); when(destino.falta()).thenReturn(null);
     }
     Asesor persona(String k, String nombre, String tel) { Asesor a = asesor(nombre, tel); a.externoId = k; a.estado = "APAGADO"; a.recibe = false; guarda("Member", k, "{\"MemberKey\":\"" + k + "\",\"MemberFullName\":\"" + nombre + "\",\"MemberStatus\":\"Active\"}", "2026-01-01T00:00:00Z"); return asesores.save(a); }
@@ -43,7 +43,7 @@ class ControlAsignacionesTest extends Base {
     Map<String, Object> evalua(String k) { supervision.evaluar(k); return caso(k); }
     void prende() { control.cambiar("sombra", "si", "prueba", "Dirección"); }
     Relaciones.Previa antes(String propio) { return relaciones.antes("52" + T, Instant.parse("2026-12-16T16:00:00Z"), propio, 365); }
-    void dijo(String clave, String dudas) { jdbc.update("insert into zernio_evento values ('e" + UUID.randomUUID() + "', 'message.received', 'c', ?, ?, 'MENSAJE', ?, '2026-12-16T16:00:00Z', now())", T, clave, dudas); }
+    void dijo(String clave, String dudas) { jdbc.update("insert into zernio_evento(id, tipo, conversacion, telefono, clave, origen, dudas, dicho_en, recibido_en) values ('e" + UUID.randomUUID() + "', 'message.received', 'c', ?, ?, 'MENSAJE', ?, '2026-12-16T16:00:00Z', now())", T, clave, dudas); }
 
     // ---- Quién lo atendía antes
     @Test void elPropioProspectoYElClienteQueNacioConElNoPruebanNada() { lead("l1", "m1", null); cliente("c1", "m1", "2026-12-16T15:59:50Z", "2026-12-16T16:00:05Z"); assertThat(antes("l1").lazo()).isEqualTo(Lazo.NINGUNO); assertThat(antes("l1").conoce()).isTrue(); }
@@ -99,7 +99,43 @@ class ControlAsignacionesTest extends Base {
         jdbc.update("update espejo21 set datos = jsonb_set(datos, '{MemberStatus}', '\"Inactive\"') where llave = 'm2'"); assertThat(evalua("l1")).containsEntry("toca_key", "m3");
     }
     @Test void sinGuardiasCapturadasEseDiaNoInventa() { jdbc.update("delete from guardia"); lead("l1", "m1", null); dijo(null, null); assertThat(evalua("l1")).containsEntry("regla", "SIN_CALENDARIO").containsEntry("acerto", null); assertThat(supervision.sinGuardia()).isNotEmpty(); }
-    @Test void deNocheMiraLaGuardiaDelDiaSiguiente() { guardia(ana, "2026-12-17"); lead("l1", "m1", T, null, "2026-12-17T03:00:00Z", "2026-12-17T03:00:00Z", "Nuevo", "WhatsApp"); jdbc.update("insert into zernio_evento values ('n', 'message.received', 'c', ?, null, null, null, '2026-12-17T03:00:00Z', now())", T); assertThat(evalua("l1")).containsEntry("toca_key", "m1"); }
+    @Test void deNocheMiraLaGuardiaDelDiaSiguiente() { guardia(ana, "2026-12-17"); lead("l1", "m1", T, null, "2026-12-17T03:00:00Z", "2026-12-17T03:00:00Z", "Nuevo", "WhatsApp"); jdbc.update("insert into zernio_evento(id, tipo, conversacion, telefono, clave, origen, dudas, dicho_en, recibido_en) values ('n', 'message.received', 'c', ?, null, null, null, '2026-12-17T03:00:00Z', now())", T); assertThat(evalua("l1")).containsEntry("toca_key", "m1"); }
+
+    // ---- Por qué llegó así
+    /** Otro prospecto: nada de lo anterior cuenta. */
+    void otro() { jdbc.update("delete from espejo21 where tipo = 'Lead'"); jdbc.execute("truncate asignacion, espejo21_cambio cascade"); }
+    void llego(String medio, String de, String casa) { lead("l1", de, T, casa, "2026-12-16T16:00:00Z", "2026-12-16T16:00:00Z", "Nuevo", medio); evalua("l1"); }
+    void explica(String clase, String propiedad, String porque) { assertThat(caso("l1")).containsEntry("clase", clase).containsEntry("propiedad_estado", propiedad).hasEntrySatisfying("porque", x -> assertThat(x).asString().contains(porque)); }
+    @Test void distingueLasAsignacionesCorrectas() {
+        llego("Portal X", "m2", "700001"); explica("CORRECTA_CAPTADOR", "VINCULADA_21", "Captó"); otro(); dijo(null, null); llego("WhatsApp", "m3", null); explica("CORRECTA_GUARDIA", "SIN_PROPIEDAD", "guardia");
+    }
+    @Test void aQuienYaTeniaAsesoraSeLoDanBienSiLlegoConElla() { cliente("c1", "m1", "2026-06-01T10:00:00Z", "2026-11-01T10:00:00Z"); dijo(null, null); llego("WhatsApp", "m1", null); explica("CORRECTA_CLIENTE", "SIN_PROPIEDAD", "Ya es su cliente"); }
+    @Test void seguirSuConfiguracionNoEsErrorDe21Online() {
+        llego("WhatsApp", "m3", "700001"); assertThat(caso("l1")).containsEntry("acerto", false); explica("DIFERENCIA_POLITICA", "VINCULADA_21", "Contacto"); llego("Portal X", "m3", "700001"); explica("POR_ACLARAR", "VINCULADA_21", "¿Por qué se asignó así?");
+        jdbc.update("insert into asesor_reparto values (?, null, '2026-12-15', '2026-12-17', 'Vacaciones', 'Oficina', now())", beto.id); otro(); llego("Portal X", "m2", "700001"); explica("DIFERENCIA_POLITICA", "VINCULADA_21", "Ausente en esa fecha");
+    }
+    @Test void loQueSoloSabeSalviaSeDiceYLigarlaDespuesNoCambiaElMotivo() { dijo("700001", null); llego("WhatsApp", "m3", null); explica("DIFERENCIA_POLITICA", "SOLO_SALVIA", "no tenía la propiedad ligada"); llego("WhatsApp", "m3", "700001"); explica("DIFERENCIA_POLITICA", "VINCULADA_21", "no tenía la propiedad ligada"); }
+    @Test void elMotivoDependeDeComoEstaba21OnlineEseDia() {
+        cliente("c1", "m1", "2026-06-01T10:00:00Z", "2026-11-01T10:00:00Z"); llego("WhatsApp", "m3", null); dijo(null, null); evalua("l1"); explica("DIFERENCIA_POLITICA", "SIN_PROPIEDAD", "sin ver si ya tenía asesora");
+        control.cambiar("reparto_nuevo", "si", "Se cambió en 21Online", "Dirección"); assertThat(control.repartoNuevo(reloj.t)).isTrue(); assertThat(control.repartoNuevo(reloj.t.minusSeconds(60))).as("antes del cambio seguía igual").isFalse(); evalua("l1"); explica("POR_ACLARAR", "SIN_PROPIEDAD", "su asesora");
+    }
+    @Test void sinAsesoraTambienSeRevisa() { llego("Portal X", null, "700001"); assertThat(caso("l1")).containsEntry("estado", "EJECUCION_NO_DISPONIBLE").containsEntry("acerto", false).containsEntry("toca_key", "m2"); explica("INTERVENCION", "VINCULADA_21", "sin asesora"); }
+    @Test void loQueNoSeSabeNoSeClasificaComoDiferencia() { llego("WhatsApp", "m1", null); explica("SIN_INFORMACION", "SIN_PROPIEDAD", "No se ve"); }
+    @Test void unAnuncioSeLigaUnaVezYSeVuelveADecidir() throws Exception {
+        prende(); jdbc.update("update asignacion_control set valor = '2026-12-16T15:00:00Z' where clave = 'sombra_desde'"); lead("l1", "m3", T, null, "2026-12-16T16:00:00Z", "2026-12-16T16:00:00Z", "Nuevo", "WhatsApp");
+        zernio("a", mensaje("Info", ",\"metadata\":{\"referral\":{\"headline\":\"Casa bonita\",\"source_id\":\"120001\"}}"), "secreto-de-prueba", reloj.t); supervision.revisar(); explica("SIN_INFORMACION", "SIN_PROPIEDAD", "No se ve");
+        web.perform(get("/api/v1/asignaciones/anuncios").with(como("OFICINA", false))).andExpect(jsonPath("$[0].id").value("120001")).andExpect(jsonPath("$[0].nombre").value("Casa bonita")).andExpect(jsonPath("$[0].propiedad").isEmpty());
+        for (String[] x : new String[][]{{"999", "700001"}, {"120001", "no-existe"}}) web.perform(put("/api/v1/asignaciones/anuncios/" + x[0]).with(como("OFICINA", false)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"clave\":\"" + x[1] + "\"}")).andExpect(status().is4xxClientError());
+        web.perform(put("/api/v1/asignaciones/anuncios/120001").with(como("OFICINA", false)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"clave\":\"700001--656\"}")).andExpect(status().isOk()); assertThat(supervision.revisar()).isEqualTo(1); assertThat(caso("l1")).containsEntry("toca_key", "m2"); explica("DIFERENCIA_POLITICA", "SOLO_SALVIA", "solo Salvia"); assertThat(supervision.revisar()).isZero();
+    }
+    @Test void unAnuncioDeVariasNoAtribuyeYElProductoSi() throws Exception {
+        zernio("a", mensaje("Info", ",\"metadata\":{\"ad\":{\"platformPostId\":\"88\",\"campaignName\":\"Campaña QA\"},\"referral\":{\"headline\":\"Casas\"}}"), "secreto-de-prueba", reloj.t);
+        web.perform(put("/api/v1/asignaciones/anuncios/88").with(como("OFICINA", false)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"clave\":\"\"}")).andExpect(status().isOk());
+        web.perform(get("/api/v1/asignaciones/anuncios").with(como("OFICINA", false))).andExpect(jsonPath("$[0].campana").value("Campaña QA")).andExpect(jsonPath("$[0].revisado").value(true)).andExpect(jsonPath("$[0].propiedad").isEmpty()); llego("WhatsApp", "m3", null); explica("SIN_INFORMACION", "SIN_PROPIEDAD", "No se ve");
+        zernio("b", mensaje("Info", ",\"metadata\":{\"referredProduct\":{\"product_retailer_id\":\"700001\"}}"), "secreto-de-prueba", reloj.t); assertThat(evalua("l1")).containsEntry("toca_key", "m2").containsEntry("propiedad_de", "La tocó en el catálogo de WhatsApp");
+        zernio("c", mensaje("Info", ",\"metadata\":{\"referredProduct\":{\"product_retailer_id\":\"taza-9\"}}"), "secreto-de-prueba", reloj.t); assertThat(jdbc.queryForObject("select dudas from zernio_evento where id = 'c'", String.class)).contains("no está en el inventario");
+    }
+    @Test void delAnuncioCuentaPrimeroElIdentificadorDeZernio() throws Exception { zernio("a", mensaje("Info", ",\"metadata\":{\"ad\":{\"adId\":\"120002\",\"name\":\"Anuncio QA\"},\"referral\":{\"source_id\":\"9\"}}"), "secreto-de-prueba", reloj.t); assertThat(jdbc.queryForMap("select anuncio, anuncio_nombre from zernio_evento")).containsEntry("anuncio", "120002").containsEntry("anuncio_nombre", "Anuncio QA"); }
 
     // ---- Interruptores
     @Test void laEmergenciaGanaYTodoQuedaAnotado() { prende(); control.cambiar("emergencia", "si", "algo raro", "Dirección"); assertThat(control.activo("sombra")).isFalse(); assertThat(ejecutor.falta()).contains("emergencia"); assertThat(jdbc.queryForList("select quien from asignacion_cambio where motivo = 'algo raro'")).hasSize(1); assertThatThrownBy(() -> control.cambiar("sombra", "quizá", "x", "x")).isInstanceOf(IllegalArgumentException.class); }
@@ -130,7 +166,7 @@ class ControlAsignacionesTest extends Base {
     org.springframework.test.web.servlet.request.RequestPostProcessor como(String rol, boolean prueba) { Usuario u = new Usuario(); u.nombre = "Persona de prueba"; u.rol = rol; u.prueba = prueba; return authentication(new UsernamePasswordAuthenticationToken(u, null, List.of(new SimpleGrantedAuthority("ROLE_" + rol)))); }
     @Test void elPanelRespetaLosRoles() throws Exception {
         lead("l1", "m3", "700001"); long id = (Long) evalua("l1").get("id"); web.perform(get("/api/v1/asignaciones").with(como("OFICINA", false))).andExpect(status().isOk()).andExpect(jsonPath("$.resumen.equivocadas").value(1)).andExpect(jsonPath("$.casos[0].toca").value("Beto Dos")).andExpect(jsonPath("$.casos[0].telefono").value("0001")); web.perform(get("/api/v1/asignaciones/" + id).with(como("DIRECCION", false))).andExpect(status().isOk()).andExpect(jsonPath("$.decision.pasos").isNotEmpty());
-        for (String r : List.of("", "/equipo", "/historico")) { web.perform(get("/api/v1/asignaciones" + r).with(como("ASESOR", false))).andExpect(status().isForbidden()); web.perform(get("/api/v1/asignaciones" + r).with(como("DIRECCION", true))).andExpect(status().isForbidden()); web.perform(get("/api/v1/asignaciones" + r).with(como("DIRECCION", false))).andExpect(status().isOk()); }
+        for (String r : List.of("", "/equipo", "/historico", "/anuncios")) { web.perform(get("/api/v1/asignaciones" + r).with(como("ASESOR", false))).andExpect(status().isForbidden()); web.perform(get("/api/v1/asignaciones" + r).with(como("DIRECCION", true))).andExpect(status().isForbidden()); web.perform(get("/api/v1/asignaciones" + r).with(como("DIRECCION", false))).andExpect(status().isOk()); }
         web.perform(get("/api/v1/asignaciones/control").with(como("OFICINA", false))).andExpect(status().isForbidden()); web.perform(put("/api/v1/asignaciones/control/sombra").with(como("OFICINA", false)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"valor\":\"si\",\"motivo\":\"x\"}")).andExpect(status().isForbidden()); web.perform(put("/api/v1/asignaciones/equipo/" + beto.id).with(como("OFICINA", false)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"participa\":true}")).andExpect(status().isOk());
     }
 }

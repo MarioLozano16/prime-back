@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Los interruptores. Todo nace apagado; la emergencia gana siempre, y para escribir en 21Online hace falta además encenderlo en el servidor. */
 @Component
 public class Control {
-    private static final Set<String> SI_NO = Set.of("sombra", "prioritario", "ejecucion", "emergencia");
+    private static final Set<String> SI_NO = Set.of("sombra", "prioritario", "ejecucion", "emergencia", "reparto_nuevo", "fuente_leads");
     private final JdbcTemplate jdbc; private final Reloj reloj; private final boolean ejecucion, paro;
     public Control(JdbcTemplate jdbc, Reloj reloj, @Value("${jlprime.asignacion.ejecucion:false}") boolean ejecucion, @Value("${jlprime.asignacion.paro:false}") boolean paro) { this.jdbc = jdbc; this.reloj = reloj; this.ejecucion = ejecucion; this.paro = paro; }
 
@@ -20,6 +20,10 @@ public class Control {
     public int numero(String clave) { return Integer.parseInt(valor(clave)); }
     public boolean detenido() { return paro || valor("emergencia").equals("si"); }
     public boolean activo(String clave) { return !detenido() && valor(clave).equals("si") && (!clave.equals("ejecucion") || ejecucion); }
+    /** Si en ese momento 21Online ya repartía como recomendó su soporte. Lo anota una persona: la API no dice cómo está configurado. */
+    public boolean repartoNuevo(Instant en) {
+        return "si".equals(jdbc.queryForObject("select coalesce((select despues from asignacion_cambio where clave = 'reparto_nuevo' and en <= ? order by id desc limit 1), (select antes from asignacion_cambio where clave = 'reparto_nuevo' order by id limit 1), (select valor from asignacion_control where clave = 'reparto_nuevo'))", String.class, Timestamp.from(en)));
+    }
     public Optional<Instant> desde() { String v = valor("sombra_desde"); return v.equals("-") ? Optional.empty() : Optional.of(Instant.parse(v)); }
     public int leidoEsteMes() { return jdbc.queryForObject("select coalesce(sum(lecturas), 0) from c21_consumo where dia >= ?", Integer.class, java.sql.Date.valueOf(reloj.mx().toLocalDate().withDayOfMonth(1))); }
     /** El carril rápido se detiene solo al 80 %, para que la lectura normal nunca se quede sin cupo. */
