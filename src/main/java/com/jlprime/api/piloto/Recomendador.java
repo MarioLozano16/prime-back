@@ -24,9 +24,11 @@ public class Recomendador {
         if (p.fichaUrl == null || !p.fichaUrl.startsWith("https://")) return "No tiene liga pública";
         double n = p.precio.doubleValue(); boolean renta = p.operacion.equals("RENTA");
         if (renta ? n < 1_500 || n > 500_000 : n < (p.moneda.equals("USD") ? 10_000 : 150_000) || n > 1_000_000_000) return "El precio parece equivocado";
-        if (Lectura.plano(p.titulo + " " + p.caracteristicas).matches("(?s).*\\b(vendid[oa]|rentad[oa]|apartad[oa]|suspendid[oa]|cancelad[oa])\\b.*")) return "Su ficha se contradice: dice que ya no está";
+        if (contradice(p)) return "Su ficha se contradice: dice que ya no está";
         return null;
     }
+    /** Sigue activa, pero su ficha dice que ya no está. */
+    public static boolean contradice(Propiedad p) { return Lectura.plano(p.titulo + " " + p.caracteristicas).matches("(?s).*\\b(vendid[oa]|rentad[oa]|apartad[oa]|suspendid[oa]|cancelad[oa])\\b.*"); }
     static BigDecimal numero(Object o) { if (o == null) return null; try { return new BigDecimal(o.toString()); } catch (NumberFormatException e) { return null; } }
     @SuppressWarnings("unchecked") static List<String> lista(Object o) { return o instanceof List<?> l ? (List<String>) l : o == null ? List.of() : List.of(o.toString()); }
 
@@ -37,7 +39,7 @@ public class Recomendador {
         List<String> zonas = lista(q.get("zonas")).stream().map(Busqueda::zona).toList(), no = lista(q.get("descarta")).stream().map(Lectura::plano).toList(), gustos = Stream.concat(lista(q.get("indispensables")).stream(), lista(q.get("deseables")).stream()).map(Lectura::plano).toList();
         List<Propiedad> candidatas = propiedades.opciones(q.get("operacion").toString(), BigDecimal.ZERO, BigDecimal.valueOf(1_000_000_000_000L), false, PageRequest.of(0, 500)).stream()
             .filter(p -> impedimento(p) == null && !vistas.contains(p.id) && (tope == null || p.moneda.equals(moneda)))
-            .filter(p -> cabe(q.get("recamaras"), p.recamaras == null ? null : BigDecimal.valueOf(p.recamaras)) && cabe(q.get("banos"), p.banos) && cabe(q.get("superficie_m2"), p.superficieM2))
+            .filter(p -> cabe(q.get("recamaras"), p.recamaras == null ? null : BigDecimal.valueOf(p.recamaras)) && cabe(q.get("banos"), p.banos) && cabe(q.get("superficie_m2"), p.superficieM2) && cajones(q.get("estacionamientos"), p))
             .filter(p -> no.stream().noneMatch(x -> x.length() > 3 && Lectura.plano(p.titulo + " " + p.zona).contains(x))).toList();
         // Si hay lo que pide, no se mezcla con lo que solo podría adaptarse.
         boolean adapta = Boolean.TRUE.equals(q.get("acepta_adaptables")); int nivel = tipo == null ? 2 : candidatas.stream().mapToInt(p -> Busqueda.nivel(tipo, p)).max().orElse(0); List<Propiedad> cumplen = tipo == null ? candidatas : nivel == 0 ? List.of() : candidatas.stream().filter(p -> adapta ? Busqueda.nivel(tipo, p) > 0 : Busqueda.nivel(tipo, p) == nivel).toList();
@@ -50,6 +52,8 @@ public class Recomendador {
     }
     /** Lo que la ficha no dice no se da por cumplido. */
     private static boolean cabe(Object pide, BigDecimal tiene) { BigDecimal n = numero(pide); return n == null || tiene != null && tiene.compareTo(n) >= 0; }
+    /** 21Online no manda los cajones: si la ficha no los dice no se descarta, pero si dice menos no cumple. */
+    private static boolean cajones(Object pide, Propiedad p) { BigDecimal n = numero(pide); if (n == null) return true; for (Matcher m = MEDIDA.matcher(p.caracteristicas); m.find(); ) if (m.group(1).startsWith("E")) return numero(m.group(2)).compareTo(n) >= 0; return true; }
     private static long coincide(Propiedad p, List<String> gustos) { String t = Lectura.plano(p.titulo + " " + p.caracteristicas + " " + p.descripcion); return gustos.stream().filter(g -> Arrays.stream(g.split("\\W+")).filter(x -> x.length() > 3).anyMatch(t::contains)).count(); }
 
     static String cifra(BigDecimal n) { return n.stripTrailingZeros().scale() <= 0 ? NumberFormat.getIntegerInstance(Locale.US).format(n) : n.stripTrailingZeros().toPlainString(); }

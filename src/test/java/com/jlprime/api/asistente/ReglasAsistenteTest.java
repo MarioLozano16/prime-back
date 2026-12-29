@@ -107,4 +107,23 @@ class ReglasAsistenteTest {
             assertThat(s).as(f.toString()).doesNotContain("Motor", "Buzon", "Recepcion", "Destino21", "Lat21", "Zernio", "alCliente", "alAsesor", "Repos.Leads", "Repos.Clientes", "Repos.Salidas", ".alerta(", ".aviso(", ".save(", "Coordinador bot"); } }
         assertThat(n).isGreaterThan(12); String w = Files.readString(Path.of("src/main/java/com/jlprime/api/canal/Webhook.java")); assertThat(w.indexOf("interno.esSuyo")).isPositive().isLessThan(w.indexOf("\"MENSAJE\""));
     }
+
+    // ---- Lo que no se mezcla ni se ofrece
+    private static Origen.Casa ficha(long id, String tipo, String op, String zona, long precio, String moneda, String estado, Integer rec, Integer cajones, String texto) { Origen.Casa c = suelta(id, zona, precio); var p = c.p(); p.tipo = tipo; p.operacion = op; p.moneda = moneda; p.estado = estado; p.recamaras = rec; p.descripcion = texto; p.titulo = tipo + " en " + zona; return new Origen.Casa(p, null, null, null, cajones, null, null, null, null); }
+    Caja.Contexto con(Set<String> puede, List<Origen.Casa> hay) { Origen ej = new OrigenEjemplo(RELOJ); return new Caja.Contexto("s:1", "Persona", 1L, puede, (Origen) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Origen.class}, (p, m, a) -> m.getName().equals("casas") ? hay : m.invoke(ej, a)), memoria, 5, Set.of()); }
+    @Test void losPesosNoSeComparanConDolares() {
+        var hay = List.of(ficha(1, "Casa", "VENTA", "Burgos, Temixco", 3_000_000, "MXN", "ACTIVA", 3, 2, ""), ficha(2, "Casa", "VENTA", "Burgos, Temixco", 250_000, "USD", "ACTIVA", 3, 2, ""), ficha(3, "Casa", "VENTA", "Burgos, Temixco", 3_100_000, "USD", "ACTIVA", 3, 2, ""));
+        var f = new Buscador.Filtros(); f.operacion = "VENTA"; f.max = new java.math.BigDecimal(4_000_000); var r = Buscador.buscar(hay, f); assertThat(r.exactas()).extracting(h -> h.casa().p().id).containsExactly(1L); assertThat(r.alternativas()).isEmpty();
+        assertThat(caja.usar("buscar_propiedades_similares", json.valueToTree(Map.of("clave", "81")), con(ASESOR, hay)).texto()).contains("No encontré otra parecida").doesNotContain("Clave 83");
+    }
+    @Test void aDireccionTampocoSeLeProponenRetiradas() {
+        var hay = List.of(ficha(1, "Casa", "VENTA", "Burgos, Temixco", 3_000_000, "MXN", "ACTIVA", 3, 2, ""), ficha(2, "Casa", "VENTA", "Burgos, Temixco", 3_100_000, "MXN", "PENDIENTE", 3, 2, ""), ficha(3, "Casa", "VENTA", "Burgos, Temixco", 2_900_000, "MXN", "BORRADOR", 3, 2, ""), ficha(4, "Bodega", "RENTA", "Centro, Ayala", 20_000, "MXN", "CERRADA", null, null, ""));
+        var todo = con("inventario.retiradas", "inventario.no_publicadas"); assertThat(caja.usar("buscar_propiedades_similares", json.valueToTree(Map.of("clave", "81")), con(todo, hay)).texto()).contains("No encontré otra parecida");
+        var solo = List.of(hay.get(3)); assertThat(caja.usar("buscar_propiedades", json.valueToTree(Map.of("tipo", "bodega", "operacion", "RENTA")), con(todo, solo)).texto()).doesNotContain("84");
+    }
+    @Test void laVentaYLaRentaNoVanEnLaMismaLista() { String r = dice(ASESOR, "casas en Burgos"); assertThat(r).contains("900101", "También hay 1 en renta").doesNotContain("900107"); }
+    @Test void unaPlantaAltaNoEsUnaSolaPlanta() {
+        String t = "Casa con una planta alta amplia y roof garden."; assertThat(Buscador.rasgo(ficha(1, "Casa", "VENTA", "Burgos, Temixco", 3_000_000, "MXN", "ACTIVA", 3, 2, t), "un nivel")).isEqualTo(Buscador.Dato.NO);
+        assertThat(Buscador.rasgo(ficha(1, "Casa", "VENTA", "Burgos, Temixco", 3_000_000, "MXN", "ACTIVA", 3, 2, "Casa de una planta."), "un nivel")).isEqualTo(Buscador.Dato.SI); assertThat(Buscador.rasgo(ficha(1, "Casa", "VENTA", "Burgos, Temixco", 3_000_000, "MXN", "ACTIVA", 3, 2, ""), "un nivel")).isEqualTo(Buscador.Dato.SIN_DATO);
+    }
 }

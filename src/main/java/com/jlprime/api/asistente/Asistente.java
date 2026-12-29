@@ -88,7 +88,7 @@ public class Asistente {
     long ultimo() { return jdbc.queryForObject("select coalesce(max(id), 0) from asistente_mensaje", Long.class); }
     BigDecimal gasto(Instant desde) { return jdbc.queryForObject("select coalesce(sum(costo_usd), 0) from consumo where uso = 'interno' and en >= ?", BigDecimal.class, Timestamp.from(desde)); }
     private String sinIa(String texto, Caja.Contexto x, List<Map<String, Object>> trazas, String no) {
-        var f = Interprete.busqueda(texto, x.memoria()); if (f == null || x.apagadas().contains("buscar_propiedades") || Caja.suyas(x).stream().noneMatch(h -> h.nombre().equals("buscar_propiedades"))) return no;
+        var f = Interprete.busqueda(texto, x.memoria(), caja.visibles(x)); if (f == null || x.apagadas().contains("buscar_propiedades") || Caja.suyas(x).stream().noneMatch(h -> h.nombre().equals("buscar_propiedades"))) return no;
         trazas.add(Caja.mapa("herramienta", "buscar_propiedades", "argumentos", f, "ok", true, "resultado", "Búsqueda sin IA", "ms", 0)); return caja.buscar(f, x).texto();
     }
 

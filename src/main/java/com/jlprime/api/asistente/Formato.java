@@ -26,7 +26,7 @@ public final class Formato {
     }
     static String renglon(int n, Hallazgo h, Set<String> puede) {
         Propiedad p = h.casa().p(); StringBuilder s = new StringBuilder("*" + n + ". " + p.titulo + "*\n📍 " + p.zona); if (puede.contains("inventario.precios")) s.append("\n💰 ").append(dinero(p.precio, p.moneda)).append(p.precioOculto ? " (oculto al público)" : ""); String m = medidas(h.casa()); if (!m.isEmpty()) s.append("\n").append(m);
-        if (!p.estado.equals("ACTIVA")) s.append("\nEstado: ").append(ESTADOS.getOrDefault(p.estado, p.estado)); if (!h.difiere().isEmpty()) s.append("\n↔️ ").append(mayuscula(String.join("; ", h.difiere()))); if (!h.porConfirmar().isEmpty()) s.append("\n❔ Por confirmar: ").append(String.join(", ", h.porConfirmar()));
+        if (!p.estado.equals("ACTIVA")) s.append("\nEstado: ").append(ESTADOS.getOrDefault(p.estado, p.estado)); if (!h.difiere().isEmpty()) s.append("\n↔️ ").append(mayuscula(String.join("; ", h.difiere()))); if (!h.porConfirmar().isEmpty()) s.append("\n❔ Por confirmar: ").append(String.join(", ", h.porConfirmar())).append(". La ficha no lo indica"); if (!h.razones().isEmpty()) s.append("\n✔️ ").append(mayuscula(String.join("; ", h.razones())));
         s.append("\nClave ").append(p.clave); if (puede.contains("inventario.enlaces")) s.append(p.fichaUrl == null ? "\nSin enlace público" : "\n" + p.fichaUrl); return s.toString();
     }
     /** Para el equipo: solo los campos que la persona tiene permitidos. */
@@ -52,9 +52,9 @@ public final class Formato {
         if (puede.contains("inventario.precios") && xs.stream().map(c -> c.p().operacion + c.p().moneda).distinct().count() == 1) { Casa a = xs.stream().min(Comparator.comparing(c -> c.p().precio)).orElseThrow(), b = xs.stream().max(Comparator.comparing(c -> c.p().precio)).orElseThrow(); BigDecimal dif = b.p().precio.subtract(a.p().precio); if (dif.signum() > 0) s.append("\n\nLa ").append(a.p().clave).append(" cuesta ").append(dinero(dif, a.p().moneda)).append(" menos que la ").append(b.p().clave).append("."); }
         return s.toString();
     }
-    static String filtros(Filtros f) {
-        List<String> x = new ArrayList<>(); if (f.tipo != null) x.add(f.tipo); if (f.operacion != null) x.add(f.operacion.equals("RENTA") ? "en renta" : "en venta"); if (f.zona != null) x.add("en " + f.zona); if (f.min != null) x.add("desde $" + n(f.min)); if (f.max != null) x.add("hasta $" + n(f.max)); if (f.recamaras != null) x.add(f.recamaras + "+ recámaras"); if (f.banos != null) x.add(f.banos + "+ baños"); if (f.cajones != null) x.add(f.cajones + "+ autos");
-        if (f.construccion != null) x.add(n(f.construccion) + "+ m² de construcción"); if (f.terreno != null) x.add(n(f.terreno) + "+ m² de terreno"); if (f.exclusiva != null) x.add(f.exclusiva ? "exclusivas" : "sin exclusiva"); x.addAll(f.caracteristicas); if (f.texto != null) x.add("«" + f.texto + "»"); return String.join(", ", x);
+    public static String filtros(Filtros f) {
+        List<String> x = new ArrayList<>(); if (f.tipo != null) x.add(f.tipo); if (f.operacion != null) x.add(f.operacion.equals("RENTA") ? "en renta" : "en venta"); if (f.zona != null) x.add("en " + f.zona); if (f.min != null) x.add("desde $" + n(f.min)); if (f.max != null) x.add((f.flexible ? "alrededor de $" : "hasta $") + n(f.max) + (f.moneda == null ? "" : " " + f.moneda)); if (f.recamaras != null) x.add(f.recamaras + "+ recámaras"); if (f.banos != null) x.add(f.banos + "+ baños"); if (f.cajones != null) x.add(f.cajones + "+ autos");
+        if (f.construccion != null) x.add(n(f.construccion) + "+ m² de construcción"); if (f.terreno != null) x.add(n(f.terreno) + "+ m² de terreno"); if (f.exclusiva != null) x.add(f.exclusiva ? "exclusivas" : "sin exclusiva"); x.addAll(f.caracteristicas); if (!f.deseables.isEmpty()) x.add("de preferencia con " + String.join(" y ", f.deseables)); if (f.texto != null) x.add("«" + f.texto + "»"); return String.join(", ", x);
     }
     static String mayuscula(String s) { return s.isEmpty() ? s : s.substring(0, 1).toUpperCase() + s.substring(1); }
 }

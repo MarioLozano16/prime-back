@@ -151,6 +151,7 @@ public class Api {
         Lead l = mio(id, u);
         if (l.version != x.version) throw new IllegalStateException("Alguien cambió este cliente mientras lo editabas. Vuelve a abrirlo.");
         if (x.nombre != null && !x.nombre.isBlank()) clientes.findById(l.clienteId).orElseThrow().nombre = x.nombre.strip();
+        if (x.tipo != null && !x.tipo.equals(l.tipo) || !Objects.equals(vacio(x.zona), l.zona) || (x.presupuesto == null ? l.presupuesto != null : l.presupuesto == null || x.presupuesto.compareTo(l.presupuesto) != 0)) d.evento(l, "DATOS", "Actualizó lo que busca", u.nombre);       // de aquí sale desde cuándo se sabe
         if (x.tipo != null) l.tipo = x.tipo;
         l.zona = vacio(x.zona); l.presupuesto = x.presupuesto; l.formaPago = vacio(x.formaPago); l.plazo = vacio(x.plazo);
         if (!x.etapa.equals(l.etapa)) {
@@ -228,7 +229,6 @@ public class Api {
     @PreAuthorize(MANDA) @DeleteMapping("/guardias/{id}") public void borrarGuardia(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { guardias.deleteById(id); d.auditar(u, "GUARDIA_BORRADA", "guardia " + id, ""); }
 
     // ---------- Propiedades ----------
-    @GetMapping("/propiedades") public List<Propiedad> propiedades(@AuthenticationPrincipal Usuario u) { return propiedades.findAll(org.springframework.data.domain.Sort.by("clave")).stream().filter(p -> p.prueba == u.prueba).toList(); }
     @PreAuthorize(MANDA) @PostMapping("/propiedades/{id}/fotos") public Map<String, String> subirFoto(@PathVariable Long id, @RequestParam org.springframework.web.multipart.MultipartFile archivo, @AuthenticationPrincipal Usuario u) throws java.io.IOException {
         Propiedad p = propiedades.findById(id).filter(x -> x.prueba == u.prueba).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no existe"));
         String url = fotos.agregar(id, archivo.getBytes()); d.auditar(u, "FOTO", p.clave, "Subió una foto"); return Map.of("url", url);
