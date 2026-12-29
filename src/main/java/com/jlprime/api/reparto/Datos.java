@@ -43,9 +43,7 @@ public class Datos {
     /** Una sola alerta abierta por motivo y cliente. */
     public void alerta(Lead l, String tipo, String texto, boolean urgente) {
         if (alertas.existsByLeadIdAndTipoAndResueltaFalse(l.id, tipo)) return;
-        Alerta a = new Alerta();
-        a.leadId = l.id; a.asesorId = l.asesorId; a.tipo = tipo; a.texto = texto; a.urgente = urgente; a.en = reloj.ahora();
-        alertas.save(a); bus.publishEvent(new Cambio());
+        if (jdbc.update("insert into alerta(lead_id, asesor_id, tipo, texto, urgente, en) values (?, ?, ?, ?, ?, ?) on conflict do nothing", l.id, l.asesorId, tipo, texto, urgente, java.sql.Timestamp.from(reloj.ahora())) > 0) bus.publishEvent(new Cambio());
     }
     /** Sin ninguna guardia en dos semanas nadie ha cargado el calendario: no es lo mismo que un día sin guardia. */
     public boolean calendarioCargado(boolean prueba) {
@@ -55,8 +53,7 @@ public class Datos {
     /** Avisos del sistema, sin cliente: uno por motivo y por día. */
     public void alertaDelDia(String tipo, String texto) {
         if (Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = ? and en >= ?)", Boolean.class, tipo, java.sql.Timestamp.from(reloj.hoy())))) return;
-        Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.urgente = true; a.en = reloj.ahora();
-        alertas.save(a); bus.publishEvent(new Cambio());
+        if (jdbc.update("insert into alerta(tipo, texto, urgente, en, dia) values (?, ?, true, ?, ?) on conflict do nothing", tipo, texto, java.sql.Timestamp.from(reloj.ahora()), java.sql.Date.valueOf(reloj.mx().toLocalDate())) > 0) bus.publishEvent(new Cambio());
     }
     /** Un aviso por cada cosa que pasó, sin cliente. */
     public void aviso(String tipo, String texto) { Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.en = reloj.ahora(); alertas.save(a); bus.publishEvent(new Cambio()); }

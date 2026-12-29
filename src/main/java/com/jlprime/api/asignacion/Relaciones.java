@@ -23,7 +23,8 @@ public class Relaciones {
     private final JdbcTemplate jdbc;
     public Relaciones(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    static String diez(String t) { String n = t == null ? "" : t.replaceAll("\\D", ""); return n.length() < 10 ? null : n.substring(n.length() - 10); }
+    /** Igual que telefonos21: más largo es un ID de Instagram o Messenger, no un teléfono. */
+    static String diez(String t) { String n = t == null ? "" : t.replaceAll("\\D", ""); return n.length() < 10 || n.length() > 13 && !n.matches("(520\\d|0052)\\d{10}") ? null : n.substring(n.length() - 10); }
 
     /** propio: el LeadKey que se está evaluando. dias: cuánto se respeta la relación. */
     public Previa antes(String telefono, Instant momento, String propio, int dias) {

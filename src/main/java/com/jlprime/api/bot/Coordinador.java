@@ -28,12 +28,12 @@ public class Coordinador {
         this.salidas = salidas; this.turnos = turnos; this.motor = motor; this.d = d; this.ia = ia; this.cfg = cfg;
     }
 
+    private static final java.util.regex.Pattern MX = java.util.regex.Pattern.compile("(?:(?:00)?52(?:1|01|044|045)?|01|044|045)?(\\d{10})");
     /** México a 10 dígitos; otros países con su lada. Un ID de Instagram o Messenger no es un teléfono. */
     public static String telefono(String s) {
         String n = s == null ? "" : s.replaceAll("\\D", "");
-        if (n.length() == 10) return n;
-        if (n.length() == 12 && n.startsWith("52")) return n.substring(2);
-        if (n.length() == 13 && n.startsWith("521")) return n.substring(3);
+        // 52, 521 y los prefijos que ya no se marcan (01, 044, 045), que la gente todavía escribe
+        var mx = MX.matcher(n); if (mx.matches()) return mx.group(1);
         return n.length() >= 11 && n.length() <= 14 ? n : null;
     }
 
