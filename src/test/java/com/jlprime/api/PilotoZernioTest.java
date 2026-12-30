@@ -530,6 +530,13 @@ import tools.jackson.databind.*;
         vueltas(); assertThat(aQuien).hasSize(antes); assertThat(jdbc.queryForList("select error from piloto_envio where llave in ('kDIAGNOSTICO','kTEXTO') and estado = 'CANCELADO'", String.class)).hasSize(2).allMatch(x -> x.startsWith("Diagnóstico interno"));
         ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "Quiere un asesor"), "responder_cliente", Map.of("mensaje", "Ya registré su solicitud."))); llegaDe(UNA, "incoming", "Quiero un asesor"); vueltas(); assertThat(estado(UNA)).isEqualTo("ENTREGADO"); assertThat(aQuien).hasSize(antes + 1); assertThat(diag).isEmpty();
     }
+    @Test void a14_cadaEntregaAvisaUnaVezADireccionYUnaFallaLargaTambien() {
+        abre(); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "Quiere un asesor"), "responder_cliente", Map.of("mensaje", "Ya registré su solicitud."))); llegaDe(UNA, "incoming", "Quiero un asesor"); vueltas(); vueltas();
+        assertThat(jdbc.queryForList("select texto from alerta where tipo = 'ASISTENTE_ENTREGA'", String.class)).singleElement().asString().contains("termina en 0001", "falta asignarlo allá a mano").doesNotContain(UNA); assertThat(aQuien.toString()).doesNotContain("asignarlo allá");
+        String abierta = "select count(*) from alerta where tipo = 'ASISTENTE_DETENIDO' and not resuelta"; doThrow(new Zernio.Error("Zernio respondió 503", 503, true)).when(z).cambios(any(), any(), any()); vueltas(); assertThat(jdbc.queryForObject(abierta, Long.class)).isZero();
+        for (int i = 0; i < 3; i++) { pasa(301); vueltas(); } assertThat(jdbc.queryForObject(abierta, Long.class)).isEqualTo(1);
+        doAnswer(i -> json.valueToTree(Map.of("data", List.of(), "pagination", Map.of("hasMore", false), "sync", Map.of("nextUpdatedSince", reloj.t.toString())))).when(z).cambios(any(), any(), any()); pasa(301); vueltas(); assertThat(jdbc.queryForObject(abierta, Long.class)).isZero();
+    }
     @Test void a11_loAutomaticoNoCallaAlBotYLaDudaSi() {
         abre(); for (String via : List.of("broadcast", "workflow", "bulk-api")) otros.computeIfAbsent(UNA, k -> new ArrayList<>()).add(de(UNA, "wamid.a" + ++n, "outgoing", "Aviso", via)); llegaDe(UNA, "incoming", "Hola"); vueltas(); assertThat(aQuien).hasSize(1); assertThat(estado(UNA)).isEqualTo("IA");
         String auto = "¡Hola %s! Le escribimos desde el WhatsApp de la oficina, en breve le atendemos."; otros.get(UNA).add(de(UNA, "wamid.t1", "outgoing", auto.formatted("Cliente"), "api")); llegaDe(UNA, "incoming", "¿Hay casas?"); vueltas(); assertThat(estado(UNA)).isEqualTo("HUMANO"); assertThat(aQuien).hasSize(1);

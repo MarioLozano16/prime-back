@@ -40,7 +40,7 @@ public class Piloto {
 
     private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Simulador simulador; private final Canalizador canalizador; private final Seleccion seleccion; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
     private final ObjectMapper json = new ObjectMapper(); private final String yo = "%013d-".formatted(System.currentTimeMillis()) + UUID.randomUUID(); private final AtomicBoolean ocupado = new AtomicBoolean(); private final long pausa; private final int aLaVez; private final Set<Long> enCurso = java.util.concurrent.ConcurrentHashMap.newKeySet(); private final java.util.concurrent.locks.ReentrantLock unPdf = new java.util.concurrent.locks.ReentrantLock();
-    private volatile Instant leerDesde = Instant.EPOCH, verConversacion = Instant.EPOCH; private volatile String error;
+    private volatile Instant leerDesde = Instant.EPOCH, verConversacion = Instant.EPOCH; private volatile String error; private volatile Instant fallaDesde; private volatile boolean sinAviso;
     public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Simulador simulador, Canalizador canalizador, Seleccion seleccion, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa, @Value("${jlprime.zernio.a-la-vez:3}") int aLaVez) {
         this.aLaVez = aLaVez; this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.simulador = simulador; this.canalizador = canalizador; this.seleccion = seleccion; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
     }
@@ -81,7 +81,11 @@ public class Piloto {
     // ---------- Casos ----------
     public Optional<Caso> caso(boolean simulado) { return jdbc.query("select * from piloto_caso where simulado = ? and (simulado or telefono = ?) order by id desc limit 1", this::fila, simulado, permiso.telefono()).stream().findFirst(); }
     /** Las conversaciones de clientes, de la más reciente a la más vieja. */
-    List<Caso> casos() { return jdbc.query("select c.* from piloto_caso c left join lateral (select max(en) en from piloto_mensaje m where m.caso_id = c.id) u on true where not simulado order by u.en desc nulls last, c.id desc limit 100", this::fila); }
+    List<Caso> casos() { return casos(null, null); }
+    /** Con asesor, solo los que le entregó el asistente o los que tiene en 21Online. */
+    List<Caso> casos(Long id, Asesor a) {
+        return jdbc.query("select c.* from piloto_caso c left join lateral (select max(en) en from piloto_mensaje m where m.caso_id = c.id) u on true where not simulado and (?::bigint is null or c.id = ?) and (?::bigint is null or exists (select 1 from piloto_canalizacion k where k.caso_id = c.id and k.prueba = c.prueba and k.asesor_id = ?) or ?::text = (select e.datos->>'AssignedMemberKey' " + Canalizador.EN_21 + "c.telefono" + Canalizador.ULTIMO + ")) order by u.en desc nulls last, c.id desc limit 100", this::fila, id, id, a == null ? null : a.id, a == null ? null : a.id, a == null ? null : a.externoId);
+    }
     Caso caso(long id) { return jdbc.query("select * from piloto_caso where id = ?", this::fila, id).getFirst(); }
     private Caso fila(ResultSet r, int i) throws SQLException {
         return new Caso(r.getLong("id"), r.getString("conversacion_id"), r.getString("telefono"), r.getBoolean("simulado"), r.getString("estado"), r.getString("motivo"), r.getInt("prueba"), mapa(r.getString("perfil")), mapa(r.getString("origen")), mapa(r.getString("cita")), r.getString("resumen"), r.getBoolean("saludado"), en(r, "desde"), en(r, "espera_desde"), en(r, "no_antes"), r.getInt("fallos"), r.getString("escenario"), (Long) r.getObject("protegido_id"), r.getString("contacto"));
@@ -187,7 +191,11 @@ public class Piloto {
         if (aLaVez == 1) r.run(); else Thread.startVirtualThread(r);
     }
     private static Throwable sinDatos(Throwable e) { Throwable x = new Throwable(e.getClass().getName()); x.setStackTrace(e.getStackTrace()); return x; }
-    private void falla(String m, int seg) { if (!m.equals(error)) evento(null, "ERROR", m); error = m; leerDesde = reloj.ahora().plusSeconds(seg); }
+    private void falla(String m, int seg) {
+        if (!m.equals(error)) evento(null, "ERROR", m); error = m; leerDesde = reloj.ahora().plusSeconds(seg);
+        if (fallaDesde == null) fallaDesde = reloj.ahora(); else if (fallaDesde.plusSeconds(300).isBefore(reloj.ahora())) { sinAviso = false; canalizador.detenido(m); }
+    }
+    private void bien() { error = null; fallaDesde = null; if (!sinAviso) { canalizador.detenido(null); sinAviso = true; } }
     /** Una sola copia de la app trabaja; si se apaga, otra la releva en tres minutos. */
     /** Al desplegar conviven dos copias: manda la que arrancó después, y la vieja ya no contesta. */
     private boolean apartar() { return jdbc.update("update piloto_control set dueno = ?, hasta = ? where dueno is null or dueno = ? or hasta < ? or dueno collate \"C\" < ?", yo, ts(reloj.ahora().plusSeconds(180)), yo, ts(reloj.ahora()), yo) > 0; }
@@ -198,13 +206,13 @@ public class Piloto {
         if (c == null) { if (reloj.ahora().isBefore(leerDesde)) return; abrir(); c = caso(false).orElseThrow(); }
         if (enCurso.contains(c.id)) return; if (reloj.ahora().isBefore(leerDesde) && (error != null || !toca(c))) return;
         leer(c); boolean viva = jdbc.queryForObject("select count(*) from piloto_mensaje where caso_id = ? and en > ?", Long.class, c.id, ts(reloj.ahora().minusSeconds(1200))) > 0;
-        leerDesde = reloj.ahora().plusSeconds(viva ? 4 : 12); error = null; atender(caso(c.id)); canalizar(caso(c.id));
+        leerDesde = reloj.ahora().plusSeconds(viva ? 4 : 12); bien(); atender(caso(c.id)); canalizar(caso(c.id));
     }
     // ---------- Todos los clientes ----------
     /** Pregunta a Zernio qué cambió, lee solo esas conversaciones y atiende las que esperan, la más antigua primero. */
     private void conversaciones() {
         boolean listo = !reloj.ahora().isBefore(leerDesde); if (!listo && error != null) return;
-        if (listo) { permiso.cuentaCorrecta(); descubrir(); leerDesde = reloj.ahora().plusSeconds(6); error = null; }
+        if (listo) { permiso.cuentaCorrecta(); descubrir(); leerDesde = reloj.ahora().plusSeconds(6); bien(); }
         for (Caso c : jdbc.query("select * from piloto_caso where not simulado and por_leer order by id limit 20", this::fila)) if (!enCurso.contains(c.id)) uno(c, () -> { leer(c); jdbc.update("update piloto_caso set por_leer = false where id = ?", c.id); yaLaLleva(c); });
         Timestamp ya = ts(reloj.ahora());
         for (Caso c : jdbc.query("select c.* from piloto_caso c where not simulado and estado in ('IA','ENTREGADO') and (espera_desde is not null and (no_antes is null or no_antes <= ?) or exists (select 1 from piloto_envio e where e.caso_id = c.id and e.estado in ('PENDIENTE','ENVIANDO') and e.no_antes <= ?) or exists (select 1 from piloto_seleccion s where s.caso_id = c.id and s.prueba = c.prueba and s.respondida_en is not null and s.aplicada_en is null)) order by espera_desde nulls last, id limit 20", this::fila, ya, ya)) { if (error != null) return; lanza(c, () -> uno(c, () -> atender(caso(c.id)))); }

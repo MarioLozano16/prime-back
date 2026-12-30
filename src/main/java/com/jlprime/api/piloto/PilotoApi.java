@@ -7,15 +7,16 @@ import jakarta.validation.constraints.*;
 import java.util.*;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-/** Solo Dirección, y nunca la cuenta de demostración. */
+/** Solo Dirección, y nunca la cuenta de demostración. Un asesor lee nada más sus prospectos. */
 @RestController @RequestMapping("/api/v1/piloto") @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
 public class PilotoApi {
-    private final Piloto piloto; private final Canalizador canalizador; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha;
-    public PilotoApi(Piloto piloto, Canalizador canalizador, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha) { this.piloto = piloto; this.canalizador = canalizador; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
+    private final Piloto piloto; private final Canalizador canalizador; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Simulador simulador; private final Repos.Asesores asesores;
+    public PilotoApi(Piloto piloto, Canalizador canalizador, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha, Simulador simulador, Repos.Asesores asesores) { this.simulador = simulador; this.asesores = asesores; this.piloto = piloto; this.canalizador = canalizador; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
     public record Modo(@NotBlank String modo) { }
     public record Alcance(@NotBlank String alcance) { }
     public record Paro(boolean paro) { }
@@ -29,18 +30,31 @@ public class PilotoApi {
         m.put("caso", piloto.caso(false).map(this::caso).orElse(null)); m.put("ensayo", piloto.caso(true).map(this::caso).orElse(null));
         m.put("eventos", jdbc.queryForList("select tipo, detalle, en from piloto_evento where caso_id is null order by id desc limit 15")); return m;
     }
-    /** Las conversaciones que ha visto el asistente, con quien la tiene en 21Online según la última lectura. */
-    @GetMapping("/casos") public List<Map<String, Object>> casos() {
-        return piloto.casos().stream().map(c -> {
+    private static final String VEN = "hasAnyRole('ADMIN','DIRECCION','ASESOR') and !principal.prueba";
+    /** Dirección ve todo (null); un asesor, solo lo suyo. */
+    private Asesor soy(Usuario u) { return !u.rol.equals("ASESOR") ? null : Optional.ofNullable(u.asesorId).flatMap(asesores::findById).orElseThrow(() -> new AccessDeniedException("sin asesor")); }
+    /** Las conversaciones que ha visto el asistente: a quién las entregó y quién las tiene en 21Online según la última lectura. */
+    @PreAuthorize(VEN) @GetMapping("/casos") public List<Map<String, Object>> casos(@AuthenticationPrincipal Usuario u) {
+        Asesor yo = soy(u); return piloto.casos(null, yo).stream().map(c -> {
             var m = new LinkedHashMap<String, Object>(); m.put("id", c.id()); m.put("quien", c.perfil().get("nombre") != null ? c.perfil().get("nombre") : c.contacto()); m.put("telefono", c.telefono()); m.put("estado", c.estado()); m.put("etapa", canalizador.etapa(c)); m.put("motivo", c.motivo()); m.put("cita", c.cita() != null && !"CANCELADA".equals(c.cita().get("estado")));
-            m.putAll(jdbc.queryForList("select texto ultimo, autor, en from piloto_mensaje where caso_id = ? order by en desc, id desc limit 1", c.id()).stream().findFirst().orElse(Map.of()));
-            m.put("en21", jdbc.queryForList("select (select datos->>'MemberFullName' from espejo21 x where x.tipo = 'Member' and x.llave = e.datos->>'AssignedMemberKey') from espejo21 e where e.tipo = 'Lead' and e.retirado_en is null and right(?, 10) = any(telefonos21(e.datos)) order by e.datos->>'OriginalEntryTimestamp' desc limit 1", String.class, c.telefono()).stream().filter(Objects::nonNull).findFirst().orElse(null)); return (Map<String, Object>) m;
+            m.putAll(jdbc.queryForList("select texto ultimo, autor, en from piloto_mensaje where caso_id = ? and (? or autor in ('CLIENTE','BOT','PERSONA','SISTEMA') and via is distinct from 'borrador') order by en desc, id desc limit 1", c.id(), yo == null).stream().findFirst().orElse(Map.of()));
+            m.putAll(asignacion(c)); m.put("nuevo", yo != null && yo.id.equals(m.remove("asesor_id")) && m.get("visto") == null); return (Map<String, Object>) m;
         }).toList();
     }
-    @GetMapping("/casos/{id}") public Map<String, Object> uno(@PathVariable long id) { return caso(piloto.casos().stream().filter(c -> c.id() == id).findFirst().orElseThrow(() -> new IllegalArgumentException("Esa conversación no está entre las recientes"))); }
+    /** Lo que decidió Salvia junto a lo que dice 21Online. «coincide» queda vacío cuando falta uno de los dos. */
+    private Map<String, Object> asignacion(Piloto.Caso c) {
+        var m = new HashMap<String, Object>(jdbc.queryForList("select k.asesor_id, k.quien asignado, k.visto_en visto, a.externo_id from piloto_canalizacion k left join asesor a on a.id = k.asesor_id where k.caso_id = ? and k.prueba = ?", c.id(), c.prueba()).stream().findFirst().orElse(Map.of()));
+        var alla = canalizador.en21(c.telefono()); Object clave = m.remove("externo_id"); m.put("en21", alla.get("nombre")); m.put("coincide", clave == null || alla.isEmpty() ? null : clave.equals(alla.get("clave"))); return m;
+    }
+    @PreAuthorize(VEN) @GetMapping("/casos/{id}") public Map<String, Object> uno(@PathVariable long id, @AuthenticationPrincipal Usuario u) {
+        Asesor yo = soy(u); Piloto.Caso c = piloto.casos(id, yo).stream().findFirst().orElseThrow(); if (yo != null && canalizador.visto(id, c.prueba(), yo.id)) piloto.evento(id, "VISTO", yo.nombre + " abrió el prospecto en Salvia");
+        var m = caso(c); m.putAll(asignacion(c)); m.remove("asesor_id"); if (yo == null) return m;
+        // Al asesor no le sirven las pruebas ni los movimientos internos.
+        m.remove("eventos"); ((List<Map<String, Object>>) m.get("mensajes")).removeIf(x -> List.of("DIAGNOSTICO", "COMANDO").contains(x.get("autor")) || "borrador".equals(x.get("via"))); return m;
+    }
     private Map<String, Object> caso(Piloto.Caso c) {
         var m = new LinkedHashMap<String, Object>(); m.put("id", c.id()); m.put("quien", c.perfil().get("nombre") != null ? c.perfil().get("nombre") : c.contacto()); m.put("estado", c.estado()); m.put("motivo", c.motivo()); m.put("desde", c.desde()); m.put("pensando", c.espera() != null); m.put("perfil", c.perfil()); m.put("cita", c.cita()); m.put("resumen", c.resumen()); m.put("escenario", c.escenario()); m.put("opciones", piloto.opciones(c)); m.put("etapa", canalizador.etapa(c)); m.put("entrega", jdbc.queryForList("select id, quien, motivo, nota, estado, detalle, comprobo, asignado_en, notificado_en, avisos, recordado_en, cardinality(relevados) relevos from piloto_canalizacion where caso_id = ? and prueba = ?", c.id(), c.prueba()).stream().findFirst().orElse(null));
-        m.put("mensajes", jdbc.queryForList("select m.id, m.autor, m.texto, m.via, m.entrega, m.en, e.tipo, e.url from piloto_mensaje m left join piloto_envio e on m.externo_id = 'envio:' || e.id where m.caso_id = ? and m.en >= ? order by m.en desc, m.id desc limit 80", c.id(), Piloto.ts(c.desde())).reversed());
+        m.put("mensajes", new ArrayList<>(jdbc.queryForList("select m.id, m.autor, m.texto, m.via, m.entrega, m.en, e.tipo, e.url from piloto_mensaje m left join piloto_envio e on m.externo_id = 'envio:' || e.id where m.caso_id = ? and m.en >= ? order by m.en desc, m.id desc limit 500", c.id(), Piloto.ts(c.desde())).reversed())); if (!c.simulado()) { m.put("telefono", c.telefono()); m.put("nota", simulador.nota(c, piloto.opciones(c))); }
         m.put("porSalir", jdbc.queryForObject("select count(*) from piloto_envio where caso_id = ? and estado in ('PENDIENTE','ENVIANDO')", Long.class, c.id()));
         m.put("tiempos", jdbc.queryForMap("select extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= ? and autor = 'BOT') - x.en)::int ia, extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= x.en and autor = 'PERSONA') - x.en)::int persona from (select min(en) en from piloto_mensaje where caso_id = ? and en >= ? and autor = 'CLIENTE') x", c.id(), Piloto.ts(c.desde()), c.id(), c.id(), Piloto.ts(c.desde())));
         m.put("eventos", jdbc.queryForList("select tipo, detalle, en from piloto_evento where caso_id = ? and en >= ? order by id desc limit 40", c.id(), Piloto.ts(c.desde()))); return m;
@@ -62,7 +76,7 @@ public class PilotoApi {
     @PostMapping("/casos/{id}/reanudar") public void reanudar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.reanudar(id, u.nombre); d.auditar(u, "PILOTO_REANUDA", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/mensajes/{mensaje}/automatico") public void automatico(@PathVariable long id, @PathVariable long mensaje, @AuthenticationPrincipal Usuario u) { piloto.automatico(id, mensaje, u.nombre); d.auditar(u, "PILOTO_AUTOMATICO", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/pausar") public void pausar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.pausar(id, u.nombre); d.auditar(u, "PILOTO_PAUSA", String.valueOf(id), ""); }
-    @GetMapping("/fichas/{clave}") public ResponseEntity<byte[]> ficha(@PathVariable String clave) {
+    @PreAuthorize(VEN) @GetMapping("/fichas/{clave}") public ResponseEntity<byte[]> ficha(@PathVariable String clave) {
         Propiedad p = propiedades.porClave(clave).filter(x -> Recomendador.impedimento(x) == null).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no se puede ofrecer"));
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).header("Content-Disposition", "inline; filename=\"" + Ficha.nombre(p) + "\"").body(ficha.pdf(p));
     }

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jlprime.api.modelo.*;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.*;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -61,6 +62,21 @@ class ApiTest extends Base {
         web.perform(get("/api/v1/piloto").cookie(ad)).andExpect(jsonPath("$.ensayo.mensajes[0].texto").value("Hola")).andExpect(jsonPath("$.caso").isEmpty());
         web.perform(j(post("/api/v1/piloto/paro"), "{\"paro\":true}").cookie(ad)).andExpect(status().isOk()); web.perform(j(post("/api/v1/piloto/ensayo/mensajes"), "{\"texto\":\"Hola\",\"persona\":false}").cookie(ad)).andExpect(status().isBadRequest());
         Cookie[] demo = web.perform(j(post("/api/v1/auth/demo"), "{\"rol\":\"ADMIN\"}")).andExpect(status().isOk()).andReturn().getResponse().getCookies(); web.perform(get("/api/v1/piloto").cookie(demo)).andExpect(status().is4xxClientError()); web.perform(j(post("/api/v1/piloto/paro"), "{\"paro\":false}").cookie(demo)).andExpect(status().is4xxClientError());
+    }
+    @Test void cadaAsesorAbreSoloSusProspectosDelAsistente() throws Exception {
+        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("delete from espejo21"); Cookie[] ad = admin(); Asesor uno = asesor("G1", "7770000001"), dos = asesor("G2", "7770000002"), tres = asesor("G3", "7770000003"); jdbc.update("update asesor set externo_id = 'm' || id");
+        for (long i = 1; i <= 2; i++) jdbc.update("insert into piloto_caso(conversacion_id, telefono, estado, motivo, desde, creado_en) values (?, ?, 'ENTREGADO', 'VISITA', now() - interval '1 hour', now())", "c" + i, "52777555000" + i);
+        for (Object[] x : new Object[][]{{1L, uno}, {2L, dos}}) jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en) select id, prueba, ?, ?, 'Captó', 'Nota', now(), now(), now() from piloto_caso where id = ?", ((Asesor) x[1]).id, ((Asesor) x[1]).nombre, x[0]);
+        for (String a : List.of("CLIENTE", "BOT", "DIAGNOSTICO")) jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (1, ?, ?, ?, now())", a, a, "dice " + a);
+        jdbc.update("insert into espejo21(tipo, llave, datos, visto_en) values ('Member', ?, ?::jsonb, now())", "m" + tres.id, "{\"MemberFullName\":\"G3\"}"); jdbc.update("insert into espejo21(tipo, llave, datos, visto_en) values ('Lead', 'l1', ?::jsonb, now())", "{\"AssignedMemberKey\":\"m" + tres.id + "\",\"Phones\":[{\"number\":\"7775550001\"}]}");
+        Cookie[] as = usuario(ad, "ASESOR", uno.id);
+        web.perform(get("/api/v1/piloto/casos").cookie(as)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].nuevo").value(true)).andExpect(jsonPath("$[0].en21").value("G3")).andExpect(jsonPath("$[0].coincide").value(false)).andExpect(jsonPath("$[0].asesor_id").doesNotExist());
+        web.perform(get("/api/v1/piloto/casos/2").cookie(as)).andExpect(status().isNotFound());
+        web.perform(get("/api/v1/piloto/casos/1").cookie(as)).andExpect(status().isOk()).andExpect(jsonPath("$.mensajes.length()").value(2)).andExpect(jsonPath("$.telefono").value("527775550001")).andExpect(jsonPath("$.nota").value(org.hamcrest.Matchers.containsString("Falta preguntarle"))).andExpect(jsonPath("$.eventos").doesNotExist());
+        web.perform(get("/api/v1/piloto/casos").cookie(as)).andExpect(jsonPath("$[0].nuevo").value(false)); web.perform(get("/api/v1/piloto/casos").cookie(ad)).andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[?(@.id == 1)].visto").isNotEmpty());
+        for (String r : List.of("/pausar", "/reanudar")) web.perform(j(post("/api/v1/piloto/casos/1" + r), "{}").cookie(as)).andExpect(status().isForbidden()); web.perform(get("/api/v1/piloto").cookie(as)).andExpect(status().isForbidden());
+        jdbc.update("update usuario set asesor_id = ? where rol = 'ASESOR'", tres.id); web.perform(get("/api/v1/piloto/casos").cookie(as)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].nuevo").value(false));      // quien lo tiene en 21Online también lo lee
+        Cookie[] of = usuario(ad, "OFICINA", null); web.perform(get("/api/v1/piloto/casos").cookie(of)).andExpect(status().isForbidden());
     }
     @Test void seisIntentosBloquean() throws Exception {
         admin(); for (int i = 0; i < 6; i++) entrar("admin@ejemplo.test", "incorrecta-xx", 401);

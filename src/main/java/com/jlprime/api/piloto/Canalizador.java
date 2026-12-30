@@ -13,8 +13,21 @@ import org.springframework.stereotype.Component;
 public class Canalizador {
     static final int INTENTOS = 5, LARGO_NOTA = 500; /** Lo que espera más que esto ya pudo asignarse a mano: no se manda solo. */ static final java.time.Duration VIGENCIA = java.time.Duration.ofHours(2); private static final List<String> A_MANO = List.of("ASIGNADO_EN_21ONLINE", "NOTIFICACION_CONFIRMADA");
     public record Entrega(long id, long caso, int prueba, Long asesorId, String quien, String motivo, String nota, String estado, String expediente, int intentos, Instant noAntes, String detalle, Instant creada, String comprobo, Instant asignada, int avisos, Instant recordada, Long siguiente, List<Long> relevados) { }
-    private final JdbcTemplate jdbc; private final Destino21 destino; private final Simulador simulador; private final Repos.Asesores asesores; private final Reloj reloj; private final Datos d; private final boolean permitido;
-    public Canalizador(JdbcTemplate jdbc, Destino21 destino, Simulador simulador, Repos.Asesores asesores, Reloj reloj, Datos d, @Value("${jlprime.c21.asignar:false}") boolean permitido) { this.d = d; this.permitido = permitido; this.jdbc = jdbc; this.destino = destino; this.simulador = simulador; this.asesores = asesores; this.reloj = reloj; }
+    private final JdbcTemplate jdbc; private final Destino21 destino; private final Simulador simulador; private final Repos.Asesores asesores; private final Reloj reloj; private final Datos d; private final Permiso permiso; private final boolean permitido;
+    public Canalizador(JdbcTemplate jdbc, Destino21 destino, Simulador simulador, Repos.Asesores asesores, Reloj reloj, Datos d, Permiso permiso, @Value("${jlprime.c21.asignar:false}") boolean permitido) { this.d = d; this.permiso = permiso; this.permitido = permitido; this.jdbc = jdbc; this.destino = destino; this.simulador = simulador; this.asesores = asesores; this.reloj = reloj; }
+
+    /** El prospecto más reciente de ese teléfono según la última lectura de 21Online. */
+    static final String EN_21 = "from espejo21 e where e.tipo = 'Lead' and e.retirado_en is null and telefonos21(e.datos) @> array[right(", ULTIMO = ", 10)] order by e.datos->>'OriginalEntryTimestamp' desc nulls last limit 1";
+    /** Quién lo tiene en 21Online: «clave» y «nombre». Vacío si no consta. */
+    Map<String, Object> en21(String telefono) {
+        return telefono == null ? Map.of() : jdbc.queryForList("select x.clave, m.datos->>'MemberFullName' nombre from (select e.datos->>'AssignedMemberKey' clave " + EN_21 + "?::text" + ULTIMO + ") x join espejo21 m on m.tipo = 'Member' and m.llave = x.clave", telefono).stream().findFirst().orElse(Map.of());
+    }
+    /** Su asesor lo abrió en Salvia: queda la hora de la primera vez. */
+    boolean visto(long caso, int prueba, long asesor) { return jdbc.update("update piloto_canalizacion set visto_en = ? where caso_id = ? and prueba = ? and asesor_id = ? and visto_en is null", Piloto.ts(reloj.ahora()), caso, prueba, asesor) > 0; }
+    /** Aviso a Dirección en Salvia mientras el asistente no pueda atender; null lo quita. */
+    void detenido(String m) {
+        if (m == null) d.resolver("ASISTENTE_DETENIDO"); else if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = 'ASISTENTE_DETENIDO' and not resuelta)", Boolean.class))) d.aviso("ASISTENTE_DETENIDO", "Centurionsito lleva más de cinco minutos sin poder atender WhatsApp: " + m + ". Sigue intentando solo; mientras tanto, contesten desde 21Online.");
+    }
 
     public Optional<Entrega> de(Piloto.Caso c) {
         return jdbc.query("select * from piloto_canalizacion where caso_id = ? and prueba = ?", (r, i) -> new Entrega(r.getLong("id"), r.getLong("caso_id"), r.getInt("prueba"), (Long) r.getObject("asesor_id"), r.getString("quien"), r.getString("motivo"), r.getString("nota"), r.getString("estado"), r.getString("expediente"), r.getInt("intentos"), r.getTimestamp("no_antes").toInstant(), r.getString("detalle"), r.getTimestamp("creado_en").toInstant(), r.getString("comprobo"), en(r, "asignado_en"), r.getInt("avisos"), en(r, "recordado_en"), (Long) r.getObject("siguiente_id"), List.of((Long[]) r.getArray("relevados").getArray())), c.id(), c.prueba()).stream().findFirst();
@@ -29,7 +42,10 @@ public class Canalizador {
     void preparar(Piloto.Caso c, List<Map<String, Object>> opciones) {
         if (c.simulado()) return; var antes = de(c); if (antes.isPresent() && !antes.get().estado.equals("PENDIENTE_ASIGNACION")) return;
         var r = simulador.decidir(c); String nota = simulador.nota(c, opciones); var ya = Piloto.ts(reloj.ahora());
-        jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en) values (?,?,?,?,?,?,?,?,?) on conflict (caso_id, prueba) do update set asesor_id = excluded.asesor_id, quien = excluded.quien, motivo = excluded.motivo, nota = excluded.nota, cambiado_en = excluded.cambiado_en where piloto_canalizacion.estado = 'PENDIENTE_ASIGNACION'", c.id(), c.prueba(), r.asesorId(), r.quien(), r.motivo(), nota, ya, ya, ya);
+        jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en) values (?,?,?,?,?,?,?,?,?) on conflict (caso_id, prueba) do update set asesor_id = excluded.asesor_id, quien = excluded.quien, motivo = excluded.motivo, nota = excluded.nota, cambiado_en = excluded.cambiado_en, visto_en = case when piloto_canalizacion.asesor_id is not distinct from excluded.asesor_id then piloto_canalizacion.visto_en end where piloto_canalizacion.estado = 'PENDIENTE_ASIGNACION'", c.id(), c.prueba(), r.asesorId(), r.quien(), r.motivo(), nota, ya, ya, ya);
+        if (c.telefono().equals(permiso.telefono()) || antes.isPresent() && antes.get().quien.equals(r.quien())) return;
+        Map<String, Object> alla = en21(c.telefono()); boolean igual = r.asesorId() != null && alla.get("clave") != null && asesores.findById(r.asesorId()).map(a -> alla.get("clave").equals(a.externoId)).orElse(false);
+        d.aviso("ASISTENTE_ENTREGA", "Centurionsito entregó un prospecto (termina en " + c.telefono().substring(Math.max(0, c.telefono().length() - 4)) + ") a " + r.quien() + ": " + r.motivo() + ". " + (igual ? "En 21Online ya lo tiene." : (alla.isEmpty() ? "En 21Online todavía no consta quién lo tiene" : "En 21Online lo tiene " + alla.get("nombre")) + ": falta asignarlo allá a mano."));
     }
     /** Un paso. Devuelve lo que Dirección debe saber, o null. */
     String avanzar(Piloto.Caso c, String telefono) {
