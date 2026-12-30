@@ -30,6 +30,14 @@ Con **todos los clientes**:
 - 21Online asigna desde el primer mensaje y eso no cambia. «Entregado» significa que el perfil quedó listo para la asesora; la pantalla muestra quién la tiene en 21Online.
 - Volver a «solo la prueba» o el paro de emergencia cancelan lo que estaba por salir.
 
+## Lo que ve cada asesor
+
+`/centurionsito` en el sitio, con cuenta de rol Asesor ligada a su ficha. Entra lo que el asistente le entregó (`piloto_canalizacion.asesor_id`) y lo que tiene en 21Online según la última lectura; lo demás responde 404. Solo lee: conversación completa, resumen comercial, propiedades, visita y a quién le toca. No ve diagnósticos, borradores ni movimientos internos, y no puede pausar ni reanudar.
+
+- La primera vez que lo abre queda la hora (`visto_en`) y un movimiento `VISTO`. Hasta entonces le sale como «Nuevo» y Dirección ve que no lo ha abierto.
+- Si quien debe atender no es quien lo tiene en 21Online, sale «No coincide con 21Online». Salvia no lo cambia allá: lo hace una persona.
+- Dirección recibe en Inicio un aviso por cada entrega (`ASISTENTE_ENTREGA`) y uno si el asistente lleva más de cinco minutos sin poder atender (`ASISTENTE_DETENIDO`), que se quita solo. Ninguno manda mensajes.
+
 ## Candados
 
 Todos deben cumplirse; si falta un dato, no actúa.
