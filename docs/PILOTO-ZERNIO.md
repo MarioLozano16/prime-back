@@ -45,15 +45,16 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 
 ## Reglas de atención
 
-- Exactamente 3 propiedades por ronda y máximo 3 rondas (9 en total); no repite ni rellena. Si hay menos de 3 no manda nada: dice cuántas cumplen y pide permiso para ampliar zona, presupuesto (hasta 10 %) o tipo. Si el cliente prefiere no ampliar, o ya no hay qué ampliar, manda solo las que sí cumplen.
+- De 1 a 3 propiedades por ronda y máximo 3 rondas (9 en total); no repite ni rellena. Si solo una o dos cumplen, las manda de una vez. Ofrece ampliar zona, presupuesto (hasta 10 %) o tipo solo si ninguna cumple o ninguna le convence.
 - La ronda sale en un solo mensaje: saludo, lista numerada con zona y precio, y el enlace a la página de selección. Lo arma el servidor, así que la cantidad y los precios coinciden con la página. Si una se cancela o cambia de precio antes de salir, se vuelve a elegir la ronda completa.
 - La propiedad que pide por chat va en su propio mensaje con foto, precio, dos cualidades y liga. La ficha en PDF sale por chat una vez, cuando dice ahí que le interesa; en la página está desde el principio.
 - Aviso de privacidad en el primer mensaje, una sola vez.
 - Tipo de inmueble: se busca la palabra entera («hospital» no es «hospitalidad») y se distingue lo que es, lo que su anuncio dice que podría adaptarse y lo que solo tiene cerca. Lo adaptable se ofrece si no queda nada que lo sea o si el cliente lo acepta, y se aclara.
 - El nombre de WhatsApp se usa como referencia, no como dato confirmado.
 - Entregar solo registra la solicitud: el servidor detiene frases como «le comunico con un asesor» o «ya le avisé», porque Salvia no ve si 21Online avisó.
-- Citas: solo se registran como solicitud.
-- Al entregar, el cliente recibe un resumen natural en el chat, que la asesora ve en 21Online. El resumen interno se queda en Salvia.
+- Citas: solo se registran como solicitud. Si no dijo día y horario, se los pregunta una vez; la entrega a la asesora no espera su respuesta y el resumen se actualiza cuando contesta.
+- Los diagnósticos internos (🧪) solo salen al teléfono de prueba. Se comprueba al crearlos y otra vez al enviarlos.
+- Al entregar, el cliente recibe un resumen natural en el chat. El resumen interno se queda en Salvia. La Bandeja Omnicanal muestra lo que escribe el cliente, pero no lo que contesta Centurionsito (comprobado el 30-dic-2026).
 - Todo mensaje de la IA pasa por un filtro que detiene código, claves, instrucciones y datos no verificados. Si falla dos veces, va un mensaje seguro.
 
 ## Página de selección

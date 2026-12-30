@@ -408,7 +408,7 @@ public class Piloto {
         for (var o : jdbc.queryForList("select propiedad_id, precio from piloto_opcion where caso_id = ? and prueba = (select prueba from piloto_envio where id = ?) and ronda = ?", c.id, e.id, e.ronda)) { Propiedad p = propiedades.findById(((Number) o.get("propiedad_id")).longValue()).orElseThrow(); String no = Recomendador.impedimento(p); if (no != null) return p.clave + ": " + no; if (p.precio.compareTo((BigDecimal) o.get("precio")) != 0) return p.clave + ": cambió de precio"; }
         return null;
     }
-    /** La ronda no salió: se borra completa y se vuelve a elegir, para no mandar dos donde se anuncian tres. */
+    /** La ronda no salió: se borra completa y se vuelve a elegir, para que la cantidad anunciada sea la que se manda. */
     private void deshacer(Caso c, Envio e, String no) {
         tx.executeWithoutResult(s -> {
             jdbc.update("update piloto_envio set estado = 'CANCELADO', error = ? where caso_id = ? and estado = 'PENDIENTE' and id >= ?", no, c.id, e.id); borraRonda(c, e.ronda);
@@ -425,6 +425,7 @@ public class Piloto {
     private String impedimento(Caso c, Envio e) {
         if (paro()) return "Paro de emergencia"; if (!c.puedeHablar()) return c.motivo == null ? "La conversación no está con Centurionsito" : c.motivo;
         if (!c.simulado) { List<String> f = cerrado(); if (!f.isEmpty()) return "El piloto está cerrado: " + String.join(", ", f); if (!vigente(c)) return "No es el teléfono autorizado"; }
+        if (!dePrueba(c) && (e.tipo.equals("DIAGNOSTICO") || e.texto.contains("🧪") || e.texto.contains("PRUEBA INTERNA"))) return "Diagnóstico interno: nunca sale a un cliente";
         if (e.creado.isBefore(reloj.ahora().minus(Duration.ofMinutes(15)))) return "Venció antes de salir";
         Timestamp u = jdbc.queryForObject("select max(en) from piloto_mensaje where caso_id = ? and autor in ('CLIENTE','COMANDO') and via is distinct from 'seleccion'", Timestamp.class, c.id); if (u == null || u.toInstant().isBefore(reloj.ahora().minus(Duration.ofHours(23)))) return "Pasaron 24 horas desde su último mensaje";
         if (e.propiedad != null) {
