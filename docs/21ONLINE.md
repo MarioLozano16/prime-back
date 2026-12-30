@@ -84,7 +84,7 @@ Contratada por Dirección ($200 MXN al mes por credencial). Variables `C21_LAT_C
 
 ## Pantalla TV
 
-`GET /api/v1/tv` (ADMIN, DIRECCION u OFICINA, nunca la demostración) alimenta la página `/tv` del CRM. Lee solo la copia `espejo21`; no usa la API anterior ni escribe nada.
+`GET /api/v1/tv/pantalla` (solo una televisión vinculada; no usa la sesión del CRM) alimenta la página `/tv`. Lee solo la copia `espejo21`; no usa la API anterior ni escribe nada.
 
 - **Contadores**: cuántos prospectos vigentes hay hoy en cada etapa en 21Online, de todas las fechas. Una etapa vacía o desconocida va a «Otro». La API no da la fecha de cierre; por eso «Cerrado ganado» es el total y no el del mes.
 - **Asesora**: `AssignedMemberKey` del prospecto. «Por confirmar» si 21Online trae una clave sin nombre.
