@@ -24,12 +24,12 @@ import tools.jackson.databind.*;
         "jlprime.zernio.numero=+52 1 777 000 0099", "jlprime.zernio.test-phone=+52 777 555 4321", "jlprime.zernio.pausa-ms=0", "jlprime.zernio.a-la-vez=1", "jlprime.c21.asignar=true"})
 @SuppressWarnings("unchecked") class PilotoZernioTest extends Base {
     static final String YO = "5217775554321", CONV = "conv1";
-    @Autowired Piloto piloto; @Autowired Permiso permiso; @Autowired ObjectMapper json; @MockitoBean Zernio z; @MockitoSpyBean Ficha ficha; @MockitoSpyBean com.jlprime.api.c21.Cloudinary fotos; @MockitoSpyBean Destino21 destino;
+    @Autowired Piloto piloto; @Autowired Permiso permiso; @Autowired ObjectMapper json; @MockitoBean Zernio z; @MockitoSpyBean Ficha ficha; @MockitoSpyBean com.jlprime.api.c21.Cloudinary fotos; @MockitoSpyBean Destino21 destino; @MockitoSpyBean com.jlprime.api.c21.Lat21 lat;
     final List<Map<String, Object>> chat = new ArrayList<>(); final List<String> salio = new ArrayList<>(), claves = new ArrayList<>(), diag = new ArrayList<>(); final Deque<Supplier<Object>> guion = new ArrayDeque<>(); final List<String> vistos = new ArrayList<>(), modelos = new ArrayList<>();
     Map<String, Object> cuenta, conversacion; int n; Runnable alEnviar = () -> { };
 
     @BeforeEach void preparar() {
-        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("delete from piloto_automatico"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false, dueno = null, hasta = null, alcance = 'PILOTO', abierto_desde = null, cambios_desde = null"); otros.clear(); cambian.clear();
+        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("delete from piloto_automatico"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false, dueno = null, hasta = null, alcance = 'PILOTO', abierto_desde = null, cambios_desde = null, notas = false"); otros.clear(); cambian.clear();
         chat.clear(); salio.clear(); diag.clear(); claves.clear(); guion.clear(); vistos.clear(); modelos.clear(); n = 0; alEnviar = () -> { };
         cuenta = new HashMap<>(Map.of("id", "cta", "platform", "whatsapp", "profileId", "perfil", "username", "+52 1 777 000 0099")); conversacion = new HashMap<>(Map.of("id", CONV, "platform", "whatsapp", "accountId", "cta", "platformConversationId", YO, "participantId", YO));
         when(z.cuenta("cta")).thenAnswer(i -> json.valueToTree(cuenta)); when(z.conversacion(any(), any())).thenAnswer(i -> json.valueToTree(conversacion)); when(z.buscar(any(), any())).thenAnswer(i -> json.valueToTree(Map.of("data", List.of(conversacion))));
@@ -275,7 +275,7 @@ import tools.jackson.databind.*;
         Propiedad o = propiedad("700070", null); o.tipo = "Edificio"; o.zona = "Reforma, Cuernavaca"; o.precio = new BigDecimal(15_000_000); o.fichaUrl = "https://ejemplo.test/p/700070"; o.titulo = "Edificio en venta en Reforma"; o.descripcion = "Inmueble médico-comercial."; propiedades.save(o);
         prende(); ia(busca(3), presenta()); dice("casa en Palmira hasta 3.8, 3 recámaras");
         ia(usa("registrar_perfil", Map.of("tipo_inmueble", "Casa")), di("Bien.")); dice("sí, casa");
-        ia(usa("registrar_perfil", Map.of("operacion", "VENTA", "tipo_inmueble", "Ospital", "presupuesto", 3_800_000, "recamaras", 3, "zonas", List.of("Palmira")), "recomendar", Map.of("cantidad", 3)), presenta()); dice("mejor un ospital"); assertThat(vistos.getLast()).contains("No se envió nada: hay 1"); assertThat(salio.toString()).doesNotContain("Reforma");
+        ia(usa("registrar_perfil", Map.of("operacion", "VENTA", "tipo_inmueble", "Ospital", "presupuesto", 3_800_000, "recamaras", 3, "zonas", List.of("Palmira")), "recomendar", Map.of("cantidad", 3)), presenta()); dice("mejor un ospital"); assertThat(salio.getLast()).contains("Reforma");
         var p = json.readTree(perfil()); assertThat(p.has("presupuesto")).isFalse(); assertThat(p.has("recamaras")).isFalse(); assertThat(p.has("zonas")).isFalse(); assertThat(p.path("otras_busquedas").toString()).contains("3800000", "Palmira");
         ia(usa("registrar_perfil", Map.of("tipo_inmueble", "Casa")), di("Volvemos a la casa.")); dice("volvamos a la casa"); p = json.readTree(perfil()); assertThat(p.path("presupuesto").asInt()).isEqualTo(3_800_000); assertThat(p.path("recamaras").asInt()).isEqualTo(3); assertThat(p.path("zonas").toString()).contains("Palmira");
         ia(usa("registrar_perfil", Map.of("sin_maximo", true)), di("Sin máximo.")); dice("sin máximo"); p = json.readTree(perfil()); assertThat(p.has("presupuesto")).isFalse(); assertThat(p.path("sin_maximo").asBoolean()).isTrue();
@@ -536,6 +536,24 @@ import tools.jackson.databind.*;
         String abierta = "select count(*) from alerta where tipo = 'ASISTENTE_DETENIDO' and not resuelta"; doThrow(new Zernio.Error("Zernio respondió 503", 503, true)).when(z).cambios(any(), any(), any()); vueltas(); assertThat(jdbc.queryForObject(abierta, Long.class)).isZero();
         for (int i = 0; i < 3; i++) { pasa(301); vueltas(); } assertThat(jdbc.queryForObject(abierta, Long.class)).isEqualTo(1);
         doAnswer(i -> json.valueToTree(Map.of("data", List.of(), "pagination", Map.of("hasMore", false), "sync", Map.of("nextUpdatedSince", reloj.t.toString())))).when(z).cambios(any(), any(), any()); pasa(301); vueltas(); assertThat(jdbc.queryForObject(abierta, Long.class)).isZero();
+    }
+    void entregaDe(String tel) { ia(usa("confirmar_interes", Map.of("clave", "700003"), "entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "Quiere un asesor"), "responder_cliente", Map.of("mensaje", "Ya registré su solicitud."))); llegaDe(tel, "incoming", "Me interesa la 700003, quiero un asesor"); vueltas(); }
+    String toca() { return jdbc.queryForObject("select quien from piloto_canalizacion", String.class); }
+    long avisos(String tipo) { return jdbc.queryForObject("select count(*) from alerta where tipo = ?", Long.class, tipo); }
+    @Test void o01_siElResponsableNoContestaEnSuPlazoLeTocaALaGuardiaYLoCambiaUnaPersona() {
+        Asesor cap = asesor("Captadora Uno", "7770000001"), g = asesor("Guardia Dos", "7770000002"); de("700003", cap); guardia(g, "2026-12-16"); a("2026-12-16T11:00"); abre(); entregaDe(UNA); assertThat(toca()).isEqualTo("Captadora Uno");
+        minutos(22); assertThat(toca()).isEqualTo("Captadora Uno"); assertThat(avisos("ASISTENTE_PLAZO")).isZero(); minutos(4); assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(entrega()).isEqualTo("PENDIENTE_ASIGNACION"); assertThat(jdbc.queryForObject("select texto from alerta where tipo = 'ASISTENTE_PLAZO'", String.class)).contains("Captadora Uno no contestó en 25 minutos", "Guardia Dos", "a mano en 21Online");
+        minutos(40); assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(avisos("ASISTENTE_PLAZO")).isEqualTo(2); verify(destino, never()).asignar(any(), any()); assertThat(aQuien).hasSize(1);        // el segundo aviso: nadie más de guardia
+    }
+    @Test void o02_siContestaDesdeOmnicanalNoHayRelevo() {
+        Asesor cap = asesor("Captadora Uno", "7770000001"); de("700003", cap); guardia(asesor("Guardia Dos", "7770000002"), "2026-12-16"); a("2026-12-16T11:00"); abre(); entregaDe(UNA); minutos(5); llegaDe(UNA, "outgoing", "Buen día, soy su asesora"); minutos(60); assertThat(toca()).isEqualTo("Captadora Uno"); assertThat(entrega()).isEqualTo("ATENCION_HUMANA"); assertThat(avisos("ASISTENTE_PLAZO")).isZero();
+    }
+    @Test void o03_elResumenVaUnaVezAlProspectoCorrectoYNuncaAlCliente() {
+        doReturn(true).when(lat).permite(any()); doNothing().when(lat).nota(any(), any()); doReturn(json.readTree("{\"value\":[{\"LeadKey\":\"ajeno\",\"Phones\":[{\"number\":\"7775550009\"}],\"OriginalEntryTimestamp\":\"2026-12-30\"},{\"LeadKey\":\"viejo\",\"Phones\":[{\"number\":\"+527775550001\"}],\"OriginalEntryTimestamp\":\"2025-01-01\"},{\"LeadKey\":\"suyo\",\"Phones\":[{\"number\":\"7775550001\"}],\"OriginalEntryTimestamp\":\"2026-12-01\"}]}")).when(lat).leer(any());
+        a("2026-12-16T11:00"); abre(); entregaDe(UNA); minutos(5); verify(lat, never()).nota(any(), any());        // nace apagado
+        jdbc.update("update piloto_control set notas = true"); minutos(8); var ts = org.mockito.ArgumentCaptor.forClass(String.class); verify(lat, atLeastOnce()).nota(eq("suyo"), ts.capture()); verify(lat, never()).nota(eq("ajeno"), any()); int n = ts.getAllValues().size();
+        assertThat(ts.getAllValues()).allMatch(x -> x.length() <= 500 && x.contains("Folio JLP-")); assertThat(String.join("", ts.getAllValues())).contains("700003", "Motivo de canalización"); minutos(30); verify(lat, times(n)).nota(any(), any()); assertThat(aQuien).hasSize(1); assertThat(aQuien.toString()).doesNotContain("Folio");
+        doThrow(new com.jlprime.api.c21.Cliente21.Error("21Online no contestó; no se sabe si la guardó")).when(lat).nota(any(), any()); jdbc.update("update piloto_caso set perfil = perfil || '{\"presupuesto\": 1}'"); minutos(20); verify(lat, times(n + 1)).nota(any(), any()); assertThat(jdbc.queryForObject("select count(*) from piloto_nota21 where estado = 'RECHAZADA'", Long.class)).isEqualTo(1);        // dudosa: no se repite
     }
     @Test void a11_loAutomaticoNoCallaAlBotYLaDudaSi() {
         abre(); for (String via : List.of("broadcast", "workflow", "bulk-api")) otros.computeIfAbsent(UNA, k -> new ArrayList<>()).add(de(UNA, "wamid.a" + ++n, "outgoing", "Aviso", via)); llegaDe(UNA, "incoming", "Hola"); vueltas(); assertThat(aQuien).hasSize(1); assertThat(estado(UNA)).isEqualTo("IA");

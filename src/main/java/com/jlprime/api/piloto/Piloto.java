@@ -38,11 +38,11 @@ public class Piloto {
     public record Turno(String mensaje, List<Propiedad> opciones, List<Propiedad> seleccion, int ronda, List<String[]> fotos, List<Propiedad> pdfs, String cierre, String entrega) { }
     record Envio(long id, String tipo, String texto, Long propiedad, BigDecimal precio, String url, String llave, String estado, int intentos, Instant creado, Instant enviado, Integer ronda) { }
 
-    private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Simulador simulador; private final Canalizador canalizador; private final Seleccion seleccion; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
+    private final JdbcTemplate jdbc; private final Permiso permiso; private final Zernio zernio; private final Conversador ia; private final Simulador simulador; private final Canalizador canalizador; private final Notas21 notas; private final Seleccion seleccion; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Reloj reloj; private final TransactionTemplate tx; private final OpenAi openai; private final String aviso;
     private final ObjectMapper json = new ObjectMapper(); private final String yo = "%013d-".formatted(System.currentTimeMillis()) + UUID.randomUUID(); private final AtomicBoolean ocupado = new AtomicBoolean(); private final long pausa; private final int aLaVez; private final Set<Long> enCurso = java.util.concurrent.ConcurrentHashMap.newKeySet(); private final java.util.concurrent.locks.ReentrantLock unPdf = new java.util.concurrent.locks.ReentrantLock();
     private volatile Instant leerDesde = Instant.EPOCH, verConversacion = Instant.EPOCH; private volatile String error; private volatile Instant fallaDesde; private volatile boolean sinAviso;
-    public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Simulador simulador, Canalizador canalizador, Seleccion seleccion, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa, @Value("${jlprime.zernio.a-la-vez:3}") int aLaVez) {
-        this.aLaVez = aLaVez; this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.simulador = simulador; this.canalizador = canalizador; this.seleccion = seleccion; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
+    public Piloto(JdbcTemplate jdbc, Permiso permiso, Zernio zernio, Conversador ia, Simulador simulador, Canalizador canalizador, Notas21 notas, Seleccion seleccion, Repos.Propiedades propiedades, Ficha ficha, Reloj reloj, TransactionTemplate tx, OpenAi openai, com.jlprime.api.Config cfg, @Value("${jlprime.zernio.pausa-ms:1500}") long pausa, @Value("${jlprime.zernio.a-la-vez:3}") int aLaVez) {
+        this.aLaVez = aLaVez; this.jdbc = jdbc; this.permiso = permiso; this.zernio = zernio; this.ia = ia; this.simulador = simulador; this.canalizador = canalizador; this.notas = notas; this.seleccion = seleccion; this.propiedades = propiedades; this.ficha = ficha; this.reloj = reloj; this.tx = tx; this.openai = openai; this.aviso = "\n\nAviso de privacidad: " + cfg.avisoPrivacidad(); this.pausa = pausa;
     }
 
     // ---------- Interruptores ----------
@@ -247,6 +247,8 @@ public class Piloto {
     private void canalizar(Caso c) {
         if (!c.estado.equals("ENTREGADO") || !vigente(c) || !modo().equals("RESPONDE") || !permiso.envia() || !cerrado().isEmpty()) return;
         canalizador.preparar(c, opciones(c)); String antes = canalizador.etapa(c), aviso = canalizador.avanzar(c, c.telefono), ahora = canalizador.etapa(c);
+        String nota = canalizador.de(c).map(e -> notas.sola(c, opciones(c), e.creada())).orElse(null); if (nota != null) evento(c.id, "NOTA_21ONLINE", nota);
+        if (aviso != null) evento(c.id, "PLAZO", aviso);
         if (!antes.equals(ahora)) evento(c.id, ahora, canalizador.situacion(c).replace('\n', '.')); if (aviso != null && dePrueba(c)) poner(c, "DIAGNOSTICO", "🧪 " + aviso, null, null);
     }
     /** Hay algo por contestar o por enviar en este momento. */

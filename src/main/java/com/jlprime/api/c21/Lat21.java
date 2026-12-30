@@ -4,7 +4,7 @@ import java.net.*;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
-import java.util.Base64;
+import java.util.*;
 import org.slf4j.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -12,12 +12,12 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.*;
 
-/** La «API Externa» de la 21Online nueva. Aquí solo se lee: no existe forma de escribir. Documentación: https://api.21online.lat/api/v1/external/docs */
+/** La «API Externa» de la 21Online nueva. Aquí se lee, y lo único que se escribe es una nota en un prospecto. Documentación: https://api.21online.lat/api/v1/external/docs */
 @Component
 public class Lat21 {
     private static final Logger LOG = LoggerFactory.getLogger(Lat21.class);
     private final String base, cliente, clave; private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build(); private final ObjectMapper json = new ObjectMapper();
-    private volatile String estado = "Sin comprobar"; private String pase; private Instant vence = Instant.EPOCH;
+    private volatile String estado = "Sin comprobar", permisos = ""; private String pase; private Instant vence = Instant.EPOCH;
     public Lat21(@Value("${jlprime.c21.lat-url}") String base, @Value("${jlprime.c21.lat-client-id}") String cliente, @Value("${jlprime.c21.lat-client-secret}") String clave) { this.base = base.replaceAll("/+$", ""); this.cliente = cliente.strip(); this.clave = clave.strip(); }
     /** Cada petición se aparta del cupo antes de hacerla, también las repetidas. Vacío: sin control, solo para probar la credencial. */
     volatile Cupo21 cupo;
@@ -29,7 +29,7 @@ public class Lat21 {
 
     /** 21Online contestó, pero no con lo pedido. */
     static class Sin extends Cliente21.Error { final int codigo; Sin(int codigo) { super("21Online respondió " + codigo); this.codigo = codigo; } }
-    static final String RAIZ = "/api/v1/external/"; private static final int INTENTOS = 3; private static final long PAUSA_MS = 500, ESPERA_MAX_S = 30, AGOTADO_S = 6 * 3600;      // 21Online permite 120 consultas por minuto
+    public static final String RAIZ = "/api/v1/external/"; private static final int INTENTOS = 3; private static final long PAUSA_MS = 500, ESPERA_MAX_S = 30, AGOTADO_S = 6 * 3600;      // 21Online permite 120 consultas por minuto
     /** Una consulta a la vez, con pausa. De un enlace solo se usa la ruta: el pase nunca sale a otro servidor. */
     public synchronized JsonNode leer(String enlace) {
         URI u = URI.create(enlace); if (u.getRawPath() == null || !u.getRawPath().startsWith(RAIZ) || u.normalize().getRawPath().length() != u.getRawPath().length()) throw new Cliente21.Error("21Online mandó un enlace que no es de su API");
@@ -51,6 +51,19 @@ public class Lat21 {
         }
     }
 
+    /** Lo que dice 21Online que puede hacer la credencial. */
+    public boolean permite(String permiso) { return List.of(permisos.split(" ")).contains(permiso); }
+    /** Una nota de hasta 500 letras en el historial de un prospecto. Se manda una sola vez: repetirla la duplica, y si no contesta no se sabe si quedó. */
+    public synchronized void nota(String prospecto, String texto) {
+        if (!prospecto.matches("[A-Za-z0-9_-]{1,64}")) throw new Cliente21.Error("Ese prospecto no es válido"); if (texto.isBlank() || texto.length() > 500) throw new Cliente21.Error("La nota debe tener de 1 a 500 letras");
+        try {
+            Thread.sleep(PAUSA_MS); String con = pase(); if (cupo != null) for (long ms; (ms = cupo.reserva("LeadNotes", false)) > 0; ) Thread.sleep(ms);
+            int c = http.send(HttpRequest.newBuilder(URI.create(base + RAIZ + "Lead/" + prospecto + "/notes")).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + con).header("Accept", "application/json").header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(java.util.Map.of("text", texto)))).build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+            if (c != 201) throw new Sin(c);
+        } catch (java.io.IOException e) { throw new Cliente21.Error("21Online no contestó; no se sabe si la guardó");
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new Cliente21.Error("Consulta interrumpida"); }
+    }
+
     /** Segundos o una fecha: las dos formas valen. */
     static long segundos(String s) { if (s.matches("\\d{1,6}")) return Long.parseLong(s); try { return Math.clamp(Duration.between(Instant.now(), ZonedDateTime.parse(s, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)).toSeconds(), 0, 86_400); } catch (DateTimeException e) { return 0; } }
 
@@ -63,7 +76,7 @@ public class Lat21 {
             if (cupo != null) cupo.pase(x.statusCode() == 200); JsonNode r; try { r = json.readTree(x.body()); } catch (tools.jackson.core.JacksonException e) { r = json.createObjectNode(); }
             if (x.statusCode() != 200 || r.path("access_token").asString("").isEmpty()) { String e = r.path("error").asString(""); throw new Cliente21.Error("21Online respondió " + x.statusCode() + (e.matches("[a-z_]{3,40}") ? " (" + e + ")" : "") + " al pedir el pase"); }
             vence = Instant.now().plusSeconds(Math.max(0, r.path("expires_in").asLong(300) - 60)); pase = r.path("access_token").asString("");
-            String s = r.path("scope").asString(""); estado = "Credencial aceptada. Permisos: " + (s.matches("[a-z0-9:_. -]{1,400}") ? s : "no los informa"); LOG.info("API Externa de 21Online: {}", estado); return pase;
+            String s = r.path("scope").asString(""); permisos = s; estado = "Credencial aceptada. Permisos: " + (s.matches("[a-z0-9:_. -]{1,400}") ? s : "no los informa"); LOG.info("API Externa de 21Online: {}", estado); return pase;
         } catch (Cliente21.Error e) { estado = e.getMessage(); throw e;
         } catch (java.io.IOException e) { estado = "21Online no respondió"; throw new Cliente21.Error(estado);
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new Cliente21.Error("Consulta interrumpida"); }

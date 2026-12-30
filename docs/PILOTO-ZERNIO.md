@@ -30,13 +30,16 @@ Con **todos los clientes**:
 - 21Online asigna desde el primer mensaje y eso no cambia. «Entregado» significa que el perfil quedó listo para la asesora; la pantalla muestra quién la tiene en 21Online.
 - Volver a «solo la prueba» o el paro de emergencia cancelan lo que estaba por salir.
 
-## Lo que ve cada asesor
+## La entrega al asesor
 
-`/centurionsito` en el sitio, con cuenta de rol Asesor ligada a su ficha. Entra lo que el asistente le entregó (`piloto_canalizacion.asesor_id`) y lo que tiene en 21Online según la última lectura; lo demás responde 404. Solo lee: conversación completa, resumen comercial, propiedades, visita y a quién le toca. No ve diagnósticos, borradores ni movimientos internos, y no puede pausar ni reanudar.
+Los asesores trabajan solo en Omnicanal de 21Online: **no usan Salvia ni necesitan cuenta**. Dirección lleva las entregas en Inteligencia › Asistente comercial.
 
-- La primera vez que lo abre queda la hora (`visto_en`) y un movimiento `VISTO`. Hasta entonces le sale como «Nuevo» y Dirección ve que no lo ha abierto.
-- Si quien debe atender no es quien lo tiene en 21Online, sale «No coincide con 21Online». Salvia no lo cambia allá: lo hace una persona.
-- Dirección recibe en Inicio un aviso por cada entrega (`ASISTENTE_ENTREGA`) y uno si el asistente lleva más de cinco minutos sin poder atender (`ASISTENTE_DETENIDO`), que se quita solo. Ninguno manda mensajes.
+- **Quién.** Su asesor, el captador de la propiedad que confirmó, la guardia y las reglas de respaldo (`Simulador.decidir`).
+- **Plazo.** Si nadie contesta en `captador_minutos` (25, en horario de oficina), le toca a la guardia; esta tiene `guardia_minutos` y rota. A quien ya era cliente de alguien no se le quita: decide Dirección (`Canalizador.plazo`).
+- **Paso a mano.** 21Online no reasigna por su API ni releva solo a quien no contesta. Mientras 21Online no muestre al asesor que toca, la entrega sale en «Falta un paso a mano»: se cambia en el Pipeline de 21Online, y con el prospecto se mueve la conversación.
+- **Resumen.** `Notas21` lo guarda en el historial del prospecto con `POST /Lead/{leadKey}/notes` (permiso `leads:notes`, documentado en https://api.21online.lat/api/v1/external/docs). Va en partes de 500 letras con folio, como «API externa», y el cliente no lo ve. Nace apagado; Dirección lo manda por caso o lo deja automático. Cada parte consta en `piloto_nota21` antes de salir y no se repite, porque la API no deja leerlas ni borrarlas. La API no escribe notas en la conversación de Omnicanal.
+- **Avisos a Dirección** en Inicio: cada entrega (`ASISTENTE_ENTREGA`), cada plazo vencido (`ASISTENTE_PLAZO`) y el asistente detenido más de cinco minutos (`ASISTENTE_DETENIDO`). Ninguno manda mensajes.
+- `/centurionsito` existe por si algún día un asesor tiene cuenta: solo lee lo suyo. Hoy nadie la usa.
 
 ## Candados
 

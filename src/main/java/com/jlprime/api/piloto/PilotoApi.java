@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.*;
 /** Solo Dirección, y nunca la cuenta de demostración. Un asesor lee nada más sus prospectos. */
 @RestController @RequestMapping("/api/v1/piloto") @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
 public class PilotoApi {
-    private final Piloto piloto; private final Canalizador canalizador; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Simulador simulador; private final Repos.Asesores asesores;
-    public PilotoApi(Piloto piloto, Canalizador canalizador, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha, Simulador simulador, Repos.Asesores asesores) { this.simulador = simulador; this.asesores = asesores; this.piloto = piloto; this.canalizador = canalizador; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
+    private final Piloto piloto; private final Canalizador canalizador; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Simulador simulador; private final Notas21 notas; private final Repos.Asesores asesores;
+    public PilotoApi(Piloto piloto, Canalizador canalizador, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha, Simulador simulador, Notas21 notas, Repos.Asesores asesores) { this.notas = notas; this.simulador = simulador; this.asesores = asesores; this.piloto = piloto; this.canalizador = canalizador; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
     public record Modo(@NotBlank String modo) { }
     public record Alcance(@NotBlank String alcance) { }
     public record Paro(boolean paro) { }
@@ -27,7 +27,7 @@ public class PilotoApi {
         m.put("modo", piloto.modo()); m.put("alcance", piloto.alcance()); m.put("paro", piloto.paro()); m.put("paroFijo", permiso.paroFijo()); m.put("faltan", permiso.faltan()); m.put("envia", permiso.envia()); m.put("error", piloto.error()); m.put("telefono", t == null ? null : t.substring(t.length() - 4)); m.put("conLlave", permiso.conLlave());
         m.put("consumoHoy", jdbc.queryForObject("select coalesce(sum(costo_usd), 0) from consumo where uso = 'piloto' and en >= ?", java.math.BigDecimal.class, Piloto.ts(d.reloj.hoy())));
         m.put("inventario", jdbc.queryForMap("select count(*) filter (where estado = 'ACTIVA') activas, max(actualizada_en) actualizado from propiedad where not prueba"));
-        m.put("caso", piloto.caso(false).map(this::caso).orElse(null)); m.put("ensayo", piloto.caso(true).map(this::caso).orElse(null));
+        m.put("notas", Map.of("solas", notas.solas(), "permitidas", notas.permitidas())); m.put("caso", piloto.caso(false).map(this::caso).orElse(null)); m.put("ensayo", piloto.caso(true).map(this::caso).orElse(null));
         m.put("eventos", jdbc.queryForList("select tipo, detalle, en from piloto_evento where caso_id is null order by id desc limit 15")); return m;
     }
     private static final String VEN = "hasAnyRole('ADMIN','DIRECCION','ASESOR') and !principal.prueba";
@@ -43,8 +43,8 @@ public class PilotoApi {
     }
     /** Lo que decidió Salvia junto a lo que dice 21Online. «coincide» queda vacío cuando falta uno de los dos. */
     private Map<String, Object> asignacion(Piloto.Caso c) {
-        var m = new HashMap<String, Object>(jdbc.queryForList("select k.asesor_id, k.quien asignado, k.visto_en visto, a.externo_id from piloto_canalizacion k left join asesor a on a.id = k.asesor_id where k.caso_id = ? and k.prueba = ?", c.id(), c.prueba()).stream().findFirst().orElse(Map.of()));
-        var alla = canalizador.en21(c.telefono()); Object clave = m.remove("externo_id"); m.put("en21", alla.get("nombre")); m.put("coincide", clave == null || alla.isEmpty() ? null : clave.equals(alla.get("clave"))); return m;
+        var m = new HashMap<String, Object>(jdbc.queryForList("select k.asesor_id, k.quien asignado, k.visto_en visto, k.turno_en, k.avisos > 0 vencido, a.externo_id from piloto_canalizacion k left join asesor a on a.id = k.asesor_id where k.caso_id = ? and k.prueba = ?", c.id(), c.prueba()).stream().findFirst().orElse(Map.of()));
+        var alla = canalizador.en21(c.telefono()); Object clave = m.remove("externo_id"); m.put("turno", m.remove("turno_en")); m.put("en21", alla.get("nombre")); m.put("paso", c.estado().equals("ENTREGADO") && m.get("asignado") != null && (clave == null || !clave.equals(alla.get("clave")))); m.put("coincide", clave == null || alla.isEmpty() ? null : clave.equals(alla.get("clave"))); return m;
     }
     @PreAuthorize(VEN) @GetMapping("/casos/{id}") public Map<String, Object> uno(@PathVariable long id, @AuthenticationPrincipal Usuario u) {
         Asesor yo = soy(u); Piloto.Caso c = piloto.casos(id, yo).stream().findFirst().orElseThrow(); if (yo != null && canalizador.visto(id, c.prueba(), yo.id)) piloto.evento(id, "VISTO", yo.nombre + " abrió el prospecto en Salvia");
@@ -54,7 +54,7 @@ public class PilotoApi {
     }
     private Map<String, Object> caso(Piloto.Caso c) {
         var m = new LinkedHashMap<String, Object>(); m.put("id", c.id()); m.put("quien", c.perfil().get("nombre") != null ? c.perfil().get("nombre") : c.contacto()); m.put("estado", c.estado()); m.put("motivo", c.motivo()); m.put("desde", c.desde()); m.put("pensando", c.espera() != null); m.put("perfil", c.perfil()); m.put("cita", c.cita()); m.put("resumen", c.resumen()); m.put("escenario", c.escenario()); m.put("opciones", piloto.opciones(c)); m.put("etapa", canalizador.etapa(c)); m.put("entrega", jdbc.queryForList("select id, quien, motivo, nota, estado, detalle, comprobo, asignado_en, notificado_en, avisos, recordado_en, cardinality(relevados) relevos from piloto_canalizacion where caso_id = ? and prueba = ?", c.id(), c.prueba()).stream().findFirst().orElse(null));
-        m.put("mensajes", new ArrayList<>(jdbc.queryForList("select m.id, m.autor, m.texto, m.via, m.entrega, m.en, e.tipo, e.url from piloto_mensaje m left join piloto_envio e on m.externo_id = 'envio:' || e.id where m.caso_id = ? and m.en >= ? order by m.en desc, m.id desc limit 500", c.id(), Piloto.ts(c.desde())).reversed())); if (!c.simulado()) { m.put("telefono", c.telefono()); m.put("nota", simulador.nota(c, piloto.opciones(c))); }
+        m.put("mensajes", new ArrayList<>(jdbc.queryForList("select m.id, m.autor, m.texto, m.via, m.entrega, m.en, e.tipo, e.url from piloto_mensaje m left join piloto_envio e on m.externo_id = 'envio:' || e.id where m.caso_id = ? and m.en >= ? order by m.en desc, m.id desc limit 500", c.id(), Piloto.ts(c.desde())).reversed())); if (!c.simulado()) { m.put("telefono", c.telefono()); m.put("nota", simulador.nota(c, piloto.opciones(c))); m.put("notas21", notas.de(c)); }
         m.put("porSalir", jdbc.queryForObject("select count(*) from piloto_envio where caso_id = ? and estado in ('PENDIENTE','ENVIANDO')", Long.class, c.id()));
         m.put("tiempos", jdbc.queryForMap("select extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= ? and autor = 'BOT') - x.en)::int ia, extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= x.en and autor = 'PERSONA') - x.en)::int persona from (select min(en) en from piloto_mensaje where caso_id = ? and en >= ? and autor = 'CLIENTE') x", c.id(), Piloto.ts(c.desde()), c.id(), c.id(), Piloto.ts(c.desde())));
         m.put("eventos", jdbc.queryForList("select tipo, detalle, en from piloto_evento where caso_id = ? and en >= ? order by id desc limit 40", c.id(), Piloto.ts(c.desde()))); return m;
@@ -73,6 +73,13 @@ public class PilotoApi {
     public record Comprobada(@NotBlank String estado) { }
     /** Alguien vio en 21Online que quedó asignado, o que la asesora recibió el aviso. */
     @PostMapping("/entregas/{id}/comprobar") public void comprobar(@PathVariable long id, @Valid @RequestBody Comprobada x, @AuthenticationPrincipal Usuario u) { canalizador.comprobar(id, x.estado, u.nombre); d.auditar(u, "PILOTO_ENTREGA", x.estado, String.valueOf(id)); }
+    /** Deja el resumen en el historial del prospecto en 21Online. No le llega al cliente. */
+    @PostMapping("/casos/{id}/nota") public Map<String, String> nota(@PathVariable long id, @AuthenticationPrincipal Usuario u) {
+        Piloto.Caso c = piloto.casos(id, null).stream().findFirst().orElseThrow(); String r; try { r = notas.manda(c, piloto.opciones(c), u.nombre); } catch (com.jlprime.api.c21.Cliente21.Error e) { throw new IllegalArgumentException(e.getMessage()); }
+        piloto.evento(id, "NOTA_21ONLINE", r); d.auditar(u, "PILOTO_NOTA", String.valueOf(id), ""); return Map.of("resultado", r);
+    }
+    public record Solas(boolean solas) { }
+    @PostMapping("/notas") public void notas(@RequestBody Solas x, @AuthenticationPrincipal Usuario u) { notas.solas(x.solas); piloto.evento(null, "NOTAS", u.nombre + (x.solas ? " encendió" : " apagó") + " el envío del resumen a 21Online"); d.auditar(u, "PILOTO_NOTAS", String.valueOf(x.solas), ""); }
     @PostMapping("/casos/{id}/reanudar") public void reanudar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.reanudar(id, u.nombre); d.auditar(u, "PILOTO_REANUDA", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/mensajes/{mensaje}/automatico") public void automatico(@PathVariable long id, @PathVariable long mensaje, @AuthenticationPrincipal Usuario u) { piloto.automatico(id, mensaje, u.nombre); d.auditar(u, "PILOTO_AUTOMATICO", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/pausar") public void pausar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.pausar(id, u.nombre); d.auditar(u, "PILOTO_PAUSA", String.valueOf(id), ""); }
