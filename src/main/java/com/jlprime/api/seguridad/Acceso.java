@@ -59,7 +59,7 @@ public class Acceso {
         nueva(u, p);
         return ResponseEntity.ok(Yo.de(u));
     }
-    public record Demo(@NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA") String rol) { }
+    public record Demo(@NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA|MARKETING") String rol) { }
     /** Entrada sin contraseña y cambio de rol. Solo abre la oficina ficticia (ver Seguridad.Filtro). */
     @PostMapping("/demo") public ResponseEntity<Object> demo(@Valid @RequestBody Demo x, HttpServletResponse p) {
         if (!cfg.oficinaFicticia()) return ResponseEntity.status(403).body(Map.of("error", "La demostración está apagada"));

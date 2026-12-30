@@ -23,8 +23,8 @@ public class Propiedades {
     private final OrigenSalvia origen; private final Coincidencias coincidencias; private final Api api; private final JdbcTemplate jdbc;
     public Propiedades(OrigenSalvia origen, Coincidencias coincidencias, Api api, JdbcTemplate jdbc) { this.origen = origen; this.coincidencias = coincidencias; this.api = api; this.jdbc = jdbc; }
 
-    /** Vacío: la ficha no lo dice. */
-    public record Vista(@JsonUnwrapped Propiedad p, BigDecimal construccion, BigDecimal terreno, Integer estacionamientos, Boolean alberca, Boolean jardin) { }
+    /** Vacío: la ficha no lo dice. clave21: la clave que 21Online reconoce en un mensaje; solo si hoy la tiene activa y es de esta oficina. */
+    public record Vista(@JsonUnwrapped Propiedad p, BigDecimal construccion, BigDecimal terreno, Integer estacionamientos, Boolean alberca, Boolean jardin, String clave21, String captador) { }
     public record Precio(BigDecimal antes, BigDecimal despues, Instant en) { }
     public record Parecida(long id, String clave, String titulo, String zona, BigDecimal precio, String moneda, String operacion, String fotoUrl, List<String> razones) { }
     /** de21: viene de 21Online; si no, se capturó en Salvia. leida: la última vez que se vio allá. registroDesde: antes de esa fecha no se conocen cambios. */
@@ -32,8 +32,12 @@ public class Propiedades {
     public record Revision(@NotNull @Pattern(regexp = "POR_REVISAR|REVISADA|DESCARTADA") String estado) { }
 
     @GetMapping("/propiedades") public List<Vista> todas(@AuthenticationPrincipal Usuario u) {
-        return origen.casas(u.prueba).stream().sorted(Comparator.comparing(c -> c.p().clave)).map(c -> new Vista(c.p(), c.construccion(), c.terreno(), c.cajones(), si(c, "alberca"), si(c, "jardín"))).toList();
+        Map<String, String> claves = new HashMap<>(); Map<Long, String> captan = new HashMap<>(); jdbc.query("select id, nombre from asesor where prueba = ?", r -> { captan.put(r.getLong(1), r.getString(2)); }, u.prueba);
+        if (!u.prueba) jdbc.query("select llave from espejo21 where tipo = 'Property' and retirado_en is null and datos->>'StandardStatus' = 'Active' and datos->>'ListOfficeKey' in (select llave from espejo21 where tipo = 'Office' and retirado_en is null)", r -> { claves.put(r.getString(1).toLowerCase(), r.getString(1)); });
+        return origen.casas(u.prueba).stream().sorted(Comparator.comparing(c -> c.p().clave)).map(c -> new Vista(c.p(), c.construccion(), c.terreno(), c.cajones(), si(c, "alberca"), si(c, "jardín"), c.p().estado.equals("ACTIVA") ? claves.get(c.p().clave.replaceAll("--\\d+$", "").toLowerCase()) : null, captan.get(c.p().captadorId))).toList();
     }
+    /** El WhatsApp de la oficina para los enlaces. Vacío: nadie lo ha puesto o es la demostración. */
+    @GetMapping("/propiedades/whatsapp") public Map<String, String> whatsapp(@AuthenticationPrincipal Usuario u) { String n = u.prueba ? "-" : jdbc.queryForObject("select valor from ajuste where clave = 'whatsapp_institucional'", String.class); return n.equals("-") ? Map.of() : Map.of("numero", n); }
     private static Boolean si(Casa c, String que) { return switch (Buscador.rasgo(c, que)) { case SI -> true; case NO -> false; case SIN_DATO -> null; }; }
 
     @GetMapping("/propiedades/{id}/detalle") public Detalle detalle(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
