@@ -9,7 +9,7 @@ import java.util.function.Supplier;
  * No lee la base, no avisa y no asigna: con los mismos hechos siempre contesta lo mismo.
  */
 public final class Decisor {
-    public static final String VERSION = "2026-12-29";
+    public static final String VERSION = "2026-12-30";
     private Decisor() { }
 
     /** ESPERAR: le toca al siguiente turno. REVISAR: faltan datos y adivinar sería peor. */
@@ -49,9 +49,10 @@ public final class Decisor {
                     paso("Ya lo atendía " + v.quien.nombre + (v.evidencia == null ? "" : ": " + v.evidencia)); v.otras.forEach(x -> no.add(new Descartado(x, "También lo atendió, pero no es la relación más reciente")));
                     if (!v.quien.conserva) { paso("No recibe clientes ahora; no se le da a otro"); no.add(new Descartado(v.quien.nombre, v.quien.porque)); return sin(Que.OFICINA, "SU_ASESOR_NO_RECIBE", "Oficina", "Ya es cliente de " + v.quien.nombre + ", que no recibe ahora: decide la oficina"); }
                     Persona cap = h.interes.captador; if (cap != null && !cap.id.equals(v.quien.id)) { no.add(new Descartado(cap.nombre, "Captó la propiedad, pero el cliente ya tenía asesor")); incidencias.add("COORDINAR_CAPTADOR"); }
+                    certeza = Certeza.ALTA; faltan.clear();      // va antes que la propiedad: no saber cuál pidió no cambia a quién le toca
                     return a(v.quien, SU_ASESOR, "Ya es su cliente");
                 }
-                case VENCIDO -> paso("Lo atendió " + v.quien.nombre + ", pero la relación ya venció: " + v.evidencia);
+                case VENCIDO -> { no.add(new Descartado(v.quien.nombre, "Lo atendió antes, pero la relación ya venció")); paso("Lo atendió " + v.quien.nombre + ", pero la relación ya venció: " + v.evidencia); }
                 case INSUFICIENTE -> { faltan.add(v.evidencia); return sin(Que.REVISAR, "RELACION_SIN_COMPROBAR", "Oficina", "No se puede saber si ya tenía asesor antes de llegar"); }
                 case NINGUNO -> { if (v.evidencia != null) paso(v.evidencia); else paso("Sin asesor previo"); }
             }

@@ -22,7 +22,12 @@ public class Ejecutor {
     private record Orden(long id, String lead, String estado, Long asesor, String actual, String telefono) { }
 
     /** Por qué no se puede asignar desde aquí; null si se puede. */
-    public String falta() { return destino.falta() != null ? destino.falta() : control.detenido() ? "Está puesto el paro de emergencia" : !control.activo("ejecucion") ? "La asignación en 21Online está apagada" : null; }
+    public String falta() { return destino.falta() != null ? destino.falta() : control.detenido() ? "Está puesto el paro de emergencia" : control.activo("pausa") ? "El robot está en pausa" : !control.ejecuta() ? "La asignación en 21Online está apagada" : null; }
+    /** Lo que quedó a medias al salir de un modo que escribe: si nunca se pidió, vuelve a la lista; si ya se había pedido, lo confirma una persona. */
+    void suelta() {
+        for (var x : jdbc.queryForList("update asignacion set estado = case when ejecuciones = 0 then 'EJECUCION_NO_DISPONIBLE' else 'REQUIERE_REVISION' end, detalle = case when ejecuciones = 0 then 'Se detuvo antes de pedir el cambio' else 'Se detuvo sin confirmar el cambio: revísenlo en 21Online' end, apartado_hasta = null where estado in ('PENDIENTE_EJECUCION','ASIGNANDO','VERIFICANDO') and (apartado_hasta is null or apartado_hasta <= ?) returning id, estado, detalle", Timestamp.from(d.reloj.ahora()))) Supervision.evento(jdbc, d, ((Number) x.get("id")).longValue(), (String) x.get("estado"), (String) x.get("detalle"), "sistema");
+    }
+    String conexion() { return destino.falta(); }
     public void ordenar(long id, String quien) {
         String f = falta(); if (f != null) throw new IllegalArgumentException(f); Timestamp ya = Timestamp.from(d.reloj.ahora());
         if (jdbc.update("update asignacion set estado = 'PENDIENTE_EJECUCION', ordenada_en = ?, ordenada_por = ?, clave_operacion = ? where id = ? and estado = 'EJECUCION_NO_DISPONIBLE' and ejecuciones = 0 and asesor_id is not null", ya, quien, UUID.randomUUID().toString(), id) == 0) throw new IllegalArgumentException("Ese caso ya no está pendiente de asignar");

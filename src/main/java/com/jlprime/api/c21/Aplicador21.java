@@ -21,8 +21,8 @@ import tools.jackson.databind.*;
 @Component
 public class Aplicador21 {
     private static final Logger LOG = LoggerFactory.getLogger(Aplicador21.class);
-    private static final Map<String, String> ESTADOS = Map.of("Active", "activo", "Active Under Contract", "apartada", "Pending", "pendiente"), OPERACION = Map.of("ForSale", "Venta", "ForLease", "Renta"),
-            TIPOS = Map.of("Single Family Residence", "Casa", "Condominium", "Casa en condominio", "Apartment", "Departamento", "Unimproved Land", "Terreno", "Office", "Oficina", "Retail", "Local comercial", "Business", "Negocio", "Ranch", "Rancho", "Duplex", "Dúplex", "Mixed Use", "Uso mixto");
+    private static final Map<String, String> ESTADOS = Map.of("Active", "activo", "Active Under Contract", "apartada", "Pending", "pendiente"), OPERACION = Map.of("ForSale", "Venta", "ForLease", "Renta");
+    public static final Map<String, String> TIPOS = Map.of("Single Family Residence", "Casa", "Condominium", "Casa en condominio", "Apartment", "Departamento", "Unimproved Land", "Terreno", "Office", "Oficina", "Retail", "Local comercial", "Business", "Negocio", "Ranch", "Rancho", "Duplex", "Dúplex", "Mixed Use", "Uso mixto");
     private static final Pattern FOTO = Pattern.compile("/properties/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/"), CAJONES = Pattern.compile("Estacionamientos: (\\d+)\\.");
     private final Espejo21 espejo; private final Importador importador; private final Prospectos21 prospectos; private final Cloudinary fotos; private final Repos.Asesores asesores; private final Repos.Propiedades propiedades; private final Repos.Leads leads; private final Datos d; private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final String oficina; private final Cupo21 cupo;
     private final ObjectMapper json = new ObjectMapper(); private final Map<String, String> resultado = Collections.synchronizedMap(new LinkedHashMap<>());

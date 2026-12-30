@@ -59,7 +59,7 @@ public class Acceso {
         nueva(u, p);
         return ResponseEntity.ok(Yo.de(u));
     }
-    public record Demo(@NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA") String rol) { }
+    public record Demo(@NotNull @Pattern(regexp = "ADMIN|DIRECCION|OFICINA|ASESOR|CONSULTA|MARKETING") String rol) { }
     /** Entrada sin contraseña y cambio de rol. Solo abre la oficina ficticia (ver Seguridad.Filtro). */
     @PostMapping("/demo") public ResponseEntity<Object> demo(@Valid @RequestBody Demo x, HttpServletResponse p) {
         if (!cfg.oficinaFicticia()) return ResponseEntity.status(403).body(Map.of("error", "La demostración está apagada"));
@@ -128,7 +128,7 @@ public class Acceso {
     private void poner(HttpServletResponse p, String nombre, String valor, String ruta, Duration vida) {
         p.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(nombre, valor).httpOnly(true).secure(cfg.cookieSecure()).sameSite("Lax").path(ruta).maxAge(vida).build().toString());
     }
-    static String huella(String s) {
+    public static String huella(String s) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8))); }
         catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }

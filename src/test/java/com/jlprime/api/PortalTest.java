@@ -106,7 +106,7 @@ class PortalTest extends Base {
         assertThat(visitas).isZero(); assertThat(propiedades.findById(p.id).orElseThrow().fichaUrl).isEqualTo(base + "/propiedad/GI-1"); assertThat(propiedades.findById(q.id).orElseThrow().fichaUrl).as("si no está publicada no se inventa").isNull(); assertThat(propiedades.count()).isEqualTo(2);
     }
     @Test void laApiAnteriorNoCorreSiNadieLaEnciende() {
-        var vieja = org.mockito.Mockito.mock(Anterior.class); var t = new com.jlprime.api.reparto.Tareas(motor, citas, null, null, null, reloj, null, null, wa, null, null, vieja, null, null, null, null, null, avisos); t.anterior(); org.mockito.Mockito.verifyNoInteractions(vieja);
+        var vieja = org.mockito.Mockito.mock(Anterior.class); var t = new com.jlprime.api.reparto.Tareas(motor, citas, null, null, null, reloj, null, null, wa, null, null, vieja, null, null, null, null, null, null, null, avisos); t.anterior(); org.mockito.Mockito.verifyNoInteractions(vieja);
         org.springframework.test.util.ReflectionTestUtils.setField(t, "antiguas", true); t.anterior(); org.mockito.Mockito.verify(vieja).vuelta(); assertThat(alertas.findAll()).as("encenderla deja constancia").anyMatch(a -> a.tipo.equals("API_ANTERIOR"));
     }
     @Autowired com.jlprime.api.reparto.Datos avisos;

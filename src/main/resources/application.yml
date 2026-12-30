@@ -106,6 +106,8 @@ jlprime:
     lat-url: ${C21_LAT_URL:https://api.genioinmobiliario.com}
     lat-client-id: ${C21_LAT_CLIENT_ID:}
     lat-client-secret: ${C21_LAT_CLIENT_SECRET:}
+  # Pantalla de la oficina: captaciones del mes en curso («mes») o de los últimos N días (un número).
+  tv: { captaciones: "${TV_CAPTACIONES:mes}" }
   asignacion:
     ejecucion: ${ASIGNACION_EJECUCION_ENABLED:false}
     paro: ${ASIGNACION_EMERGENCY_STOP:false}

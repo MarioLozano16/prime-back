@@ -25,7 +25,7 @@ create index calidad_incidencia_causa on calidad_incidencia (causa);
 alter table asignacion drop constraint asignacion_estado_check;
 update asignacion set estado = 'CAMBIO_RESPONSABLE_DETECTADO' where estado = 'CAMBIO_MANUAL';
 alter table asignacion add constraint asignacion_estado_check check (estado in (
-  'INFORMACION_INSUFICIENTE','ASIGNACION_CORRECTA','EJECUCION_NO_DISPONIBLE','PENDIENTE_EJECUCION','ASIGNANDO','VERIFICANDO','RESPONSABLE_CONFIRMADO','CAMBIO_RESPONSABLE_DETECTADO','CAMBIO_MANUAL_CONFIRMADO','REQUIERE_REVISION','ERROR_DEFINITIVO','CANCELADO'));
+  'INFORMACION_INSUFICIENTE','ASIGNACION_CORRECTA','EJECUCION_NO_DISPONIBLE','PENDIENTE_EJECUCION','ASIGNANDO','VERIFICANDO','RESPONSABLE_CONFIRMADO','CAMBIO_RESPONSABLE_DETECTADO','CAMBIO_MANUAL_CONFIRMADO','CAMBIO_MANUAL','REQUIERE_REVISION','ERROR_DEFINITIVO','CANCELADO'));      -- CAMBIO_MANUAL ya no se usa: se admite para poder volver a la versión anterior
 -- contexto: guardias, ausencias, captadora, propiedad y reglas con las que se decidió. decision_original no se vuelve a escribir. justo: además de poder, le tocaba.
 alter table asignacion add contexto text, add decision_original jsonb, add acerto_original boolean, add justo boolean, add turno date;
 update asignacion set decision_original = decision, acerto_original = acerto;

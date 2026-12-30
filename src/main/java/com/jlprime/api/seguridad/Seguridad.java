@@ -14,6 +14,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authorization.*;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -57,8 +58,10 @@ public class Seguridad {
             .csrf(c -> c.spa().ignoringRequestMatchers("/api/webhooks/**", "/api/v1/webhooks/**"))      // el webhook se protege con la firma de Meta
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
-                .requestMatchers("/actuator/health/**", "/api/webhooks/**", "/api/v1/webhooks/**", "/api/v1/auth/**", "/api/v1/seleccion/**", "/ws", "/error").permitAll()
-                .requestMatchers("/api/**").authenticated().anyRequest().denyAll())
+                .requestMatchers("/actuator/health/**", "/api/webhooks/**", "/api/v1/webhooks/**", "/api/v1/auth/**", "/api/v1/seleccion/**", "/api/v1/tv/**", "/ws", "/error").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/propiedades", "/api/v1/propiedades/**").authenticated()
+                .requestMatchers("/api/**").access(AuthorizationManagers.allOf(AuthenticatedAuthorizationManager.authenticated(), AuthorizationManagers.not(AuthorityAuthorizationManager.hasRole("MARKETING"))))      // Marketing: lo de arriba y nada más
+                .anyRequest().denyAll())
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .addFilterBefore(new Filtro(jwt, usuarios, sesiones, reloj, cfg.oficinaFicticia()), UsernamePasswordAuthenticationFilter.class)
             .build();

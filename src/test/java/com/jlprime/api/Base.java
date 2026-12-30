@@ -38,7 +38,7 @@ public abstract class Base {
     final List<Salida> enviados = Collections.synchronizedList(new ArrayList<>());
 
     @BeforeEach void limpiar() {
-        jdbc.execute("truncate asesor, usuario, cliente, propiedad, entrada, auditoria, consumo, reporte, sincronizacion, espejo21, espejo21_cambio, espejo21_estado, espejo21_suceso, c21_consumo, c21_consumo_detalle, zernio_evento, asignacion, anuncio, entrada21 restart identity cascade");
+        jdbc.execute("truncate supervision_campana, asesor, usuario, cliente, propiedad, entrada, auditoria, consumo, reporte, sincronizacion, espejo21, espejo21_cambio, espejo21_estado, espejo21_suceso, c21_consumo, c21_consumo_detalle, zernio_evento, asignacion, anuncio, entrada21, televisor, televisor_solicitud restart identity cascade");
         jdbc.update("update c21_cupo set minuto = null, van = 0, pausa_hasta = null, pausa_motivo = null");
         jdbc.update("update ajuste set valor='si' where clave='bot_activo'");
         jdbc.update("update ajuste set valor='-' where clave in ('reportes_telefonos','telefonos_equipo')");
