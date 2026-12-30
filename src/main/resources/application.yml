@@ -96,6 +96,8 @@ jlprime:
     test-phone: ${ZERNIO_TEST_PHONE:}
     conversation-id: ${ZERNIO_CONVERSATION_ID:}
   c21:
+    # La única fuente oficial es lat-*. Las dos primeras y api-key son de la API anterior, apagada.
+    fuentes-antiguas: ${C21_LEGACY_ENABLED:false}
     enabled: ${C21_ENABLED:false}
     base-url: ${C21_API_BASE_URL:}
     api-key: ${C21_API_KEY:}

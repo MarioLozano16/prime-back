@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
+ * APAGADA: la fuente oficial es Espejo21. Solo corre si alguien pone C21_LEGACY_ENABLED=true, y entonces cada día sale un aviso a Dirección.
  * API oficial de la plataforma anterior de 21Online (/api/docs). De ahí salen descripción y fotos, solo de propiedades activas que ya tenemos.
  * Precio y estado NO: esa plataforma tiene en promoción muchas que la nueva ya canceló.
  */
@@ -89,7 +90,7 @@ public class Anterior {
         if (x.path("alberca").asBoolean(false)) mas.add("Con alberca."); if (x.path("mascotas").asBoolean(false)) mas.add("Acepta mascotas."); if (x.path("aceptaCreditos").asBoolean(false)) mas.add("Acepta créditos.");
         String texto = (d + "\n" + String.join(" ", mas)).strip(), desc = texto.substring(0, Math.min(4000, texto.length()));
         tx.executeWithoutResult(t -> {
-            Propiedad p = propiedades.findById(id).orElseThrow(); if (!desc.isEmpty() && !espejo.trae(p.clave)) p.descripcion = desc; p.precioOculto = x.path("ocultarPrecioInternet").asBoolean(false); propiedades.saveAndFlush(p);
+            Propiedad p = propiedades.findById(id).orElseThrow(); if (!desc.isEmpty() && !espejo.trae(p.clave)) p.descripcion = desc; p.precioOculto = x.path("ocultarPrecioInternet").asBoolean(false); p.precioOcultoDe = "API_ANTERIOR"; propiedades.saveAndFlush(p);
             if (!urls.isEmpty()) fotos.registrar(id, urls);
         });
         return !urls.isEmpty();

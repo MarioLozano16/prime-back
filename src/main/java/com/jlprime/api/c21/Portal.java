@@ -34,16 +34,26 @@ public class Portal {
         var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()); f.setReadTimeout(Duration.ofSeconds(30));
         this.http = RestClient.builder().requestFactory(f).defaultHeader("User-Agent", "JLPrimeCRM/1.0").build();
     }
+    /** Solo los enlaces públicos: los datos y las fotos vienen de la API oficial. */
     public void vuelta() {
         if (sitio.isEmpty()) return;
-        if (!reloj.ahora().isBefore(proxima)) { proxima = reloj.ahora().plus(CADA); sincronizar(sitio, 1000); }
+        if (!reloj.ahora().isBefore(proxima)) {
+            Instant inicio = reloj.ahora(); proxima = inicio.plus(CADA);
+            try { publicadas = Map.copyOf(mapa(sitio)); LOG.info("Sitio de la oficina: {} enlaces", publicadas.size()); }
+            catch (HttpClientErrorException.Forbidden e) { proxima = inicio.plus(CADA.multipliedBy(4)); importador.anotar("SITIO", inicio, false, "El sitio no permite que un servidor lea su lista de enlaces; hay que pedir el permiso a 21Online"); }      // se respeta: un intento al día
+            catch (RuntimeException e) { importador.anotar("SITIO", inicio, false, e instanceof Cliente21.Error ? e.getMessage() : e.getClass().getSimpleName()); }
+        }
         enlazar();
     }
+    private Map<String, String> mapa(String base) {
+        Map<String, String> fichas = new LinkedHashMap<>(); for (Matcher m = LOC.matcher(bajar(base + "/sitemap.xml")); m.find(); ) if (m.group(1).startsWith(base + "/")) fichas.put(m.group(2), m.group(1));
+        if (fichas.isEmpty() || fichas.size() > MAXIMO) throw new Cliente21.Error("El sitio trae " + fichas.size() + " fichas"); return fichas;
+    }
+    /** Lectura completa de las fichas: ya no corre sola. */
     public void sincronizar(String base, long pausa) {
         Instant inicio = reloj.ahora(); int nuevas = 0, cambian = 0, iguales = 0, fallan = 0; Map<String, Integer> fuera = new TreeMap<>();
         try {
-            Map<String, String> fichas = new LinkedHashMap<>(); for (Matcher m = LOC.matcher(bajar(base + "/sitemap.xml")); m.find(); ) if (m.group(1).startsWith(base + "/")) fichas.put(m.group(2), m.group(1));
-            if (fichas.isEmpty() || fichas.size() > MAXIMO) throw new Cliente21.Error("El sitio trae " + fichas.size() + " fichas");
+            Map<String, String> fichas = mapa(base);
             publicadas = Map.copyOf(fichas);
             for (var e : fichas.entrySet()) {
                 try {

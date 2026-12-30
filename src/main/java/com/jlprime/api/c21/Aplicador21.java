@@ -24,20 +24,22 @@ public class Aplicador21 {
     private static final Map<String, String> ESTADOS = Map.of("Active", "activo", "Active Under Contract", "apartada", "Pending", "pendiente"), OPERACION = Map.of("ForSale", "Venta", "ForLease", "Renta"),
             TIPOS = Map.of("Single Family Residence", "Casa", "Condominium", "Casa en condominio", "Apartment", "Departamento", "Unimproved Land", "Terreno", "Office", "Oficina", "Retail", "Local comercial", "Business", "Negocio", "Ranch", "Rancho", "Duplex", "Dúplex", "Mixed Use", "Uso mixto");
     private static final Pattern FOTO = Pattern.compile("/properties/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/"), CAJONES = Pattern.compile("Estacionamientos: (\\d+)\\.");
-    private final Espejo21 espejo; private final Importador importador; private final Prospectos21 prospectos; private final Cloudinary fotos; private final Repos.Asesores asesores; private final Repos.Propiedades propiedades; private final Repos.Leads leads; private final Datos d; private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final String oficina;
+    private final Espejo21 espejo; private final Importador importador; private final Prospectos21 prospectos; private final Cloudinary fotos; private final Repos.Asesores asesores; private final Repos.Propiedades propiedades; private final Repos.Leads leads; private final Datos d; private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final String oficina; private final Cupo21 cupo;
     private final ObjectMapper json = new ObjectMapper(); private final Map<String, String> resultado = Collections.synchronizedMap(new LinkedHashMap<>());
-    public Aplicador21(Espejo21 espejo, Importador importador, Prospectos21 prospectos, Cloudinary fotos, Repos.Asesores asesores, Repos.Propiedades propiedades, Repos.Leads leads, Datos d, JdbcTemplate jdbc, TransactionTemplate tx, Config cfg) {
+    public Aplicador21(Espejo21 espejo, Importador importador, Prospectos21 prospectos, Cloudinary fotos, Repos.Asesores asesores, Repos.Propiedades propiedades, Repos.Leads leads, Datos d, JdbcTemplate jdbc, TransactionTemplate tx, Config cfg, Cupo21 cupo) { this.cupo = cupo;
         this.espejo = espejo; this.importador = importador; this.prospectos = prospectos; this.fotos = fotos; this.asesores = asesores; this.propiedades = propiedades; this.leads = leads; this.d = d; this.jdbc = jdbc; this.tx = tx; this.oficina = cfg.c21().officeId();
     }
     /** Lo que quedó de cada parte, para Ajustes. */
     public Map<String, String> estado() { synchronized (resultado) { return new LinkedHashMap<>(resultado); } }
 
-    public void vuelta() { vigilar(); aplicar(espejo); }
+    public void vuelta() { vigilar(); if (espejo.pendiente()) aplicar(espejo); }
     /** Un solo aviso abierto mientras dure; se quita solo. No es urgente: no manda mensajes a nadie. */
     void vigilar() {
+        Cupo21.Uso u = cupo.uso(); boolean poco = u.nivel().desde(Cupo21.Nivel.RESERVA); if (!poco) d.resolver("CUPO_21"); else avisa("CUPO_21", "Va usado el " + u.porciento() + " % de las consultas del mes a 21Online. Salvia ya lee menos seguido y cuida primero prospectos y propiedades.");
         List<String> mal = jdbc.queryForList("select case tipo when 'Office' then 'la oficina' when 'Member' then 'el equipo' when 'Property' then 'las propiedades' when 'Client' then 'los clientes' else 'los prospectos' end || case when sospecha_en is not null then ': faltaron ' || sospecha_faltan || ' en una lectura' else ': ' || falla end from espejo21_estado where sospecha_en is not null or fallas_seguidas >= 4 order by tipo", String.class);
-        if (mal.isEmpty()) d.resolver("LECTURA_21"); else if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = 'LECTURA_21' and not resuelta)", Boolean.class))) d.aviso("LECTURA_21", "La lectura de 21Online necesita revisión en " + String.join("; ", mal) + ". Lo último que se leyó bien sigue vigente.");
+        if (mal.isEmpty()) d.resolver("LECTURA_21"); else avisa("LECTURA_21", "La lectura de 21Online necesita revisión en " + String.join("; ", mal) + ". Lo último que se leyó bien sigue vigente.");
     }
+    private void avisa(String tipo, String texto) { if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = ? and not resuelta)", Boolean.class, tipo))) d.aviso(tipo, texto); }
     /** Los asesores van primero: lo demás se une por su identificador. Si una parte falla, las otras siguen. */
     public synchronized void aplicar(Espejo21 e) {
         if (!e.listo("Member") || !parte("Asesores", this::personas)) return;
@@ -89,11 +91,11 @@ public class Aplicador21 {
                 if (p.prueba || p.origenId == null) continue; JsonNode x = por.get(p.origenId);
                 if (x == null) { if (p.estado.equals("ACTIVA")) { p.estado = "PENDIENTE"; p.actualizadaEn = d.reloj.ahora(); propiedades.save(p); fuera++; } continue; }        // ya no está publicada: deja de ofrecerse, sin borrarse
                 String s = Portal.limpio(v(x, "PublicRemarks")); s = s.substring(0, Math.min(4000, s.length())); if (!s.isEmpty() && !s.equals(p.descripcion)) { p.descripcion = s; propiedades.save(p); textos++; }
-                if (p.fotoUrl == null && jdbc.queryForObject("select count(*) from foto where propiedad_id = ?", Integer.class, p.id) == 0) { List<String> us = new ArrayList<>(); x.path("Media").forEach(m -> { String u = v(m, "MediaURL"); if (u.startsWith("https://") && u.matches("(?i).*\\.(jpe?g|png|webp)(\\?.*)?") && !us.contains(u)) us.add(u); }); if (!us.isEmpty()) fotos.registrar(p.id, us); }
+                List<String> us = new ArrayList<>(); x.path("Media").forEach(m -> { String u = v(m, "MediaURL"); if (v(m, "MediaCategory").matches("(?i)|photo") && u.startsWith("https://") && u.matches("(?i).*\\.(jpe?g|png|webp)(\\?.*)?") && !us.contains(u)) us.add(u); }); fotos.oficiales(p.id, us);      // los planos no son fotos
             }
             return new int[]{textos, fuera};
         });
-        Integer sin = jdbc.queryForObject("select count(*) from propiedad where not prueba and estado = 'ACTIVA' and captador_id is null", Integer.class);
+        espejo.rechazados("Property", plan.cuenta().get("ERROR")); Integer sin = jdbc.queryForObject("select count(*) from propiedad where not prueba and estado = 'ACTIVA' and captador_id is null", Integer.class);
         return fs.size() + " en 21Online, " + unidas + " ya estaban, " + plan.cuenta() + ", " + c[0] + " descripciones, " + c[1] + " retiradas, " + sin + " activas sin captador en el equipo" + motivos(plan);
     }
     private static String motivos(Importador.Plan p) { var m = p.filas().stream().filter(r -> r.accion().equals("ERROR")).collect(Collectors.groupingBy(Importador.Renglon::motivo, TreeMap::new, Collectors.counting())); return m.isEmpty() ? "" : ". No entran: " + m; }

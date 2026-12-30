@@ -21,14 +21,19 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/integraciones")
 public class Estado {
     public enum Como { CONECTADO, DESCONECTADO, APAGADO, INCOMPLETO, ATRASADO, FALLA, ATENCION, SIN_COMPROBAR }
-    public record Pieza(String nombre, Como estado, String detalle, Instant bien, String falla, Long registros, Integer duracionMs, Integer reintentos, String accion) { }
-    public record Consumo(LocalDate mes, long hoy, long van, long tope, long restante, int porciento, Long alCierre, String nivel, List<Dia> dias) { }
+    public record Pieza(String nombre, Como estado, String detalle, Instant bien, String falla, Long registros, Integer duracionMs, Integer reintentos, String accion, Lectura lectura) {
+        Pieza(String nombre, Como estado, String detalle, Instant bien, String falla, Long registros, Integer duracionMs, Integer reintentos, String accion) { this(nombre, estado, detalle, bien, falla, registros, duracionMs, reintentos, accion, null); }
+    }
+    /** Qué trajo la última lectura buena. completa: la última vez que se leyó todo, no solo lo nuevo. */
+    public record Lectura(Instant completa, Integer recibidos, Integer nuevos, Integer cambiados, Integer iguales, Integer retirados, Integer rechazados, Integer pendientes) { }
+    /** Lo cuenta Salvia; el número oficial solo lo tiene 21Online. */
+    public record Consumo(LocalDate mes, long hoy, long van, long tope, long restante, int porciento, Long promedio, Long alCierre, String nivel, String politica, LocalDate reinicio, Instant pausa, List<Cupo21.Recurso> recursos, List<Dia> dias) { }
     public record Dia(LocalDate dia, long lecturas) { }
     public record Ia(BigDecimal hoy, BigDecimal topeDia, BigDecimal mes, BigDecimal topeMes, BigDecimal alCierre, List<Uso> usos) { }
     public record Uso(String uso, long llamadas, BigDecimal costo) { }
     private static final Map<String, String> TIPOS = Map.of("Office", "Oficina", "Member", "Equipo", "Property", "Propiedades", "Client", "Clientes", "Lead", "Prospectos");
-    private final JdbcTemplate jdbc; private final Reloj reloj; private final Config cfg; private final Espejo21 espejo; private final Lat21 lat; private final Whatsapp wa; private final OpenAi ia; private final Cloudinary fotos; private final Piloto piloto; private final Control control; private final ObjectProvider<Tareas> tareas;
-    public Estado(JdbcTemplate jdbc, Reloj reloj, Config cfg, Espejo21 espejo, Lat21 lat, Whatsapp wa, OpenAi ia, Cloudinary fotos, Piloto piloto, Control control, ObjectProvider<Tareas> tareas) { this.jdbc = jdbc; this.reloj = reloj; this.cfg = cfg; this.espejo = espejo; this.lat = lat; this.wa = wa; this.ia = ia; this.fotos = fotos; this.piloto = piloto; this.control = control; this.tareas = tareas; }
+    private final JdbcTemplate jdbc; private final Reloj reloj; private final Config cfg; private final Espejo21 espejo; private final Lat21 lat; private final Whatsapp wa; private final OpenAi ia; private final Cloudinary fotos; private final Piloto piloto; private final Control control; private final ObjectProvider<Tareas> tareas; private final Cupo21 cupo;
+    public Estado(JdbcTemplate jdbc, Reloj reloj, Config cfg, Espejo21 espejo, Lat21 lat, Whatsapp wa, OpenAi ia, Cloudinary fotos, Piloto piloto, Control control, ObjectProvider<Tareas> tareas, Cupo21 cupo) { this.cupo = cupo; this.jdbc = jdbc; this.reloj = reloj; this.cfg = cfg; this.espejo = espejo; this.lat = lat; this.wa = wa; this.ia = ia; this.fotos = fotos; this.piloto = piloto; this.control = control; this.tareas = tareas; }
 
     @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
     @GetMapping("/estado") public Map<String, Object> ver() {
@@ -45,11 +50,12 @@ public class Estado {
     private List<Pieza> de21() {
         if (!lat.configurada()) return List.of(new Pieza("21Online", Como.INCOMPLETO, "Falta la credencial de la conexión oficial", null, null, null, null, null, "Poner la credencial en el servidor"));
         return espejo.estado().stream().map(e -> {
-            String tipo = (String) e.get("tipo"), falla = (String) e.get("falla"); Instant bien = (Instant) e.get("bien"); int van = (int) e.getOrDefault("fallasSeguidas", 0); Integer sospecha = (Integer) e.get("sospecha"); boolean vieja = bien != null && bien.isBefore(reloj.ahora().minus(Duration.ofHours(1)));
+            String tipo = (String) e.get("tipo"), falla = (String) e.get("falla"); Instant bien = (Instant) e.get("bien"); int van = (int) e.getOrDefault("fallasSeguidas", 0); Integer sospecha = (Integer) e.get("sospecha"); boolean vieja = bien != null && espejo.vieja(tipo, bien);
             boolean persona = falla != null && (falla.contains("permiso") || falla.contains("401") || falla.contains("invalid_client") || falla.contains("no se retira") || van >= 4);
             Como c = persona ? Como.ATENCION : falla != null ? Como.FALLA : sospecha != null ? Como.ATENCION : bien == null ? Como.SIN_COMPROBAR : vieja ? Como.ATRASADO : Como.CONECTADO;
             String detalle = sospecha != null ? "En la última lectura faltaron " + sospecha + ": siguen vigentes hasta comprobarlo" : bien == null ? "Todavía no se lee" : e.get("aplicada") instanceof Instant a ? "Pasado a Salvia: " + CUANDO.format(a.atZone(Horario.ZONA)) : tipo.equals("Office") ? "Solo se consulta" : "Leído, sin pasar a Salvia todavía";
-            return new Pieza("21Online: " + TIPOS.get(tipo).toLowerCase(), c, detalle, bien, falla, ((Integer) e.get("total")).longValue(), (Integer) e.get("duracionMs"), van == 0 ? null : van, c == Como.ATENCION ? falla != null && falla.contains("permiso") ? "Dar el permiso a la credencial en 21Online" : sospecha != null ? "Esperar la siguiente lectura; si se repite, revisar en 21Online" : "Revisar la credencial y el aviso de la falla" : c == Como.FALLA ? "Nada: se vuelve a intentar solo" : null);
+            return new Pieza("21Online: " + TIPOS.get(tipo).toLowerCase(), c, detalle, bien, falla, ((Integer) e.get("total")).longValue(), (Integer) e.get("duracionMs"), van == 0 ? null : van, c == Como.ATENCION ? falla != null && falla.contains("permiso") ? "Dar el permiso a la credencial en 21Online" : sospecha != null ? "Esperar la siguiente lectura; si se repite, revisar en 21Online" : "Revisar la credencial y el aviso de la falla" : c == Como.FALLA ? "Nada: se vuelve a intentar solo" : null,
+                new Lectura((Instant) e.get("completa"), (Integer) e.get("recibidos"), (Integer) e.get("nuevos"), (Integer) e.get("cambiados"), (Integer) e.get("iguales"), (Integer) e.get("retirados"), (Integer) e.get("rechazados"), sospecha));
         }).toList();
     }
     private static final java.time.format.DateTimeFormatter CUANDO = java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.of("es", "MX"));
@@ -77,12 +83,13 @@ public class Estado {
         boolean si = control.activo("sombra"); return new Pieza("Control de asignaciones", si ? Como.CONECTADO : Como.APAGADO, si ? "Compara cada prospecto con las reglas de la oficina" : control.detenido() ? "Detenido por el paro de emergencia" : "Apagado: nadie lo ha encendido", instante("select max(entro_en) from asignacion"), null, jdbc.queryForObject("select count(*) from asignacion", Long.class), null, null, null);
     }
 
-    /** Al cierre: el promedio de los días completos con lecturas de este mes por los días que tiene. Sin un día completo todavía no se estima. */
     Consumo consumo() {
-        LocalDate hoy = reloj.mx().toLocalDate(), mes = hoy.withDayOfMonth(1); List<Dia> xs = jdbc.query("select dia, lecturas from c21_consumo where dia >= ? order by dia", (r, i) -> new Dia(r.getDate(1).toLocalDate(), r.getLong(2)), java.sql.Date.valueOf(mes)); long van = xs.stream().mapToLong(Dia::lecturas).sum(), tope = control.numero("api_mes");
-        var antes = xs.stream().filter(x -> x.dia.isBefore(hoy)).mapToLong(Dia::lecturas).summaryStatistics(); Long cierre = antes.getCount() == 0 ? null : Math.round(antes.getAverage() * (hoy.lengthOfMonth() - hoy.getDayOfMonth() + 1) + antes.getSum()); int p = (int) (van * 100 / tope);
-        return new Consumo(mes, xs.stream().filter(x -> x.dia.equals(hoy)).mapToLong(Dia::lecturas).sum(), van, tope, Math.max(0, tope - van), p, cierre, p >= 90 ? "ALTO" : p >= 75 || cierre != null && cierre > tope ? "CERCA" : "BIEN", xs);
+        LocalDate hoy = reloj.mx().toLocalDate(), mes = hoy.withDayOfMonth(1); List<Dia> xs = jdbc.query("select dia, lecturas from c21_consumo where dia >= ? order by dia", (r, i) -> new Dia(r.getDate(1).toLocalDate(), r.getLong(2)), java.sql.Date.valueOf(mes)); Cupo21.Uso u = cupo.uso();
+        String nivel = u.nivel().desde(Cupo21.Nivel.RESERVA) ? "ALTO" : u.porciento() >= 75 || u.nivel().desde(Cupo21.Nivel.REDUCIR) ? "CERCA" : "BIEN";
+        return new Consumo(mes, u.hoy(), u.van(), u.tope(), Math.max(0, u.tope() - u.van()), u.porciento(), u.promedio(), u.alCierre(), nivel, u.nivel().name(), mes.plusMonths(1), u.pausa(), cupo.recursos(), xs);
     }
+    /** Para todo el equipo: si lo que se ve de 21Online es reciente. Sin cifras ni fallas técnicas. */
+    @GetMapping("/frescura") public List<Espejo21.Frescura> frescura() { return espejo.frescura(); }
     private Ia ia() {
         LocalDate hoy = reloj.mx().toLocalDate(); List<Uso> xs = jdbc.query("select uso, count(*), sum(costo_usd) from consumo where en >= ? group by uso order by 3 desc", (r, i) -> new Uso(r.getString(1), r.getLong(2), r.getBigDecimal(3)), Timestamp.from(hoy.withDayOfMonth(1).atStartOfDay(Horario.ZONA).toInstant())); BigDecimal mes = ia.gastoMes();
         return new Ia(ia.gastoHoy(), ia.topeDia(), mes, ia.topeMes(), mes.multiply(BigDecimal.valueOf(hoy.lengthOfMonth())).divide(BigDecimal.valueOf(hoy.getDayOfMonth()), 2, java.math.RoundingMode.HALF_UP), xs);

@@ -29,6 +29,11 @@ public class Propiedades {
     public record Parecida(long id, String clave, String titulo, String zona, BigDecimal precio, String moneda, String operacion, String fotoUrl, List<String> razones) { }
     /** de21: viene de 21Online; si no, se capturó en Salvia. leida: la última vez que se vio allá. registroDesde: antes de esa fecha no se conocen cambios. */
     public record Detalle(List<Precio> precios, Instant registroDesde, boolean de21, Instant leida, List<Parecida> parecidas) { }
+    public record Publico(@NotNull Boolean publico) { }
+    /** Si el precio se le puede decir a un cliente. 21Online ya no lo informa: lo confirma una persona. */
+    @PreAuthorize(Api.MANDA) @PutMapping("/propiedades/{id}/precio") public void precio(@PathVariable Long id, @Valid @RequestBody Publico x, @AuthenticationPrincipal Usuario u) {
+        if (jdbc.update("update propiedad set precio_oculto = ?, precio_oculto_de = 'PERSONA' where id = ? and prueba = ?", !x.publico, id, u.prueba) == 0) throw new IllegalArgumentException("Esa propiedad no existe"); jdbc.update("insert into auditoria(quien, accion, objeto, detalle, en) values (?, 'PRECIO_PUBLICO', ?, ?, now())", u.nombre, "propiedad " + id, x.publico ? "se puede decir" : "no se publica");
+    }
     public record Revision(@NotNull @Pattern(regexp = "POR_REVISAR|REVISADA|DESCARTADA") String estado) { }
 
     @GetMapping("/propiedades") public List<Vista> todas(@AuthenticationPrincipal Usuario u) {

@@ -58,4 +58,18 @@ class Aplicador21Test extends Base {
         persona("m1", "Ana Uno", "7770000001", "Active"); for (int i = 1; i < 4; i++) caso("l" + i, "m1", "777111000" + i, "Nuevo", null); aplicador.aplicar(listo); jdbc.update("update espejo21 set llave = 'z' || llave, datos = jsonb_set(datos, '{LeadKey}', to_jsonb('z' || llave)) where tipo = 'Lead'");
         aplicador.aplicar(listo); assertThat(leads.count()).isEqualTo(3); assertThat(aplicador.estado().get("Prospectos")).contains("se duplicarían");
     }
+
+    // ---- Fotos y precio cuando la API anterior ya no está
+    void medios(String k, String... xs) { jdbc.update("update espejo21 set datos = jsonb_set(datos, '{Media}', ?::jsonb) where llave = ?", "[" + String.join(",", Arrays.stream(xs).map(x -> { String[] y = x.split(" "); return "{\"MediaCategory\":\"" + y[0] + "\",\"MediaURL\":\"https://cdn.example/media/properties/" + FOTO + "1/" + y[1] + "\"}"; }).toList()) + "]", k); }
+    List<String> se(Long id) { return jdbc.queryForList("select origen from foto where propiedad_id = ? and retirada_en is null order by orden", String.class, id); }
+    @Test void lasFotosOficialesEntranSinBorrarLasDeAntes() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); medios("700001", "photo a.jpg", "floorplan plano.jpg", "photo b.jpg"); aplicador.aplicar(listo); Long id = de("700001--656").id; assertThat(se(id)).as("los planos no son fotos").hasSize(2).noneMatch(u -> u.contains("plano"));
+        medios("700001", "photo c.jpg", "photo b.jpg"); aplicador.aplicar(listo); assertThat(se(id)).hasSize(2).first().asString().endsWith("c.jpg"); assertThat(jdbc.queryForObject("select count(*) from foto", Integer.class)).as("la que salió se guarda").isEqualTo(3); assertThat(de("700001--656").fotoUrl).endsWith("c.jpg"); medios("700001"); aplicador.aplicar(listo); assertThat(se(id)).as("vacío no las quita").hasSize(2);
+        jdbc.update("delete from foto"); for (int i = 0; i < 2; i++) jdbc.update("insert into foto(propiedad_id, orden, origen, url) values (?, ?, ?, 'https://res.example/x.jpg')", id, i, "https://cdn.vieja.example/uploads/" + i + ".jpg"); medios("700001", "photo a.jpg", "photo b.jpg"); aplicador.aplicar(listo); assertThat(se(id)).as("son las mismas: no se vuelven a subir").allMatch(u -> u.contains("uploads"));
+        medios("700001", "photo a.jpg", "photo b.jpg", "photo d.jpg"); aplicador.aplicar(listo); assertThat(se(id)).hasSize(3).noneMatch(u -> u.contains("uploads")); assertThat(jdbc.queryForObject("select count(*) from foto where retirada_en is not null", Integer.class)).isEqualTo(2);
+    }
+    @Test void siNoSeSabeSiElPrecioSePublicaNoSeOfreceHastaQueAlguienLoConfirme() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656")).satisfies(p -> { assertThat(p.precioOculto).isTrue(); assertThat(p.precioOcultoDe).isEqualTo("SIN_DATO"); assertThat(p.precio).isEqualByComparingTo("3500000"); });
+        jdbc.update("update propiedad set precio_oculto = false, precio_oculto_de = 'PERSONA'"); casa("700001", "m1", "Ana Uno", 3600000, 1); aplicador.aplicar(listo); assertThat(de("700001--656")).satisfies(p -> { assertThat(p.precioOculto).isFalse(); assertThat(p.precioOcultoDe).isEqualTo("PERSONA"); assertThat(p.precio).isEqualByComparingTo("3600000"); });
+    }
 }

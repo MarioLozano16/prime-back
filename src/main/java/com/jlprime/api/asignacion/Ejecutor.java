@@ -41,7 +41,7 @@ public class Ejecutor {
         if (a.id.equals(x.asesorId())) { fin(o, "RESPONSABLE_CONFIRMADO", "21Online confirma que lo tiene " + a.nombre); return true; }
         if (o.estado.equals("VERIFICANDO")) { if (jdbc.queryForObject("select ordenada_en < ? from asignacion where id = ?", Boolean.class, Timestamp.from(ahora.minus(Duration.ofMinutes(15))), o.id)) fin(o, "ERROR_DEFINITIVO", "No se pudo confirmar: revísenlo en 21Online. No se vuelve a intentar"); else espera(o, "VERIFICANDO", "Todavía no se confirma"); return true; }
         Asesor era = o.actual == null ? null : asesores.findAll().stream().filter(z -> o.actual.equals(z.externoId)).findFirst().orElse(null);
-        if (x.atiende() || !Objects.equals(x.asesorId(), era == null ? null : era.id)) { fin(o, "CAMBIO_MANUAL", x.atiende() ? "Una persona ya lo atiende: no se toca" : "Alguien lo cambió antes: se respeta"); return true; }
+        if (x.atiende() || !Objects.equals(x.asesorId(), era == null ? null : era.id)) { fin(o, x.atiende() ? "CAMBIO_MANUAL_CONFIRMADO" : "CAMBIO_RESPONSABLE_DETECTADO", x.atiende() ? "Una persona ya lo atiende: no se toca" : "Cambió de responsable antes: se respeta"); return true; }
         if (falta() != null || jdbc.update("update asignacion set ejecuciones = ejecuciones + 1 where id = ? and ejecuciones = 0 and estado = 'ASIGNANDO'", o.id) == 0) { espera(o, "VERIFICANDO", "Se detuvo antes de asignar"); return true; }
         try { destino.asignar(o.lead, a); } catch (RuntimeException e) { espera(o, "VERIFICANDO", "No se sabe si 21Online lo cambió: se va a comprobar"); return true; }
         try { x = ver(o); } catch (Destino21.Error e) { x = null; }

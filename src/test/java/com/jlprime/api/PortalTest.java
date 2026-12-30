@@ -97,4 +97,17 @@ class PortalTest extends Base {
         assertThat(Cloudinary.direccion(x, "", k, "nube")).isEqualTo(todo); assertThat(Cloudinary.direccion("cloudinary://1:2@otra", k, x, "nube")).isEqualTo("cloudinary://1:2@otra");
         assertThat(Cloudinary.direccion(k, "", "", "nube")).isEmpty(); assertThat(Cloudinary.direccion("", k, k, "nube")).isEmpty(); assertThat(new Cloudinary(todo, jdbc, "http://x").listo()).isTrue();
     }
+
+    // ---- La API oficial es la única fuente
+    @Autowired com.jlprime.api.c21.Cloudinary nube; @Autowired org.springframework.transaction.support.TransactionTemplate tx;
+    @Test void delSitioSoloSeTomaElEnlaceSinAbrirNingunaFicha() {
+        Propiedad p = propiedad("GI-1", null), q = propiedad("GI-2", null); p.origenId = id(1); q.origenId = id(2); propiedades.saveAll(List.of(p, q)); prohibido = true; paginas.put("GI-1", "x");
+        new Portal(new Config(null, null, null, false, null, null, false, null, null, new Config.C21(false, null, null, "656"), base, null), propiedades, importador, jdbc, tx, reloj, nube).vuelta();
+        assertThat(visitas).isZero(); assertThat(propiedades.findById(p.id).orElseThrow().fichaUrl).isEqualTo(base + "/propiedad/GI-1"); assertThat(propiedades.findById(q.id).orElseThrow().fichaUrl).as("si no está publicada no se inventa").isNull(); assertThat(propiedades.count()).isEqualTo(2);
+    }
+    @Test void laApiAnteriorNoCorreSiNadieLaEnciende() {
+        var vieja = org.mockito.Mockito.mock(Anterior.class); var t = new com.jlprime.api.reparto.Tareas(motor, citas, null, null, null, reloj, null, null, wa, null, null, vieja, null, null, null, null, null, avisos); t.anterior(); org.mockito.Mockito.verifyNoInteractions(vieja);
+        org.springframework.test.util.ReflectionTestUtils.setField(t, "antiguas", true); t.anterior(); org.mockito.Mockito.verify(vieja).vuelta(); assertThat(alertas.findAll()).as("encenderla deja constancia").anyMatch(a -> a.tipo.equals("API_ANTERIOR"));
+    }
+    @Autowired com.jlprime.api.reparto.Datos avisos;
 }

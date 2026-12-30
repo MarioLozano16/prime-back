@@ -13,5 +13,7 @@ import java.util.UUID;
     public Integer recamaras;
     public Long captadorId;
     public boolean prueba, precioOculto;
+    /** Quién dijo si el precio se publica. SIN_DATO: nadie; mientras tanto no se le dice a un cliente. */
+    public String precioOcultoDe = "PERSONA";
     public Instant actualizadaEn = Instant.now();
 }

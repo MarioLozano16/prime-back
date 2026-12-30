@@ -13,7 +13,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.ObjectMapper;
 
-/** 21Online con una fuente y un servidor inventados: su API real todavía no se conoce. */
+/** Lo que se dice de la conexión con 21Online, y el cliente de la API anterior, que se queda apagado. */
 class C21Test extends Base {
     @Autowired Sincronizador c21; @Autowired Importador importador; @Autowired Herramientas manos; final ObjectMapper json = new ObjectMapper();
     static Map<String, String> fila(String id, String precio, String estado) {
@@ -22,23 +22,9 @@ class C21Test extends Base {
     }
     Object usa(Lead l, String h, Map<String, ?> a) { return manos.ejecutar(h, json.valueToTree(a), l); }
 
-    @Test void sincronizaSoloLoNuevoSinDuplicarYRetomaTrasUnFallo() {
-        List<Instant> desde = new ArrayList<>(); Instant primera = reloj.t;
-        Fuente21 dos = (d, p) -> { desde.add(d); return p == null ? new Fuente21.Pagina(List.of(fila("a", "3000000", "Activo"), fila("b", "2000000", "Activo")), "2") : new Fuente21.Pagina(List.of(fila("b", "2100000", "Activo")), null); };
-        c21.sincronizar(dos); assertThat(propiedades.count()).isEqualTo(2); assertThat(propiedades.findByClaveIgnoreCase("b--656").orElseThrow().precio).isEqualByComparingTo("2100000"); assertThat(desde).containsExactly(null, null);
-        pasan(60); c21.sincronizar((d, p) -> { if (p != null) throw new Cliente21.Error("21Online respondió 503"); return new Fuente21.Pagina(List.of(fila("a", "1", "Cancelado")), "2"); });
-        assertThat(propiedades.findByClaveIgnoreCase("a--656").orElseThrow().estado).isEqualTo("ACTIVA");                                      // a medias no se aplica nada
-        assertThat(jdbc.queryForObject("select resultado from sincronizacion where not bien", String.class)).isEqualTo("21Online respondió 503");
-        pasan(60); c21.sincronizar((d, p) -> { desde.add(d); return new Fuente21.Pagina(List.of(fila("a", "1", "Cancelado")), null); });
-        assertThat(desde.getLast()).isEqualTo(primera.minusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.MICROS)); assertThat(propiedades.count()).isEqualTo(2); assertThat(propiedades.findByClaveIgnoreCase("a--656").orElseThrow().estado).isEqualTo("CANCELADA");
-        c21.sincronizar((d, p) -> new Fuente21.Pagina(List.of(), "x")); assertThat(jdbc.queryForObject("select count(*) from sincronizacion where resultado like 'La paginación%'", Integer.class)).isEqualTo(1);
-    }
-    @Test void apagadaDeFabricaYDiceQueFalta() {
-        c21.vuelta(); assertThat(importador.ultima(null)).isEmpty();
-        assertThat(c21.estado(true).toString()).contains("listo=false", "C21_ENABLED", "C21_API_KEY");
-    }
+    @Test void sinCredencialOficialNoEstaConectadaYNoPideLaAntigua() { assertThat(c21.estado(true).toString()).contains("listo=false", "C21_LAT_CLIENT_ID", "C21_LAT_CLIENT_SECRET").doesNotContain("C21_API_KEY", "C21_ENABLED"); assertThat(importador.ultima(null)).isEmpty(); }
     @Test void laIaAvisaCuandoElInventarioEsViejoYOfreceHorasLibres() {
-        Asesor uno = asesor("Asesora Uno", "7770000001"); guardia(uno, "2026-12-16"); c21.sincronizar((d, p) -> new Fuente21.Pagina(List.of(fila("a", "3000000", "Activo")), null));
+        Asesor uno = asesor("Asesora Uno", "7770000001"); guardia(uno, "2026-12-16"); importador.aplicar(List.of(fila("a", "3000000", "Activo")), null, "EXCEL", reloj.t, null);
         Lead l = llega("7771110009", "Busco casa en Burgos", null); Map<String, String> q = Map.of("operacion", "VENTA", "zona", "Burgos");
         assertThat(usa(l, "buscar_propiedades", q).toString()).contains("a--656").doesNotContain("Dato de hace");
         pasan(49 * 60); assertThat(usa(l, "buscar_propiedades", q).toString()).contains("Dato de hace 2 día(s)");

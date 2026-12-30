@@ -51,6 +51,9 @@ public class Calidad {
             + "select count(*) from u left join era using (registro) where era.estado is distinct from u.estado", Integer.class, xs, r.id(), r.id(), r.categoria(), r.prioridad(), ahora(), ahora());
         int cerradas = jdbc.update("with era as (select id, estado from calidad_incidencia where regla = ? and estado in ('POR_REVISAR','EN_REVISION') and registro not in (select registro from jsonb_to_recordset(?::jsonb) t(registro text))), u as (update calidad_incidencia c set estado = 'RESUELTA', resuelta_en = ? from era where c.id = era.id) "
             + "insert into calidad_cambio(incidencia_id, antes, despues, nota, quien, en) select id, estado, 'RESUELTA', 'Ya no se detecta: se corrigió o el registro dejó de estar activo', 'Salvia', ? from era", r.id(), xs, ahora(), ahora());
+        // La causa y la asesora se vuelven a mirar siempre: pueden cambiar aunque la evidencia sea la misma.
+        jdbc.update("update calidad_incidencia c set causa = x.causa, asesora = x.asesora, comprobada_en = ? from (select i.id, " + Causa.cual(r.id()) + " causa, coalesce(e.datos->>'PrimaryMemberKey', e.datos->>'AssignedMemberKey', e.datos->>'ListAgentKey', a.externo_id, case when i.regla = 'ASESOR_BAJA_CON_PROSPECTOS' then i.registro end) asesora from calidad_incidencia i left join espejo21 e on e.tipo = case i.categoria when 'CLIENTE' then 'Client' when 'PROSPECTO' then 'Lead' when 'PROPIEDAD' then 'Property' end and e.llave = regexp_replace(i.registro, '--\\d+$', '') "
+            + "left join asesor a on a.id = case i.categoria when 'ASESOR' then i.ficha when 'PROPIEDAD' then (select captador_id from propiedad where id = i.ficha) end where i.regla = ? and i.estado <> 'RESUELTA') x where c.id = x.id", ahora(), r.id());
         return new int[]{nuevas, cerradas};
     }
 }

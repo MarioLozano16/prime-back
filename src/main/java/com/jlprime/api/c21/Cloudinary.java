@@ -47,14 +47,25 @@ public class Cloudinary {
         jdbc.update("delete from foto where propiedad_id = ? and origen like 'https://%' and not (origen = any(?))", ps -> { ps.setLong(1, id); ps.setArray(2, ps.getConnection().createArrayOf("text", origenes.toArray())); });
         jdbc.update("update propiedad set foto_url = (select coalesce(url, origen) from foto where propiedad_id = ? order by orden, id limit 1) where id = ?", id, id);
     }
+    /**
+     * Las de la API oficial. Nada se borra: las que salen dejan de enseñarse. Si solo hay fotos heredadas de la API anterior y las oficiales no son más, se quedan las heredadas: son las mismas y volver a subirlas gasta Cloudinary.
+     * shortcut: si 21Online sustituye fotos de una heredada sin aumentar el número, no se nota; se resuelve subiendo de nuevo todas.
+     */
+    void oficiales(Long id, List<String> urls) {
+        if (urls.isEmpty()) return; List<String> hay = jdbc.queryForList("select origen from foto where propiedad_id = ? and origen like 'https://%' and retirada_en is null order by orden, id", String.class, id);
+        if (hay.equals(urls) || !hay.isEmpty() && hay.stream().noneMatch(u -> u.contains("/media/properties/")) && urls.size() <= hay.size()) return;
+        for (int i = 0; i < urls.size(); i++) jdbc.update("insert into foto(propiedad_id, orden, origen) values (?,?,?) on conflict (propiedad_id, origen) do update set orden = excluded.orden, retirada_en = null", id, i, urls.get(i));
+        jdbc.update("update foto set retirada_en = now() where propiedad_id = ? and retirada_en is null and origen like 'https://%' and not (origen = any(?))", ps -> { ps.setLong(1, id); ps.setArray(2, ps.getConnection().createArrayOf("text", urls.toArray())); });
+        jdbc.update("update propiedad set foto_url = (select coalesce(url, origen) from foto where propiedad_id = ? and retirada_en is null order by orden, id limit 1) where id = ?", id, id);
+    }
     /** Las que ya están en Cloudinary, en JPG y de un tamaño que WhatsApp acepta. */
-    public List<String> paraEnviar(Long propiedad, int n) { return jdbc.queryForList("select url from foto where propiedad_id = ? and url is not null order by orden, id limit ?", String.class, propiedad, n).stream().map(u -> u.replace("/image/upload/", "/image/upload/c_limit,w_1600,q_auto,f_jpg/")).toList(); }
+    public List<String> paraEnviar(Long propiedad, int n) { return jdbc.queryForList("select url from foto where propiedad_id = ? and url is not null and retirada_en is null order by orden, id limit ?", String.class, propiedad, n).stream().map(u -> u.replace("/image/upload/", "/image/upload/c_limit,w_1600,q_auto,f_jpg/")).toList(); }
     /** Claves de lo que se ofrece sin una sola foto. */
     public List<String> sinFotos() { return jdbc.queryForList("select clave from propiedad p where estado = 'ACTIVA' and not prueba and foto_url is null and not exists (select 1 from foto where propiedad_id = p.id) order by clave", String.class); }
-    public List<String> de(Long propiedad) { return jdbc.queryForList("select coalesce(url, origen) from foto where propiedad_id = ? order by orden", String.class, propiedad); }
+    public List<String> de(Long propiedad) { return jdbc.queryForList("select coalesce(url, origen) from foto where propiedad_id = ? and retirada_en is null order by orden", String.class, propiedad); }
     public Map<String, Object> estado(boolean conDatos) {
         Map<String, Object> m = new LinkedHashMap<>(); m.put("listo", listo()); m.put("faltan", listo() ? List.of() : List.of("CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"));
-        if (conDatos) jdbc.query("select count(*), count(url) from foto", rs -> { m.put("fotos", rs.getLong(1)); m.put("guardadas", rs.getLong(2)); });
+        if (conDatos) jdbc.query("select count(*), count(url) from foto where retirada_en is null", rs -> { m.put("fotos", rs.getLong(1)); m.put("guardadas", rs.getLong(2)); });
         if (conDatos) m.put("sinFotos", sinFotos());
         return m;
     }
@@ -62,7 +73,7 @@ public class Cloudinary {
     public void vuelta() {
         if (!listo() || Instant.now().isBefore(hasta)) return;
         record F(long id, long propiedad, String origen) { }
-        List<F> fs = jdbc.query("select id, propiedad_id, origen from foto where url is null and intentos < ? order by orden, id limit 20", (rs, i) -> new F(rs.getLong(1), rs.getLong(2), rs.getString(3)), INTENTOS); if (fs.isEmpty()) return;
+        List<F> fs = jdbc.query("select id, propiedad_id, origen from foto where url is null and retirada_en is null and intentos < ? order by orden, id limit 20", (rs, i) -> new F(rs.getLong(1), rs.getLong(2), rs.getString(3)), INTENTOS); if (fs.isEmpty()) return;
         int bien = 0;
         for (F f : fs) try {
             String u = subir(f.origen, "jlprime/propiedades/" + f.propiedad + "/" + sha("SHA-256", f.origen).substring(0, 20)); bien++;
@@ -80,7 +91,7 @@ public class Cloudinary {
         if (!listo()) throw new IllegalArgumentException("Falta conectar Cloudinary");
         String h = HexFormat.of().formatHex(b, 0, Math.min(12, b.length)), tipo = h.startsWith("ffd8ff") ? "jpeg" : h.startsWith("89504e47") ? "png" : h.startsWith("52494646") && h.endsWith("57454250") ? "webp" : null;
         if (tipo == null) throw new IllegalArgumentException("Solo se aceptan fotos JPG, PNG o WebP");
-        if (jdbc.queryForObject("select count(*) from foto where propiedad_id = ?", Integer.class, propiedad) >= 40) throw new IllegalArgumentException("Esa propiedad ya tiene 40 fotos");
+        if (jdbc.queryForObject("select count(*) from foto where propiedad_id = ? and retirada_en is null", Integer.class, propiedad) >= 40) throw new IllegalArgumentException("Esa propiedad ya tiene 40 fotos");
         String datos = Base64.getEncoder().encodeToString(b), huella = sha("SHA-256", datos), u;
         try { u = subir("data:image/" + tipo + ";base64," + datos, "jlprime/propiedades/" + propiedad + "/" + huella.substring(0, 20)); }
         catch (RestClientException e) { LOG.warn("Cloudinary no guardó una foto: {}", e instanceof RestClientResponseException r ? r.getStatusCode().value() : e.getClass().getSimpleName()); throw new IllegalArgumentException("Cloudinary no aceptó la foto. Intente otra vez"); }

@@ -21,9 +21,9 @@ import tools.jackson.databind.*;
 @Component
 public class Coincidencias {
     /** faltan: lo que la ficha no dice. preguntar: lo que el cliente no ha dicho. cambio: ya se había revisado, con otro precio o pidiendo otra cosa. */
-    public record Coincidencia(long leadId, String cliente, String asesora, String busca, List<String> preguntar, Instant preferencia, String vigencia, long propiedadId, String clave, String titulo, String zona, BigDecimal precio, String moneda, String operacion,
+    public record Coincidencia(long leadId, String cliente, String asesora, String busca, List<String> preguntar, Instant preferencia, String vigencia, boolean supuesto, long propiedadId, String clave, String titulo, String zona, BigDecimal precio, String moneda, String operacion,
                                List<String> razones, List<String> noCumple, List<String> faltan, String estado, String quien, Instant revisadaEn, boolean cambio) { }
-    public record DelCliente(String busca, List<String> preguntar, Instant preferencia, String vigencia, int total, int porRevisar, List<Coincidencia> cumplen, List<Coincidencia> casi) { }
+    public record DelCliente(String busca, List<String> preguntar, Instant preferencia, String vigencia, boolean supuesto, int total, int porRevisar, List<Coincidencia> cumplen, List<Coincidencia> casi) { }
     public record DeLaPropiedad(int total, int porRevisar, int antiguas, List<Coincidencia> cumplen, List<Coincidencia> casi) { }
     public record Pendientes(long porRevisar, long clientes, long propiedades, Instant calculadoEn) { }
 
@@ -36,10 +36,10 @@ public class Coincidencias {
     public Coincidencias(JdbcTemplate jdbc, OrigenSalvia origen, Reloj reloj, ObjectMapper json) { this.jdbc = jdbc; this.origen = origen; this.reloj = reloj; this.json = json; }
 
     public DelCliente delCliente(long lead, boolean prueba) {
-        List<Casa> casas = origen.casas(prueba); Busca b = buscan(casas, prueba, lead, null).stream().findFirst().orElse(null); if (b == null) return new DelCliente(null, List.of(), null, null, 0, 0, List.of(), List.of());
+        List<Casa> casas = origen.casas(prueba); Busca b = buscan(casas, prueba, lead, null).stream().findFirst().orElse(null); if (b == null) return new DelCliente(null, List.of(), null, null, false, 0, 0, List.of(), List.of());
         Map<Long, Revision> vistas = revisiones("lead_id", lead, "propiedad_id"); List<Coincidencia> si = new ArrayList<>(), casi = new ArrayList<>();
         for (Hallazgo h : ordenadas(casas.stream().map(c -> evalua(b, c)).filter(Objects::nonNull), b)) (h.difiere().isEmpty() ? si : casi).add(vista(b, h, vistas.get(h.casa().p().id)));
-        return new DelCliente(Formato.filtros(b.f), b.preguntar, b.cuando, vigencia(b), si.size(), pendientes(si), corta(si, MUESTRA), corta(casi, CASI));
+        return new DelCliente(Formato.filtros(b.f), b.preguntar, b.cuando, vigencia(b), b.supuesto, si.size(), pendientes(si), corta(si, MUESTRA), corta(casi, CASI));
     }
     /** asesor: solo sus clientes; vacío, los de todos. */
     public DeLaPropiedad deLaPropiedad(long id, boolean prueba, Long asesor) {
@@ -80,7 +80,7 @@ public class Coincidencias {
     }
     private Coincidencia vista(Busca b, Hallazgo h, Revision r) {
         Propiedad p = h.casa().p(); boolean vale = r != null && r.huella.equals(huella(b, p));
-        return new Coincidencia(b.lead, b.cliente, b.asesora, Formato.filtros(b.f), b.preguntar, b.cuando, vigencia(b), p.id, p.clave, p.titulo, p.zona, p.precio, p.moneda, p.operacion, dicho(h.razones(), b), dicho(h.difiere(), b), h.porConfirmar(), vale ? r.estado : "POR_REVISAR", vale ? r.quien : null, vale ? r.en : null, r != null && !vale);
+        return new Coincidencia(b.lead, b.cliente, b.asesora, Formato.filtros(b.f), b.preguntar, b.cuando, vigencia(b), b.supuesto, p.id, p.clave, p.titulo, p.zona, p.precio, p.moneda, p.operacion, dicho(h.razones(), b), dicho(h.difiere(), b), h.porConfirmar(), vale ? r.estado : "POR_REVISAR", vale ? r.quien : null, vale ? r.en : null, r != null && !vale);
     }
     private static List<String> dicho(List<String> xs, Busca b) {
         return xs.stream().map(x -> !b.supuesto ? x.replace("tu presupuesto", "su presupuesto") : switch (x) { case "dentro de tu presupuesto" -> "precio parecido al de la propiedad por la que preguntó"; case "pasa de tu presupuesto" -> "cuesta más que la propiedad por la que preguntó"; case "cuesta menos del mínimo" -> "cuesta bastante menos que la propiedad por la que preguntó"; default -> x; }).toList();
