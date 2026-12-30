@@ -1,6 +1,9 @@
 # Estado actual
 
-29 de diciembre de 2026.
+30 de diciembre de 2026.
+
+- La API oficial es la única fuente de 21Online. La anterior solo corre si alguien enciende `C21_LEGACY_ENABLED`.
+- Robot de asignaciones: publicado sin poder escribir en 21Online. Ver `ROBOT.md`.
 
 - API: `https://jlprime-api.onrender.com` (plan `0.5c-512mb`, de pago: ya no se duerme).
 - CRM: `https://prime-front-drab.vercel.app`. Sin entrada de demostración ni datos ficticios desde el 29-dic-2026.
