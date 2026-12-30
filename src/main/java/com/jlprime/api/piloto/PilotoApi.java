@@ -60,6 +60,7 @@ public class PilotoApi {
     /** Alguien vio en 21Online que quedó asignado, o que la asesora recibió el aviso. */
     @PostMapping("/entregas/{id}/comprobar") public void comprobar(@PathVariable long id, @Valid @RequestBody Comprobada x, @AuthenticationPrincipal Usuario u) { canalizador.comprobar(id, x.estado, u.nombre); d.auditar(u, "PILOTO_ENTREGA", x.estado, String.valueOf(id)); }
     @PostMapping("/casos/{id}/reanudar") public void reanudar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.reanudar(id, u.nombre); d.auditar(u, "PILOTO_REANUDA", String.valueOf(id), ""); }
+    @PostMapping("/casos/{id}/mensajes/{mensaje}/automatico") public void automatico(@PathVariable long id, @PathVariable long mensaje, @AuthenticationPrincipal Usuario u) { piloto.automatico(id, mensaje, u.nombre); d.auditar(u, "PILOTO_AUTOMATICO", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/pausar") public void pausar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.pausar(id, u.nombre); d.auditar(u, "PILOTO_PAUSA", String.valueOf(id), ""); }
     @GetMapping("/fichas/{clave}") public ResponseEntity<byte[]> ficha(@PathVariable String clave) {
         Propiedad p = propiedades.porClave(clave).filter(x -> Recomendador.impedimento(x) == null).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no se puede ofrecer"));

@@ -21,7 +21,7 @@ import tools.jackson.databind.*;
 
 /** El piloto en el número institucional, con Zernio y OpenAI de mentira. Los números de los nombres son los de la lista de 40 escenarios. */
 @TestPropertySource(properties = {"jlprime.zernio.enabled=true", "jlprime.zernio.pilot-enabled=true", "jlprime.zernio.send-enabled=true", "jlprime.zernio.api-key=falsa", "jlprime.zernio.account-id=cta", "jlprime.zernio.profile-id=perfil",
-        "jlprime.zernio.numero=+52 1 777 000 0099", "jlprime.zernio.test-phone=+52 777 555 4321", "jlprime.zernio.pausa-ms=0", "jlprime.c21.asignar=true"})
+        "jlprime.zernio.numero=+52 1 777 000 0099", "jlprime.zernio.test-phone=+52 777 555 4321", "jlprime.zernio.pausa-ms=0", "jlprime.zernio.a-la-vez=1", "jlprime.c21.asignar=true"})
 @SuppressWarnings("unchecked") class PilotoZernioTest extends Base {
     static final String YO = "5217775554321", CONV = "conv1";
     @Autowired Piloto piloto; @Autowired Permiso permiso; @Autowired ObjectMapper json; @MockitoBean Zernio z; @MockitoSpyBean Ficha ficha; @MockitoSpyBean com.jlprime.api.c21.Cloudinary fotos; @MockitoSpyBean Destino21 destino;
@@ -29,7 +29,7 @@ import tools.jackson.databind.*;
     Map<String, Object> cuenta, conversacion; int n; Runnable alEnviar = () -> { };
 
     @BeforeEach void preparar() {
-        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false, dueno = null, hasta = null, alcance = 'PILOTO', abierto_desde = null, cambios_desde = null"); otros.clear(); cambian.clear();
+        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("delete from piloto_automatico"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false, dueno = null, hasta = null, alcance = 'PILOTO', abierto_desde = null, cambios_desde = null"); otros.clear(); cambian.clear();
         chat.clear(); salio.clear(); diag.clear(); claves.clear(); guion.clear(); vistos.clear(); modelos.clear(); n = 0; alEnviar = () -> { };
         cuenta = new HashMap<>(Map.of("id", "cta", "platform", "whatsapp", "profileId", "perfil", "username", "+52 1 777 000 0099")); conversacion = new HashMap<>(Map.of("id", CONV, "platform", "whatsapp", "accountId", "cta", "platformConversationId", YO, "participantId", YO));
         when(z.cuenta("cta")).thenAnswer(i -> json.valueToTree(cuenta)); when(z.conversacion(any(), any())).thenAnswer(i -> json.valueToTree(conversacion)); when(z.buscar(any(), any())).thenAnswer(i -> json.valueToTree(Map.of("data", List.of(conversacion))));
@@ -501,6 +501,29 @@ import tools.jackson.databind.*;
     @Test void a07_soloRedactaYAlEncenderNoContestaLoViejo() {
         abre(); piloto.modo("OBSERVA", "D"); pasa(1); llegaDe(UNA, "incoming", "Hola"); vueltas(); assertThat(aQuien).isEmpty(); assertThat(jdbc.queryForObject("select count(*) from piloto_envio where estado = 'BORRADOR'", Long.class)).isEqualTo(1L);
         piloto.modo("RESPONDE", "D"); vueltas(); assertThat(aQuien).isEmpty(); llegaDe(UNA, "incoming", "¿Me ayudan?"); vueltas(); assertThat(aQuien).hasSize(1); assertThat(aQuien.getFirst()).contains("Aviso de privacidad");
+    }
+    @Test void a09_laVisitaYLaPropiedadQuedanEnElResumenYElDiaNoEsElPlazo() {
+        prende(); ia(busca(3), presenta()); dice("casa en Palmira, 3 recámaras, hasta 3.8"); String segunda = jdbc.queryForObject("select split_part(p.clave, '--', 1) from piloto_opcion o join propiedad p on p.id = o.propiedad_id where numero = 2", String.class);
+        // Lo que hizo la IA el 30-dic: el sábado como plazo, y entrega sin registrar propiedad ni visita.
+        ia(usa("registrar_perfil", Map.of("plazo", "sábado por la mañana"), "entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "Quiere ver la segunda"), "responder_cliente", Map.of("mensaje", "Ya registré su solicitud.")),
+            usa("reaccionar", Map.of("numero", 2, "reaccion", "FAVORITA"), "solicitar_cita", Map.of("accion", "SOLICITAR", "lugar", "PROPIEDAD", "cuando", "sábado por la mañana"), "responder_cliente", Map.of("mensaje", "Ya registré su solicitud para que un asesor le dé seguimiento.")));
+        dice("Me gustó la segunda, ¿puedo verla el sábado en la mañana? Prefiero una persona"); assertThat(vistos.getLast()).contains("La visita no quedó registrada"); assertThat(estado()).isEqualTo("ENTREGADO"); assertThat(perfil()).doesNotContain("plazo");
+        String r = jdbc.queryForObject("select resumen from piloto_caso", String.class); assertThat(r).contains("Visita solicitada, sin confirmar: propiedad " + segunda + "; para sábado por la mañana", "Le gustaron: " + segunda).doesNotContain("Plazo");
+        assertThat(jdbc.queryForObject("select nota from piloto_canalizacion", String.class)).contains("• ID: " + segunda, "Confirmar la visita", "Falta preguntarle: forma de pago, plazo");
+        ia(usa("solicitar_cita", Map.of("accion", "REPROGRAMAR", "lugar", "PROPIEDAD", "cuando", "domingo a las 12"), "registrar_perfil", Map.of("plazo", "en tres meses"), "responder_cliente", Map.of("mensaje", "Anoté el cambio."))); dice("mejor el domingo a las 12; compraría en tres meses");
+        assertThat(jdbc.queryForObject("select resumen from piloto_caso", String.class)).contains("para domingo a las 12", "Plazo para comprar o vender: en tres meses");
+    }
+    @Test void a10_siPideUnaPersonaYNoSeSabeCualLaVisitaSeRegistraSinInventarla() {
+        prende(); var cita = usa("solicitar_cita", Map.of("accion", "SOLICITAR", "lugar", "PROPIEDAD", "cuando", "sábado"), "entregar", Map.of("motivo", "VISITA", "detalle", "Quiere visitar"), "responder_cliente", Map.of("mensaje", "Ya registré su solicitud.")); ia(cita, cita); dice("quiero ver la segunda el sábado");
+        assertThat(jdbc.queryForObject("select resumen from piloto_caso", String.class)).contains("propiedad por aclarar; para sábado"); assertThat(estado()).isEqualTo("ENTREGADO"); assertThat(salio).hasSize(1);
+    }
+    @Test void a11_loAutomaticoNoCallaAlBotYLaDudaSi() {
+        abre(); for (String via : List.of("broadcast", "workflow", "bulk-api")) otros.computeIfAbsent(UNA, k -> new ArrayList<>()).add(de(UNA, "wamid.a" + ++n, "outgoing", "Aviso", via)); llegaDe(UNA, "incoming", "Hola"); vueltas(); assertThat(aQuien).hasSize(1); assertThat(estado(UNA)).isEqualTo("IA");
+        String auto = "¡Hola %s! Le escribimos desde el WhatsApp de la oficina, en breve le atendemos."; otros.get(UNA).add(de(UNA, "wamid.t1", "outgoing", auto.formatted("Cliente"), "api")); llegaDe(UNA, "incoming", "¿Hay casas?"); vueltas(); assertThat(estado(UNA)).isEqualTo("HUMANO"); assertThat(aQuien).hasSize(1);
+        long caso = jdbc.queryForObject("select id from piloto_caso where conversacion_id = ?", Long.class, UNA), msj = jdbc.queryForObject("select id from piloto_mensaje where externo_id = 'wamid.t1'", Long.class); piloto.automatico(caso, msj, "D"); vueltas(); assertThat(aQuien).hasSize(2); assertThat(estado(UNA)).isEqualTo("IA");
+        otros.put(DOS, new ArrayList<>(List.of(de(DOS, "wamid.t2", "outgoing", auto.formatted("Cliente"), "api")))); llegaDe(DOS, "incoming", "Hola"); vueltas(); assertThat(estado(DOS)).isEqualTo("IA"); assertThat(aQuien).hasSize(3);
+        otros.get(DOS).add(de(DOS, "wamid.t3", "outgoing", "Con gusto", "api")); llegaDe(DOS, "incoming", "ok"); vueltas(); assertThat(estado(DOS)).isEqualTo("HUMANO"); assertThat(aQuien).hasSize(3);
+        long otro = jdbc.queryForObject("select id from piloto_caso where conversacion_id = ?", Long.class, DOS), corto = jdbc.queryForObject("select id from piloto_mensaje where externo_id = 'wamid.t3'", Long.class); assertThatThrownBy(() -> piloto.automatico(otro, corto, "D")).hasMessageContaining("muy corto");
     }
     @Test void a08_volverAlPilotoYElParoCallanATodos() {
         abre(); llegaDe(UNA, "incoming", "Hola"); piloto.paro(true, "D"); vueltas(); assertThat(aQuien).isEmpty(); assertThatThrownBy(() -> piloto.alcance("TODOS", "D")).hasMessageContaining("paro");

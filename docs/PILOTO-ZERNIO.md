@@ -19,8 +19,11 @@ Se elige en Inteligencia › Asistente comercial y se guarda en la base (`piloto
 
 Con **todos los clientes**:
 
-- Cada seis segundos pregunta a Zernio qué conversaciones cambiaron (`updatedSince`) y lee solo esas. Atiende una por una, primero la que más espera. Si una falla, se pausa sola y las demás siguen.
-- No entra donde ya escribió una persona, hasta que Dirección le devuelva la conversación. Un mensaje automático de 21Online que no sea el saludo conocido cuenta como de una persona.
+- Cada seis segundos pregunta a Zernio qué conversaciones cambiaron (`updatedSince`) y lee solo esas. Atiende hasta tres a la vez (`ZERNIO_A_LA_VEZ`), primero la que más espera, y nunca la misma en dos hilos. Hace como máximo 50 llamadas por minuto (`ZERNIO_POR_MINUTO`); las demás esperan turno. Si una falla, se pausa sola y las demás siguen.
+- No entra donde ya escribió una persona, hasta que Dirección le devuelva la conversación. Qué cuenta como automático:
+  - lo que Zernio marca como `broadcast`, `sequence`, `workflow`, `comment_automation` o `bulk-api`, o como agente de Meta;
+  - el saludo de la oficina y los textos que Dirección marcó con «Fue automático» (`piloto_automatico`), sin contar el nombre del cliente.
+  - 21Online manda todo como `api`, lo escriba alguien o no. Por eso, si el texto no es conocido, cuenta como de una persona.
 - No contesta lo que llegó antes de abrirlo o de encenderlo.
 - No atiende grupos, teléfonos del equipo ni conversaciones sin teléfono comprobable.
 - A un cliente nunca le llegan comandos ni diagnósticos (🧪): son solo del teléfono de prueba.

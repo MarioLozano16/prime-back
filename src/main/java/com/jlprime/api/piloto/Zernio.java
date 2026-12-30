@@ -22,9 +22,9 @@ public class Zernio {
         public boolean dudoso() { return codigo == 0 || codigo >= 500 || codigo == 409 && getMessage().contains("idempotency_conflict"); }
     }
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Zernio.class);
-    private final RestClient http, archivos; private final String llave; private final ObjectMapper json = new ObjectMapper();
-    public Zernio(@Value("${jlprime.zernio.api-key:}") String llave, @Value("${jlprime.zernio.url:https://api.zernio.com/v2}") String url) {
-        this.llave = llave.strip();
+    private final RestClient http, archivos; private final String llave; private final int porMinuto; private final ArrayDeque<Long> hechas = new ArrayDeque<>(); private final java.util.concurrent.locks.ReentrantLock fila = new java.util.concurrent.locks.ReentrantLock(true); private final ObjectMapper json = new ObjectMapper();
+    public Zernio(@Value("${jlprime.zernio.api-key:}") String llave, @Value("${jlprime.zernio.url:https://api.zernio.com/v2}") String url, @Value("${jlprime.zernio.por-minuto:50}") int porMinuto) {
+        this.llave = llave.strip(); this.porMinuto = porMinuto;
         var f = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build()); f.setReadTimeout(Duration.ofSeconds(30));
         http = RestClient.builder().requestFactory(f).baseUrl(url).build(); archivos = RestClient.builder().requestFactory(f).build();
     }
@@ -37,7 +37,7 @@ public class Zernio {
     /** Las conversaciones que cambiaron desde ese momento, de la más vieja a la más nueva. */
     public JsonNode cambios(String cuenta, String desde, String cursor) { return cursor == null ? leer("/conversations?accountId={a}&updatedSince={d}&include=referral&limit=100", cuenta, desde) : leer("/conversations?accountId={a}&updatedSince={d}&include=referral&limit=100&cursor={c}", cuenta, desde, cursor); }
     /** Los más nuevos primero. Leerlos no los marca como leídos. */
-    public JsonNode mensajes(String conversacion, String cuenta) { return leer("/conversations/{c}/messages?accountId={a}&sort=sent-desc&limit=50", conversacion, cuenta); }
+    public JsonNode mensajes(String conversacion, String cuenta) { return leer("/conversations/{c}/messages?accountId={a}&sort=sent-desc&include=metadata&limit=50", conversacion, cuenta); }
     public List<String> texto(String conversacion, String cuenta, String texto, String clave) { return enviar(Map.of("conversationId", conversacion, "accountId", cuenta, "message", texto), MediaType.APPLICATION_JSON, clave); }
     public List<String> imagen(String conversacion, String cuenta, String url, String pie, String clave) {
         var m = new LinkedHashMap<String, Object>(Map.of("conversationId", conversacion, "accountId", cuenta, "attachmentUrl", url, "attachmentType", "image")); if (!pie.isBlank()) m.put("message", pie);
@@ -62,7 +62,18 @@ public class Zernio {
         for (String k : List.of("warnings", "partialFailure")) if (!r.path(k).isMissingNode() && !r.path(k).isNull() && !(r.path(k).isArray() && r.path(k).isEmpty()) && !(r.path(k).isBoolean() && !r.path(k).asBoolean())) LOG.warn("Zernio aceptó un mensaje con reparos: {} {}", k, r.path(k).isArray() ? r.path(k).valueStream().map(x -> x.path("code").asString("?").replaceAll("[^a-z_]", "")).toList() : "");
         var ids = new LinkedHashSet<String>(); r.path("messageIds").forEach(x -> ids.add(x.asString(""))); ids.add(r.path("messageId").asString("")); ids.remove(""); return List.copyOf(ids);
     }
+    /** El límite es de todo el espacio de Zernio, 60 por minuto con una o dos cuentas: quien llega de más espera su turno. */
+    private void turno() {
+        fila.lock();
+        try {
+            for (long ya = System.nanoTime(); ; ya = System.nanoTime()) {
+                while (!hechas.isEmpty() && ya - hechas.peek() >= 60_000_000_000L) hechas.poll(); if (hechas.size() < porMinuto) { hechas.add(ya); return; }
+                Thread.sleep(Duration.ofNanos(60_000_000_000L - (ya - hechas.peek())).plusMillis(5));
+            }
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new Error("Se interrumpió la espera de Zernio", 429, true); } finally { fila.unlock(); }
+    }
     private JsonNode hacer(java.util.function.Supplier<String> x) {
+        turno();
         try { String r = x.get(); return json.readTree(r == null || r.isBlank() ? "{}" : r); }
         catch (RestClientResponseException e) {
             int c = e.getStatusCode().value(); String cual = "";

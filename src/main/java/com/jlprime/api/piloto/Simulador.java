@@ -79,7 +79,7 @@ public class Simulador {
         if (si.isEmpty()) x.add("Propiedades que le interesaron: ninguna confirmada"); else { x.add("Propiedades que le interesaron:"); for (Propiedad q : si) x.add("• ID: " + Recomendador.clave(q) + ", " + q.tipo + " en " + q.zona + ", " + (q.precioOculto ? "precio no público" : Recomendador.precio(q))); }
         x.add(Conversador.resumen(c, c.motivo(), opciones));
         x.add("Nivel de interés: " + (cita ? "Alto" : si.isEmpty() ? "Inicial" : "Medio")); x.add("Siguiente acción: " + (cita ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"));
-        var falta = new ArrayList<String>(); if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo"))) falta.add("presupuesto"); if (Recomendador.lista(p.get("zonas")).isEmpty()) falta.add("zona"); if (p.get("forma_pago") == null) falta.add("forma de pago"); if (p.get("plazo") == null) falta.add("para cuándo"); if (!falta.isEmpty()) x.add("Falta preguntarle: " + String.join(", ", falta));
+        var falta = new ArrayList<String>(); if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo"))) falta.add("presupuesto"); if (Recomendador.lista(p.get("zonas")).isEmpty()) falta.add("zona"); if (p.get("forma_pago") == null) falta.add("forma de pago"); if (p.get("plazo") == null) falta.add("plazo"); if (!falta.isEmpty()) x.add("Falta preguntarle: " + String.join(", ", falta));
         return String.join("\n", x);
     }
     /** Solo para el teléfono autorizado o el ensayo. Jamás para un cliente. */
