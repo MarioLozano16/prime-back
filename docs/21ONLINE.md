@@ -81,3 +81,14 @@ Contratada por Dirección ($200 MXN al mes por credencial). Variables `C21_LAT_C
 - El pase se pide en `https://api.genioinmobiliario.com/oauth2/token` con `client_credentials` (lo publica su `/.well-known/openid-configuration`). `Lat21` lo comprueba al arrancar y anota en los registros el resultado y los permisos, nunca la credencial.
 - Permisos de la credencial en pantalla: `properties:read`, `members:read`, `offices:read`, `properties:write`, `leads:write`, `media:write`, `members:internal`, `clients:read`. No aparece `leads:read`, ni nada sobre conversaciones, notas o avisos.
 - 21Online no publica las rutas ni los campos. Falta su documentación (solicitud #1010) para escribir la conexión de `Destino21`. No se prueban escrituras a ciegas: podrían duplicar prospectos o cambiar asesores.
+
+## Pantalla TV
+
+`GET /api/v1/tv` (ADMIN, DIRECCION u OFICINA, nunca la demostración) alimenta la página `/tv` del CRM. Lee solo la copia `espejo21`; no usa la API anterior ni escribe nada.
+
+- **Contadores**: cuántos prospectos vigentes hay hoy en cada etapa en 21Online, de todas las fechas. Una etapa vacía o desconocida va a «Otro». La API no da la fecha de cierre; por eso «Cerrado ganado» es el total y no el del mes.
+- **Asesora**: `AssignedMemberKey` del prospecto. «Por confirmar» si 21Online trae una clave sin nombre.
+- **Fecha de la tarjeta**: cuándo entró. La API no da el último seguimiento.
+- **Captaciones**: propiedades de la oficina con `OnMarketDate` del mes; si falta, el día en que aparecieron, salvo las de la primera carga. `TV_CAPTACIONES` acepta `mes` o un número de días.
+- **Avisos**: prospecto visto por primera vez que acaba de entrar; cierre, la primera vez que pasa a ganado. Duran diez minutos y su identificador no cambia al reiniciar.
+- **Ritmo**: con una televisión abierta lee los prospectos cada 40 s (3 min de noche) y se frena solo para que el mes no pase del 70 % del cupo. Varias televisiones comparten la misma lectura; sin ninguna no gasta.
