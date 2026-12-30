@@ -128,7 +128,7 @@ public class Acceso {
     private void poner(HttpServletResponse p, String nombre, String valor, String ruta, Duration vida) {
         p.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(nombre, valor).httpOnly(true).secure(cfg.cookieSecure()).sameSite("Lax").path(ruta).maxAge(vida).build().toString());
     }
-    static String huella(String s) {
+    public static String huella(String s) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8))); }
         catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }

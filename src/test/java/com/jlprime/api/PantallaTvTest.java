@@ -41,11 +41,6 @@ class PantallaTvTest extends Base {
         guarda("Office", "o1", "{'OfficeName':'Prueba'}"); guarda("Member", "m1", "{'MemberFullName':'Ana Uno Dos'}"); casa("700001", "o1", "2026-05-01T10:00:00+00:00"); leida(); ve(); pasan(120);
     }
 
-    @Test void soloEntraLaOficinaYNuncaLaDemostracion() throws Exception {
-        for (String rol : List.of("ADMIN", "DIRECCION", "OFICINA")) { web.perform(get("/api/v1/tv").with(como(rol, false))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store")); web.perform(get("/api/v1/tv").with(como(rol, true))).andExpect(status().isForbidden()); }
-        for (String rol : List.of("ASESOR", "CONSULTA")) web.perform(get("/api/v1/tv").with(como(rol, false))).andExpect(status().isForbidden());
-        web.perform(get("/api/v1/tv")).andExpect(status().isUnauthorized());
-    }
     @Test void sinProspectosDiceCerosYCadaEtapaTieneSuLugar() {
         leida(); var d = ve().datos(); assertThat(d.conteos()).hasSize(9).allSatisfy((k, v) -> assertThat(v).isZero()); assertThat(d.prospectos().keySet()).containsExactly("nuevo", "contactado", "calificado", "visita", "propuesta", "negociacion");
         String[] etapas = {"Nuevo", "CONTACTADO", " Calificado ", "visita", "Propuesta", "Negociación", "Negociacion", "Cerrado Ganado", "Cerrado Perdido", "Otro", "Etapa inventada", "", null}; for (int i = 0; i < etapas.length; i++) lead("l" + i, "Laura", etapas[i], "m1", null, hace(300 + i));
@@ -60,7 +55,7 @@ class PantallaTvTest extends Base {
     }
     @Test void nadaPrivadoSaleDelServidor() throws Exception {
         lead("l1", "Laura", "Nuevo", "m1", "700001", hace(1)); lead("l2", "777 123 45 67", "Nuevo", null, null, hace(1)); lead("l3", "yo@correo.test", "Nuevo", "nadie", "999", hace(1)); leida();
-        String t = web.perform(get("/api/v1/tv").with(como("OFICINA", false))).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String t = new tools.jackson.databind.ObjectMapper().writeValueAsString(ve());
         assertThat(t).contains("Laura M.", "Ana Uno", "Las Palmas", "Compra").doesNotContain("Mendoza", "777", "@", "4350000", "monto", "Phones", "secret");
         var x = ve().datos().prospectos().get("nuevo"); var por = new HashMap<String, Pantalla.Prospecto>(); x.forEach(p -> por.put(p.id(), p));
         assertThat(por.get("l1").asesor()).isEqualTo("Ana Uno"); assertThat(por.get("l2").nombre()).isNull(); assertThat(por.get("l2").asesor()).isNull(); assertThat(por.get("l3").asesor()).as("tiene a alguien, pero no se sabe quién").isEqualTo("Por confirmar"); assertThat(por.get("l3").zona()).isNull();

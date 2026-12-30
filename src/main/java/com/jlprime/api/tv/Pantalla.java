@@ -34,8 +34,8 @@ public class Pantalla {
     public record Datos(Map<String, Long> conteos, Map<String, List<Prospecto>> prospectos, Cierres cierres, Captaciones captaciones) { }
     /** Algo que acaba de pasar. id no cambia aunque se reinicie el servidor o se vuelva a leer todo: la pantalla lo anuncia una vez. */
     public record Aviso(String id, String tipo, Instant en, Prospecto prospecto, Resultado cierre) { }
-    /** datos vacío: la pantalla ya tiene esa versión. */
-    public record Vista(String version, boolean enVivo, Datos datos, List<Aviso> avisos) { }
+    /** datos vacío: la pantalla ya tiene esa versión. al: de cuándo es la última lectura buena de 21Online. */
+    public record Vista(String version, boolean enVivo, Instant al, Datos datos, List<Aviso> avisos) { }
     private record Armada(String version, Instant bien, Datos datos, List<Aviso> avisos) { }
     private record Fila(String etapa, Instant orden, Prospecto p, Resultado r) { }
 
@@ -45,8 +45,10 @@ public class Pantalla {
 
     public Vista ver(String conocida) {
         Instant ya = vista = reloj.ahora(); Armada a = armada();
-        return new Vista(a.version, a.bien != null && a.bien.plusSeconds(2L * cada() + 60).isAfter(ya), a.version.equals(conocida) ? null : a.datos, a.avisos.stream().filter(x -> x.en.plus(VIGENTE).isAfter(ya)).toList());
+        return new Vista(a.version, alDia(a, ya), a.bien, a.version.equals(conocida) ? null : a.datos, a.avisos.stream().filter(x -> x.en.plus(VIGENTE).isAfter(ya)).toList());
     }
+    public boolean enVivo() { return alDia(armada(), reloj.ahora()); }
+    private boolean alDia(Armada a, Instant ya) { return a.bien != null && a.bien.plusSeconds(2L * cada() + 60).isAfter(ya); }
     /** Una sola copia para todas las televisiones: se arma otra vez solo después de leer 21Online o al cambiar el día. bien es de los prospectos y queda vacío si la última lectura falló. */
     private synchronized Armada armada() {
         StringBuilder k = new StringBuilder(reloj.mx().toLocalDate().toString()); Instant[] bien = {null};

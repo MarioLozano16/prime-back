@@ -92,3 +92,11 @@ Contratada por Dirección ($200 MXN al mes por credencial). Variables `C21_LAT_C
 - **Captaciones**: propiedades de la oficina con `OnMarketDate` del mes; si falta, el día en que aparecieron, salvo las de la primera carga. `TV_CAPTACIONES` acepta `mes` o un número de días.
 - **Avisos**: prospecto visto por primera vez que acaba de entrar; cierre, la primera vez que pasa a ganado. Duran diez minutos y su identificador no cambia al reiniciar.
 - **Ritmo**: con una televisión abierta lee los prospectos cada 40 s (3 min de noche) y se frena solo para que el mes no pase del 70 % del cupo. Varias televisiones comparten la misma lectura; sin ninguna no gasta.
+
+### Televisiones vinculadas
+
+- La televisión abre `/tv`, pide un código (`POST /api/v1/tv/solicitud`: 5 minutos, un solo uso) y lo muestra también en QR. Dirección o Administración lo autoriza en **Gestión de televisiones** (`/api/v1/televisiones`). El código no da acceso: la llave solo se entrega al navegador que guarda el secreto de esa solicitud, como en RFC 8628.
+- La llave va en la cookie `jl_tv` (HttpOnly, SameSite=Strict, solo para `/api/v1/tv`). En la base queda su huella. No es un usuario: `Seguridad.Filtro` no la conoce, así que cualquier otra ruta responde 401.
+- Se comprueba en la base en cada consulta; por eso no hay una llave corta aparte y suspender o desvincular vale desde la siguiente (15 s). Cambia cada día, caduca a los 90 días sin uso y, si vuelve una ya cambiada, la televisión se desvincula sola.
+- Todo queda en `auditoria` (`TV_…`). Nada de esto consulta a 21Online.
+- Para volver atrás: publicar el commit anterior. La V33 solo agrega dos tablas, que se pueden quedar.
