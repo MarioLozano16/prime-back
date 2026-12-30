@@ -108,7 +108,7 @@ public class Campana {
         long total = n(r, "total"), mal = n(r, "incorrectas"), v = n(r, "correctas") + mal, dudas = mal + n(r, "posibles") + n(r, "sin_responsable"), auto = n(r, "automatizables"), previene = n(r, "prevenibles"); double dias = Math.max(1, segundos / 86400.0), semana = mal * 7 / dias; String op, por;
         // Primero lo que se arregla con mejores mensajes: con pocas claves casi nada se puede comprobar, y observar más tiempo no lo cambia.
         if (total < MUESTRA || cobertura < 80) { op = "F"; por = "Llegaron pocos prospectos o hubo muchas horas sin datos: la muestra no alcanza para decidir."; }
-        else if (previene * 2 >= total || previene > dudas && v < COMPROBADOS) { op = "B"; por = "La mayoría llegó por WhatsApp sin una propiedad ligada: conviene usar los enlaces con clave en anuncios y publicaciones antes de pensar en un robot."; }
+        else if (previene * 2 >= total) { op = "B"; por = "La mayoría llegó por WhatsApp sin una propiedad ligada: conviene usar los enlaces con clave en anuncios y publicaciones antes de pensar en un robot."; }
         else if (v < COMPROBADOS) { op = "F"; por = "Muy pocos casos se pudieron comprobar: la muestra no alcanza para decidir."; }
         else if (dudas * 20 <= total) { op = "A"; por = "Las excepciones son pocas y se pueden resolver a mano."; }
         else if (auto * 2 >= dudas && semana >= 10) { op = "D"; por = "Hay excepciones repetidas y comprobadas. Solo procede si 21Online ofrece una forma autorizada de reasignar; mientras tanto, a mano."; }
