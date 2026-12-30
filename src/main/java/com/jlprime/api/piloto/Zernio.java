@@ -12,7 +12,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.*;
 import tools.jackson.databind.*;
 
-/** La API oficial de Zernio, versión 2. Solo lee la conversación que se le pide y escribe en ella: no lista la bandeja, no marca leído y no toca webhooks. */
+/** La API oficial de Zernio, versión 2. No marca leído y no toca webhooks. Solo lista conversaciones cuando el asistente atiende a todos. */
 @Component
 public class Zernio {
     public static class Error extends RuntimeException {
@@ -34,6 +34,8 @@ public class Zernio {
     public JsonNode conversacion(String id, String cuenta) { return leer("/conversations/{c}?accountId={a}", id, cuenta); }
     /** Las conversaciones de quien tiene ese número completo; de nadie más. */
     public JsonNode buscar(String numero, String cuenta) { return leer("/conversations/search?participant={p}&accountId={a}&limit=10", numero, cuenta); }
+    /** Las conversaciones que cambiaron desde ese momento, de la más vieja a la más nueva. */
+    public JsonNode cambios(String cuenta, String desde, String cursor) { return cursor == null ? leer("/conversations?accountId={a}&updatedSince={d}&include=referral&limit=100", cuenta, desde) : leer("/conversations?accountId={a}&updatedSince={d}&include=referral&limit=100&cursor={c}", cuenta, desde, cursor); }
     /** Los más nuevos primero. Leerlos no los marca como leídos. */
     public JsonNode mensajes(String conversacion, String cuenta) { return leer("/conversations/{c}/messages?accountId={a}&sort=sent-desc&limit=50", conversacion, cuenta); }
     public List<String> texto(String conversacion, String cuenta, String texto, String clave) { return enviar(Map.of("conversationId", conversacion, "accountId", cuenta, "message", texto), MediaType.APPLICATION_JSON, clave); }

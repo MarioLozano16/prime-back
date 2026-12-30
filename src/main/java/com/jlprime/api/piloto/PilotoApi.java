@@ -17,19 +17,29 @@ public class PilotoApi {
     private final Piloto piloto; private final Canalizador canalizador; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha;
     public PilotoApi(Piloto piloto, Canalizador canalizador, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha) { this.piloto = piloto; this.canalizador = canalizador; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
     public record Modo(@NotBlank String modo) { }
+    public record Alcance(@NotBlank String alcance) { }
     public record Paro(boolean paro) { }
     public record Dice(@NotBlank @Size(max = 3000) String texto, boolean persona) { }
 
     @GetMapping public Map<String, Object> ver() {
         var m = new LinkedHashMap<String, Object>(); String t = permiso.telefono();
-        m.put("modo", piloto.modo()); m.put("paro", piloto.paro()); m.put("paroFijo", permiso.paroFijo()); m.put("faltan", permiso.faltan()); m.put("envia", permiso.envia()); m.put("error", piloto.error()); m.put("telefono", t == null ? null : t.substring(t.length() - 4)); m.put("conLlave", permiso.conLlave());
+        m.put("modo", piloto.modo()); m.put("alcance", piloto.alcance()); m.put("paro", piloto.paro()); m.put("paroFijo", permiso.paroFijo()); m.put("faltan", permiso.faltan()); m.put("envia", permiso.envia()); m.put("error", piloto.error()); m.put("telefono", t == null ? null : t.substring(t.length() - 4)); m.put("conLlave", permiso.conLlave());
         m.put("consumoHoy", jdbc.queryForObject("select coalesce(sum(costo_usd), 0) from consumo where uso = 'piloto' and en >= ?", java.math.BigDecimal.class, Piloto.ts(d.reloj.hoy())));
         m.put("inventario", jdbc.queryForMap("select count(*) filter (where estado = 'ACTIVA') activas, max(actualizada_en) actualizado from propiedad where not prueba"));
         m.put("caso", piloto.caso(false).map(this::caso).orElse(null)); m.put("ensayo", piloto.caso(true).map(this::caso).orElse(null));
         m.put("eventos", jdbc.queryForList("select tipo, detalle, en from piloto_evento where caso_id is null order by id desc limit 15")); return m;
     }
+    /** Las conversaciones que ha visto el asistente, con quien la tiene en 21Online según la última lectura. */
+    @GetMapping("/casos") public List<Map<String, Object>> casos() {
+        return piloto.casos().stream().map(c -> {
+            var m = new LinkedHashMap<String, Object>(); m.put("id", c.id()); m.put("quien", c.perfil().get("nombre") != null ? c.perfil().get("nombre") : c.contacto()); m.put("telefono", c.telefono()); m.put("estado", c.estado()); m.put("etapa", canalizador.etapa(c)); m.put("motivo", c.motivo()); m.put("cita", c.cita() != null && !"CANCELADA".equals(c.cita().get("estado")));
+            m.putAll(jdbc.queryForList("select texto ultimo, autor, en from piloto_mensaje where caso_id = ? order by en desc, id desc limit 1", c.id()).stream().findFirst().orElse(Map.of()));
+            m.put("en21", jdbc.queryForList("select (select datos->>'MemberFullName' from espejo21 x where x.tipo = 'Member' and x.llave = e.datos->>'AssignedMemberKey') from espejo21 e where e.tipo = 'Lead' and e.retirado_en is null and right(?, 10) = any(telefonos21(e.datos)) order by e.datos->>'OriginalEntryTimestamp' desc limit 1", String.class, c.telefono()).stream().filter(Objects::nonNull).findFirst().orElse(null)); return (Map<String, Object>) m;
+        }).toList();
+    }
+    @GetMapping("/casos/{id}") public Map<String, Object> uno(@PathVariable long id) { return caso(piloto.casos().stream().filter(c -> c.id() == id).findFirst().orElseThrow(() -> new IllegalArgumentException("Esa conversación no está entre las recientes"))); }
     private Map<String, Object> caso(Piloto.Caso c) {
-        var m = new LinkedHashMap<String, Object>(); m.put("id", c.id()); m.put("estado", c.estado()); m.put("motivo", c.motivo()); m.put("desde", c.desde()); m.put("pensando", c.espera() != null); m.put("perfil", c.perfil()); m.put("cita", c.cita()); m.put("resumen", c.resumen()); m.put("escenario", c.escenario()); m.put("opciones", piloto.opciones(c)); m.put("etapa", canalizador.etapa(c)); m.put("entrega", jdbc.queryForList("select id, quien, motivo, nota, estado, detalle, comprobo, asignado_en, notificado_en, avisos, recordado_en, cardinality(relevados) relevos from piloto_canalizacion where caso_id = ? and prueba = ?", c.id(), c.prueba()).stream().findFirst().orElse(null));
+        var m = new LinkedHashMap<String, Object>(); m.put("id", c.id()); m.put("quien", c.perfil().get("nombre") != null ? c.perfil().get("nombre") : c.contacto()); m.put("estado", c.estado()); m.put("motivo", c.motivo()); m.put("desde", c.desde()); m.put("pensando", c.espera() != null); m.put("perfil", c.perfil()); m.put("cita", c.cita()); m.put("resumen", c.resumen()); m.put("escenario", c.escenario()); m.put("opciones", piloto.opciones(c)); m.put("etapa", canalizador.etapa(c)); m.put("entrega", jdbc.queryForList("select id, quien, motivo, nota, estado, detalle, comprobo, asignado_en, notificado_en, avisos, recordado_en, cardinality(relevados) relevos from piloto_canalizacion where caso_id = ? and prueba = ?", c.id(), c.prueba()).stream().findFirst().orElse(null));
         m.put("mensajes", jdbc.queryForList("select m.id, m.autor, m.texto, m.via, m.entrega, m.en, e.tipo, e.url from piloto_mensaje m left join piloto_envio e on m.externo_id = 'envio:' || e.id where m.caso_id = ? and m.en >= ? order by m.en desc, m.id desc limit 80", c.id(), Piloto.ts(c.desde())).reversed());
         m.put("porSalir", jdbc.queryForObject("select count(*) from piloto_envio where caso_id = ? and estado in ('PENDIENTE','ENVIANDO')", Long.class, c.id()));
         m.put("tiempos", jdbc.queryForMap("select extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= ? and autor = 'BOT') - x.en)::int ia, extract(epoch from (select min(en) from piloto_mensaje where caso_id = ? and en >= x.en and autor = 'PERSONA') - x.en)::int persona from (select min(en) en from piloto_mensaje where caso_id = ? and en >= ? and autor = 'CLIENTE') x", c.id(), Piloto.ts(c.desde()), c.id(), c.id(), Piloto.ts(c.desde())));
@@ -41,6 +51,7 @@ public class PilotoApi {
         try { zernio.cuentas().path("data").forEach(a -> r.add(Map.of("id", a.path("id").asString(""), "perfil", a.path("profileId").asString(""), "nombre", a.path("displayName").asString(a.path("username").asString("")), "estado", a.path("status").asString("")))); } catch (Zernio.Error e) { throw new IllegalArgumentException(e.getMessage()); } return r;
     }
     @PostMapping("/modo") public void modo(@Valid @RequestBody Modo x, @AuthenticationPrincipal Usuario u) { piloto.modo(x.modo, u.nombre); d.auditar(u, "PILOTO_MODO", x.modo, ""); }
+    @PostMapping("/alcance") public void alcance(@Valid @RequestBody Alcance x, @AuthenticationPrincipal Usuario u) { piloto.alcance(x.alcance, u.nombre); d.auditar(u, "PILOTO_ALCANCE", x.alcance, ""); }
     @PostMapping("/paro") public void paro(@RequestBody Paro x, @AuthenticationPrincipal Usuario u) { piloto.paro(x.paro, u.nombre); d.auditar(u, "PILOTO_PARO", x.paro ? "puesto" : "quitado", ""); }
     @PostMapping("/iniciar") public void iniciar(@RequestParam(defaultValue = "false") boolean nuevo, @AuthenticationPrincipal Usuario u) { try { if (nuevo) piloto.iniciarNuevo(u.nombre); else piloto.iniciar(false, u.nombre); } catch (Zernio.Error | IllegalStateException e) { throw new IllegalArgumentException(e.getMessage()); } d.auditar(u, "PILOTO_INICIA", "real", ""); }
     @PostMapping("/ensayo") public void ensayo(@AuthenticationPrincipal Usuario u) { piloto.iniciar(true, u.nombre); }

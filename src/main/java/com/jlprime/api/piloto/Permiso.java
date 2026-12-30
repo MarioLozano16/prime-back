@@ -58,16 +58,20 @@ public class Permiso {
     String ajena(JsonNode x, String fija) {
         String id = x.path("id").asString("");
         if (id.isEmpty() || !vacio(fija) && !id.equals(fija)) return "La conversación no es la autorizada";
-        if (!x.path("platform").asString("").equals("whatsapp") || !x.path("accountId").asString("").equals(cuenta())) return "La conversación no es de la cuenta autorizada";
-        var quien = new ArrayList<String>(); for (String k : List.of("participantId", "participantUsername", "platformConversationId")) quien.add(completo(x.path(k).asString("")));
+        if (!deLaCuenta(x)) return "La conversación no es de la cuenta autorizada";
+        return telefono().equals(participante(x)) ? null : "El participante no es el teléfono autorizado";
+    }
+    private boolean deLaCuenta(JsonNode x) { return x.path("platform").asString("").equals("whatsapp") && x.path("accountId").asString("").equals(cuenta()); }
+    /** El teléfono completo del cliente; null si la conversación no es de esta cuenta o no se puede comprobar que sea de una sola persona. */
+    String participante(JsonNode x) {
+        if (!deLaCuenta(x) || x.path("isGroup").asBoolean(false)) return null; var quien = new HashSet<String>(); for (String k : List.of("participantId", "participantUsername", "platformConversationId")) quien.add(completo(x.path(k).asString("")));
         x.path("participants").forEach(p -> { quien.add(completo(p.path("id").asString(""))); quien.add(completo(p.path("username").asString(""))); });
-        quien.removeIf(Objects::isNull);
-        return !quien.isEmpty() && quien.stream().allMatch(telefono()::equals) ? null : "El participante no es el teléfono autorizado";
+        quien.remove(null); return quien.size() == 1 && !quien.contains(completo(c.numero())) ? quien.iterator().next() : null;
     }
     /** Quién mandó este mensaje del cliente. Sin teléfono comprobable no se procesa. */
-    boolean delAutorizado(JsonNode m, String conversacion) {
+    boolean de(String quien, JsonNode m, String conversacion) {
         String tel = m.path("senderPhoneNumber").asString(""), t = completo(tel.isEmpty() ? m.path("senderId").asString("") : tel);
-        return telefono() != null && telefono().equals(t) && conversacion.equals(m.path("conversationId").asString("")) && cuenta().equals(m.path("accountId").asString("")) && m.path("platform").asString("").equals("whatsapp");
+        return quien != null && quien.equals(t) && conversacion.equals(m.path("conversationId").asString("")) && cuenta().equals(m.path("accountId").asString("")) && m.path("platform").asString("").equals("whatsapp");
     }
     private static Set<String> telefonos(JsonNode n) {
         var r = new HashSet<String>();

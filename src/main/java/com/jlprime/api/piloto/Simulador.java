@@ -71,7 +71,7 @@ public class Simulador {
             .filter(a -> !a.prueba && puede(a, sin)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
     }
     /** La nota para el expediente: lo que la asesora necesita para no volver a preguntar. Nada de reparto ni de sistemas. */
-    public String nota(Piloto.Caso c, List<Map<String, Object>> opciones) { return "PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n\nNuevo prospecto atendido por Centurionsito\n\n" + datos(c, opciones); }
+    public String nota(Piloto.Caso c, List<Map<String, Object>> opciones) { return (c.telefono().equals(permiso.telefono()) ? "PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n\n" : "") + "Nuevo prospecto atendido por Centurionsito\n\n" + datos(c, opciones); }
     private String datos(Piloto.Caso c, List<Map<String, Object>> opciones) {
         Map<String, Object> p = c.perfil(); List<Propiedad> si = confirmadas(c); var x = new ArrayList<String>(); boolean cita = c.cita() != null && !"CANCELADA".equals(c.cita().get("estado"));
         x.add("Cliente: " + (p.get("nombre") != null ? p.get("nombre") : c.contacto() != null ? c.contacto() + " (así aparece en WhatsApp)" : "Sin nombre todavía")); if (!c.simulado()) x.add("Teléfono: +" + c.telefono());

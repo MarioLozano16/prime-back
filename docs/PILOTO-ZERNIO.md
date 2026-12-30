@@ -1,10 +1,10 @@
-# Piloto en el número institucional (Zernio)
+# Asistente comercial en el número institucional (Zernio)
 
-Centurionsito atiende **un solo teléfono autorizado** en el WhatsApp institucional. Las asesoras siguen en la Bandeja Omnicanal de 21Online. Nace apagado.
+Centurionsito atiende en el WhatsApp institucional a **un solo teléfono de prueba** o, si Dirección lo abre, a **todos los clientes**. Las asesoras siguen en la Bandeja Omnicanal de 21Online. Nace apagado.
 
 ## Cómo funciona
 
-1. Salvia consulta por la API oficial de Zernio (v2) **solo la conversación autorizada**, cada 4 a 12 segundos. No lista la bandeja, no la marca como leída y no crea ni cambia webhooks: el de 21Online queda igual.
+1. Salvia consulta por la API oficial de Zernio (v2) **solo la conversación autorizada**, cada 4 a 12 segundos. En modo prueba no lista la bandeja. No la marca como leída y no crea ni cambia webhooks: el de 21Online queda igual.
 2. La IA conversa y pide; el servidor decide. Propiedades, precios y ligas salen del inventario.
 3. Antes de cada mensaje, foto o ficha vuelve a leer la conversación. Si contestó una persona, cancela lo pendiente y se calla.
    Si no se sabe si un mensaje salió (corte o error de Zernio), no lo repite: espera 90 segundos a verlo en la conversación y, si no aparece, se detiene y avisa en pantalla.
@@ -12,6 +12,20 @@ Centurionsito atiende **un solo teléfono autorizado** en el WhatsApp institucio
 5. Solo Dirección devuelve la conversación a Centurionsito, desde Inteligencia › Piloto institucional.
 
 Usa tablas propias (`piloto_*`): no crea prospectos, así que no toca reparto, avisos, faltas, relevos ni reportes. El número propio del bot no cambia.
+
+## Alcance: prueba o todos
+
+Se elige en Inteligencia › Asistente comercial y se guarda en la base (`piloto_control.alcance`). Va aparte del modo: «Todos» con «Solo redacta» muestra qué contestaría a cada cliente sin enviar nada.
+
+Con **todos los clientes**:
+
+- Cada seis segundos pregunta a Zernio qué conversaciones cambiaron (`updatedSince`) y lee solo esas. Atiende una por una, primero la que más espera. Si una falla, se pausa sola y las demás siguen.
+- No entra donde ya escribió una persona, hasta que Dirección le devuelva la conversación. Un mensaje automático de 21Online que no sea el saludo conocido cuenta como de una persona.
+- No contesta lo que llegó antes de abrirlo o de encenderlo.
+- No atiende grupos, teléfonos del equipo ni conversaciones sin teléfono comprobable.
+- A un cliente nunca le llegan comandos ni diagnósticos (🧪): son solo del teléfono de prueba.
+- 21Online asigna desde el primer mensaje y eso no cambia. «Entregado» significa que el perfil quedó listo para la asesora; la pantalla muestra quién la tiene en 21Online.
+- Volver a «solo la prueba» o el paro de emergencia cancelan lo que estaba por salir.
 
 ## Candados
 
@@ -71,7 +85,6 @@ La llave de Zernio: limitada al perfil JL Prime, con lectura y escritura solo de
 - Al entregar, manda un mensaje de diagnóstico (🧪) solo al teléfono autorizado o al ensayo. La IA no ve ni los comandos ni el diagnóstico.
 - Escribir solo «cliente nuevo» o «empezar de cero» equivale a `/cliente_nuevo`.
 - Comandos: `/reiniciar`, `/cliente_nuevo`, `/cliente_existente [nombre]`, `/identidad_real`, `/perfil`, `/asignacion`, `/resumen`, `/estado`, `/detener`. Se atienden después de comprobar el teléfono completo. Si una persona tomó la conversación o está en pausa, ninguno la devuelve: eso se hace en Salvia.
-- Antes de abrir el piloto a clientes hay que quitar el diagnóstico y los comandos.
 
 ## Por qué el número institucional no se puede aislar (23 dic 2026)
 

@@ -29,7 +29,7 @@ import tools.jackson.databind.*;
     Map<String, Object> cuenta, conversacion; int n; Runnable alEnviar = () -> { };
 
     @BeforeEach void preparar() {
-        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false, dueno = null, hasta = null");
+        jdbc.execute("truncate piloto_caso, piloto_evento restart identity cascade"); jdbc.update("update piloto_control set modo = 'APAGADO', paro = false, dueno = null, hasta = null, alcance = 'PILOTO', abierto_desde = null, cambios_desde = null"); otros.clear(); cambian.clear();
         chat.clear(); salio.clear(); diag.clear(); claves.clear(); guion.clear(); vistos.clear(); modelos.clear(); n = 0; alEnviar = () -> { };
         cuenta = new HashMap<>(Map.of("id", "cta", "platform", "whatsapp", "profileId", "perfil", "username", "+52 1 777 000 0099")); conversacion = new HashMap<>(Map.of("id", CONV, "platform", "whatsapp", "accountId", "cta", "platformConversationId", YO, "participantId", YO));
         when(z.cuenta("cta")).thenAnswer(i -> json.valueToTree(cuenta)); when(z.conversacion(any(), any())).thenAnswer(i -> json.valueToTree(conversacion)); when(z.buscar(any(), any())).thenAnswer(i -> json.valueToTree(Map.of("data", List.of(conversacion))));
@@ -454,4 +454,56 @@ import tools.jackson.databind.*;
     @Test void p07_enElEnsayoTambienFuncionaSinZernio() throws Exception { piloto.iniciar(true, "D"); ia(busca(3), presenta()); piloto.ensayar("casa en Palmira", false); vueltas(); assertThat(pagina().path("propiedades").size()).isEqualTo(3); marca(Map.of("ninguna", true)).andExpect(status().isOk()); ia(di("¿Qué le faltó?")); vueltas(); assertThat(vistos.getLast()).contains("Ninguna me convenció"); verifyNoInteractions(z); }
     @Test void demasiadosMensajesSinRevisarLoPausan() { prende(); for (int i = 0; i < 50; i++) escribe("x" + i); vueltas(); assertThat(salio).isEmpty(); assertThat(estado()).isEqualTo("PAUSA"); }
     @Test void soloDireccionLoVe() throws Exception { web.perform(get("/api/v1/piloto")).andExpect(status().isUnauthorized()); web.perform(post("/api/v1/piloto/paro").contentType("application/json").content("{\"paro\":true}").with(csrf())).andExpect(status().isUnauthorized()); }
+
+    // ---------- Todos los clientes ----------
+    final Map<String, List<Map<String, Object>>> otros = new HashMap<>(); final List<Map<String, Object>> cambian = new ArrayList<>(); final List<String> aQuien = new ArrayList<>();
+    void abre() {
+        doAnswer(i -> { var r = Map.of("data", List.copyOf(cambian), "pagination", Map.of("hasMore", false), "sync", Map.of("nextUpdatedSince", reloj.t.toString())); cambian.clear(); return json.valueToTree(r); }).when(z).cambios(any(), any(), any());
+        doAnswer(i -> json.valueToTree(Map.of("data", otros.getOrDefault((String) i.getArgument(0), List.of()).reversed()))).when(z).mensajes(any(), any());
+        doAnswer(i -> { String c = i.getArgument(0), id = "wamid.b" + ++n; aQuien.add(c + ": " + i.getArgument(2)); otros.get(c).add(de(c, id, "outgoing", i.getArgument(2), "api")); return List.of(id); }).when(z).texto(any(), any(), any(), any());
+        piloto.modo("RESPONDE", "D"); piloto.alcance("TODOS", "D"); pasa(5);
+    }
+    Map<String, Object> de(String tel, String id, String dir, String texto, String via) { var x = m(id, dir, texto, via); x.put("conversationId", tel); if (dir.equals("incoming")) x.put("senderPhoneNumber", "+" + tel); return x; }
+    void llegaDe(String tel, String dir, String texto) {
+        otros.computeIfAbsent(tel, k -> new ArrayList<>()).add(de(tel, "wamid.o" + ++n, dir, texto, dir.equals("incoming") ? null : "human"));
+        cambian.add(Map.of("id", tel, "platform", "whatsapp", "accountId", "cta", "participantId", tel, "platformConversationId", tel, "participantName", "Cliente " + tel.substring(9), "updatedAt", reloj.t.toString()));
+    }
+    String estado(String tel) { return jdbc.queryForObject("select estado from piloto_caso where conversacion_id = ?", String.class, tel); }
+    static final String UNA = "527775550001", DOS = "527775550002";
+
+    @Test void a01_atiendeAVariosSinCruzarConversaciones() {
+        abre(); llegaDe(UNA, "incoming", "Busco casa"); llegaDe(DOS, "incoming", "Quiero rentar"); ia(di("Hola, uno."), di("Hola, dos.")); vueltas();
+        assertThat(aQuien).hasSize(2); assertThat(aQuien.get(0)).startsWith(UNA + ": Hola, uno."); assertThat(aQuien.get(1)).startsWith(DOS + ": Hola, dos."); assertThat(vistos.get(1)).contains("Quiero rentar").doesNotContain("Busco casa");
+        vueltas(); assertThat(aQuien).hasSize(2);
+    }
+    @Test void a02_dondeYaEscribioUnaPersonaNoEntraHastaQueSeLaDevuelvan() {
+        abre(); reloj.t = reloj.t.minusSeconds(3600); llegaDe(UNA, "outgoing", "Soy Norma, le mando opciones"); reloj.t = reloj.t.plusSeconds(3600); llegaDe(UNA, "incoming", "Gracias"); vueltas(); assertThat(aQuien).isEmpty(); assertThat(estado(UNA)).isEqualTo("HUMANO");
+        piloto.reanudar(jdbc.queryForObject("select id from piloto_caso where conversacion_id = ?", Long.class, UNA), "D"); vueltas(); assertThat(aQuien).hasSize(1); llegaDe(UNA, "outgoing", "Yo sigo"); llegaDe(UNA, "incoming", "ok"); vueltas(); assertThat(aQuien).hasSize(1); assertThat(estado(UNA)).isEqualTo("HUMANO");
+    }
+    @Test void a03_noContestaLoAtrasadoNiAlEquipoNiAConversacionesDudosas() {
+        reloj.t = reloj.t.minusSeconds(600); llegaDe(UNA, "incoming", "Hola?"); reloj.t = reloj.t.plusSeconds(600); asesor("Del equipo", "7775550002"); abre(); llegaDe(DOS, "incoming", "Soy del equipo");
+        cambian.add(Map.of("id", "g", "platform", "whatsapp", "accountId", "cta", "isGroup", true, "participantId", "527775550003")); cambian.add(Map.of("id", "o", "platform", "whatsapp", "accountId", "otra", "participantId", "527775550004")); vueltas();
+        assertThat(aQuien).isEmpty(); assertThat(jdbc.queryForObject("select count(*) from piloto_caso where not simulado", Long.class)).isEqualTo(1L); llegaDe(UNA, "incoming", "¿Hay alguien?"); vueltas(); assertThat(aQuien).hasSize(1);
+    }
+    @Test void a04_alClienteNoLeLleganDiagnosticosNiTieneComandos() {
+        abre(); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "Quiere un asesor"), "responder_cliente", Map.of("mensaje", "Ya registré su solicitud."))); llegaDe(UNA, "incoming", "Quiero una persona"); vueltas();
+        assertThat(estado(UNA)).isEqualTo("ENTREGADO"); assertThat(aQuien).hasSize(1); assertThat(aQuien.toString()).doesNotContain("🧪"); assertThat(jdbc.queryForObject("select nota from piloto_canalizacion", String.class)).doesNotContain("PRUEBA INTERNA");
+        llegaDe(UNA, "incoming", "/estado"); vueltas(); assertThat(aQuien).hasSize(2); assertThat(aQuien.toString()).doesNotContain("🧪"); assertThat(jdbc.queryForObject("select count(*) from piloto_mensaje where autor = 'COMANDO'", Long.class)).isZero();
+    }
+    @Test void a05_unaConversacionQueFallaNoDetieneALasDemas() {
+        abre(); llegaDe(UNA, "incoming", "Hola"); llegaDe(DOS, "incoming", "Hola"); var bien = otros; doAnswer(i -> { if (i.getArgument(0).equals(UNA)) throw new Zernio.Error("Zernio respondió 404", 404, false); return json.valueToTree(Map.of("data", bien.get(i.getArgument(0)).reversed())); }).when(z).mensajes(any(), any()); vueltas();
+        assertThat(estado(UNA)).isEqualTo("PAUSA"); assertThat(aQuien).hasSize(1); assertThat(aQuien.getFirst()).startsWith(DOS);
+    }
+    @Test void a06_siCaeZernioAlVolverContestaUnaVez() {
+        abre(); llegaDe(UNA, "incoming", "Hola"); var antes = new ArrayList<>(cambian); doThrow(new Zernio.Error("Sin respuesta de Zernio", 0, true)).when(z).cambios(any(), any(), any()); vueltas(); assertThat(aQuien).isEmpty(); assertThat(piloto.error()).contains("Sin respuesta");
+        doAnswer(i -> json.valueToTree(Map.of("data", antes))).when(z).cambios(any(), any(), any()); vueltas(); vueltas(); assertThat(aQuien).hasSize(1);
+    }
+    @Test void a07_soloRedactaYAlEncenderNoContestaLoViejo() {
+        abre(); piloto.modo("OBSERVA", "D"); pasa(1); llegaDe(UNA, "incoming", "Hola"); vueltas(); assertThat(aQuien).isEmpty(); assertThat(jdbc.queryForObject("select count(*) from piloto_envio where estado = 'BORRADOR'", Long.class)).isEqualTo(1L);
+        piloto.modo("RESPONDE", "D"); vueltas(); assertThat(aQuien).isEmpty(); llegaDe(UNA, "incoming", "¿Me ayudan?"); vueltas(); assertThat(aQuien).hasSize(1); assertThat(aQuien.getFirst()).contains("Aviso de privacidad");
+    }
+    @Test void a08_volverAlPilotoYElParoCallanATodos() {
+        abre(); llegaDe(UNA, "incoming", "Hola"); piloto.paro(true, "D"); vueltas(); assertThat(aQuien).isEmpty(); assertThatThrownBy(() -> piloto.alcance("TODOS", "D")).hasMessageContaining("paro");
+        piloto.paro(false, "D"); piloto.modo("RESPONDE", "D"); piloto.alcance("PILOTO", "D"); llegaDe(UNA, "incoming", "¿Hola?"); vueltas(); assertThat(aQuien).isEmpty();
+    }
 }
