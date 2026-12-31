@@ -7,7 +7,7 @@ create table agenda21 (dia date primary key, leida_en timestamptz not null);
 
 -- Con qué se reconoce a alguien en cualquier canal: teléfono a diez dígitos, correo, o el identificador de Instagram o Messenger, que 21Online guarda como si fuera teléfono. El nombre nunca cuenta.
 create function identidades21(d jsonb) returns text[] language sql immutable parallel safe as $$
-  select telefonos21(d) || coalesce((select array_agg(distinct n) from (select regexp_replace(coalesce(p->>'number', ''), '\D', '', 'g') n from jsonb_array_elements(case when jsonb_typeof(d->'Phones') = 'array' then d->'Phones' else '[]'::jsonb end) p) x where length(n) > 13 and n !~ '^(520\d|0052)\d{10}$'), '{}')
+  select public.telefonos21(d) || coalesce((select array_agg(distinct n) from (select regexp_replace(coalesce(p->>'number', ''), '\D', '', 'g') n from jsonb_array_elements(case when jsonb_typeof(d->'Phones') = 'array' then d->'Phones' else '[]'::jsonb end) p) x where length(n) > 13 and n !~ '^(520\d|0052)\d{10}$'), '{}')
     || coalesce((select array_agg(distinct lower(trim(v.value))) from jsonb_array_elements(case when jsonb_typeof(d->'Emails') = 'array' then d->'Emails' else '[]'::jsonb end) m, jsonb_each_text(case when jsonb_typeof(m) = 'object' then m else '{}'::jsonb end) v where lower(trim(v.value)) ~ '^[^@\s]+@[^@\s]+\.[a-z]{2,}$'), '{}') $$;
 create index espejo21_identidades on espejo21 using gin (identidades21(datos)) where tipo in ('Client','Lead');
 
