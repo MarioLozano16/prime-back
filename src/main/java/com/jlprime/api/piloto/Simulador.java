@@ -21,10 +21,11 @@ public class Simulador {
 
     private List<Asesor> reales() { return asesores.findAll().stream().filter(a -> !a.prueba).toList(); }
     private static boolean activo(Asesor a) { return a.recibe && a.estado.equals("ACTIVO"); }
-    /** Mientras nadie esté activado en Salvia, su disponibilidad no se puede saber: se propone y se dice. */
+    /** Mientras nadie esté activado en Salvia no se reparte por carga: lo decide la oficina. */
     private boolean sinActivar() { return reales().stream().noneMatch(Simulador::activo); }
-    private boolean puede(Asesor a, boolean sin) { return sin ? a.recibe : activo(a); }
-    private static String disponible(boolean sin) { return sin ? "Pendiente: las cuentas de asesores siguen apagadas en Salvia; se confirma en 21Online" : "Verificada en Salvia"; }
+    /** Los asesores no tienen cuenta en Salvia: solo cuenta si reciben clientes y no están en pausa. */
+    private static boolean puede(Asesor a) { return a.recibe && !a.estado.equals("PAUSA"); }
+    private static final String DISPONIBLE = "Recibe clientes; que lo tenga se comprueba en 21Online";
 
     private record Previo(Lazo lazo, Asesor quien, String evidencia) { static final Previo NADIE = new Previo(Lazo.NINGUNO, null, null); }
     /** Quién ya lo atendía cuando empezó la conversación: en Salvia, 21Online o la lista de la oficina. El prospecto que esta misma conversación creó en 21Online no cuenta. */
@@ -32,7 +33,7 @@ public class Simulador {
         if (c.escenario().equals("NUEVO")) return new Previo(Lazo.NINGUNO, null, "Cliente nuevo simulado: no se toma en cuenta su historial");
         if (c.escenario().equals("EXISTENTE")) return Optional.ofNullable(c.protegido()).flatMap(asesores::findById).map(a -> new Previo(Lazo.VIGENTE, a, "relación simulada")).orElse(Previo.NADIE);
         String t = c.simulado() ? permiso.telefono() : c.telefono(); if (t == null || t.length() < 10) return Previo.NADIE; String diez = t.substring(t.length() - 10);
-        Instant ya = d.reloj.ahora(); boolean sin = sinActivar(); var aqui = leads.loAtendio(-1, diez, false, -1, ya.minus(Duration.ofDays(d.diasDeCartera(ya)))).flatMap(asesores::findById).filter(a -> !a.prueba && persona(a, sin).conserva());
+        Instant ya = d.reloj.ahora(); var aqui = leads.loAtendio(-1, diez, false, -1, ya.minus(Duration.ofDays(d.diasDeCartera(ya)))).flatMap(asesores::findById).filter(a -> !a.prueba && a.recibe);
         if (aqui.isPresent()) return new Previo(Lazo.VIGENTE, aqui.get(), "lo atendió aquí");
         var r = relaciones.antes(t, c.desde(), null, d.diasDeCartera(c.desde()));
         if (!r.conoce()) return jdbc.queryForList("select asesor_id from cartera where right(regexp_replace(telefono, '\\D', '', 'g'), 10) = ? limit 1", Long.class, diez).stream().findFirst().flatMap(asesores::findById).filter(a -> !a.prueba).map(a -> new Previo(Lazo.VIGENTE, a, "está en la lista de la oficina")).orElse(Previo.NADIE);
@@ -53,22 +54,22 @@ public class Simulador {
         Previo previo = relacion(c); List<Propiedad> si = confirmadas(c); Propiedad p = si.isEmpty() ? null : si.getFirst(); Asesor cap = p == null || p.captadorId == null ? null : asesores.findById(p.captadorId).filter(a -> !a.prueba).orElse(null);
         var otros = si.stream().skip(1).map(x -> x.captadorId).filter(x -> x != null && (cap == null || !x.equals(cap.id))).distinct().map(asesores::findById).flatMap(Optional::stream).map(a -> a.nombre).toList();
         Decision x = Decisor.decidir(new Hechos(Horario.guardias(t), List.of("INVERTIR", "DIRECCION", "QUEJA").contains(motivo) ? Solicitud.DIRECCION : List.of("VENDER", "DAR_EN_RENTA").contains(motivo) ? Solicitud.OFRECE : Solicitud.NORMAL,
-                new Relacion(previo.lazo, previo.quien == null ? null : persona(previo.quien, sin), false, previo.evidencia, List.of()), p == null ? Interes.NADA : new Interes(Casa.PROPIA, Recomendador.clave(p), p.estado, cap == null ? null : persona(cap, sin), otros.isEmpty() ? null : "Le interesan varias: responde quien captó la primera que confirmó; se avisaría también a " + String.join(", ", otros)),
-                Set.of(), d.calendarioCargado(false), () -> turno(t, sin), () -> sin ? null : reales().stream().map(a -> persona(a, false)).toList(), List.of()), new Reglas(d.numero("captador_tope_dia"), false, d.avisaTarde(t)));
+                new Relacion(previo.lazo, previo.quien == null ? null : persona(previo.quien), false, previo.evidencia, List.of()), p == null ? Interes.NADA : new Interes(Casa.PROPIA, Recomendador.clave(p), p.estado, cap == null ? null : persona(cap), otros.isEmpty() ? null : "Le interesan varias: responde quien captó la primera que confirmó; se avisaría también a " + String.join(", ", otros)),
+                Set.of(), d.calendarioCargado(false), () -> turno(t), () -> sin ? null : reales().stream().map(a -> persona(a)).toList(), List.of()), new Reglas(d.numero("captador_tope_dia"), false, d.avisaTarde(t)));
         antes.addAll(x.pasos()); return new Resultado(x.asesorId(), x.quien(), x.motivo(), x.disponibilidad() != null ? x.disponibilidad() : x.que() == Que.DIRECCION ? "No aplica" : x.que() == Que.OFICINA ? "No disponible" : "Pendiente", antes);
     }
-    private Persona persona(Asesor a, boolean sin) {
-        return new Persona(a.id, a.externoId, a.nombre, puede(a, sin), a.recibe && (sin || !a.estado.equals("APAGADO")), a.estado.equals("PAUSA") ? "Está en pausa hoy" : "No recibe clientes ahora", disponible(sin), eventos.comoCaptador(a.id, d.reloj.hoy()), eventos.recibidos(a.id, d.reloj.hoy()), leads.abiertosDe(a.id), a.ultimoEn);
+    private Persona persona(Asesor a) {
+        return new Persona(a.id, a.externoId, a.nombre, puede(a), a.recibe, a.estado.equals("PAUSA") ? "Está en pausa hoy" : "No recibe clientes ahora", DISPONIBLE, eventos.comoCaptador(a.id, d.reloj.hoy()), eventos.recibidos(a.id, d.reloj.hoy()), leads.abiertosDe(a.id), a.ultimoEn);
     }
-    private List<Persona> turno(ZonedDateTime t, boolean sin) {
-        return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba).map(a -> persona(a, sin)).toList();
+    private List<Persona> turno(ZonedDateTime t) {
+        return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba).map(this::persona).toList();
     }
 
     /** Quien está de guardia ahora y ha recibido menos hoy, sin los que ya no contestaron. */
     Optional<Asesor> deGuardia(Set<Long> sinEstos) {
-        ZonedDateTime t = d.reloj.mx(); boolean sin = sinActivar(); if (!d.calendarioCargado(false) || !Horario.guardias(t)) return Optional.empty(); Instant hoy = d.reloj.hoy();
+        ZonedDateTime t = d.reloj.mx(); if (!d.calendarioCargado(false) || !Horario.guardias(t)) return Optional.empty(); Instant hoy = d.reloj.hoy();
         return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().filter(x -> !sinEstos.contains(x)).map(asesores::findById).flatMap(Optional::stream)
-            .filter(a -> !a.prueba && puede(a, sin)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
+            .filter(a -> !a.prueba && puede(a)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
     }
     /** La nota para el expediente: lo que la asesora necesita para no volver a preguntar. Nada de reparto ni de sistemas. */
     public String nota(Piloto.Caso c, List<Map<String, Object>> opciones) { return (c.telefono().equals(permiso.telefono()) ? "PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n\n" : "") + "Nuevo prospecto atendido por Centurionsito\n\n" + datos(c, opciones); }

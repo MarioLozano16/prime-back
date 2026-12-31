@@ -15,7 +15,7 @@ class Lat21Test {
     @AfterEach void cierra() { s.stop(0); }
     @Test void laNotaSeMandaUnaVezYSoloConSuPermiso() {
         var cuerpos = new ArrayList<String>(); int[] c = {201}; s.createContext("/api/v1/external/Lead/k1/notes", x -> { cuerpos.add(x.getRequestMethod() + new String(x.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)); x.sendResponseHeaders(c[0], -1); x.close(); });
-        var l = lat("yo"); assertThat(l.permite("leads:notes")).isFalse(); l.nota("k1", "Presupuesto: \"5 millones\""); assertThat(l.permite("leads:write")).isTrue(); assertThat(cuerpos).containsExactly("POST{\"text\":\"Presupuesto: \\\"5 millones\\\"\"}");
+        var l = lat("yo"); assertThat(l.permite("leads:notes")).isTrue(); l.nota("k1", "Presupuesto: \"5 millones\""); assertThat(l.permite("leads:write")).isTrue(); assertThat(l.permite("leads:notes")).isFalse(); assertThat(cuerpos).containsExactly("POST{\"text\":\"Presupuesto: \\\"5 millones\\\"\"}");
         c[0] = 500; assertThatThrownBy(() -> l.nota("k1", "x")).hasMessageContaining("500"); assertThat(cuerpos).hasSize(2); assertThatThrownBy(() -> l.nota("../k1", "x")).hasMessageContaining("no es válido"); assertThatThrownBy(() -> l.nota("k1", "x".repeat(501))).hasMessageContaining("500 letras"); assertThat(cuerpos).hasSize(2);
     }
     Lat21 lat(String id) { return new Lat21("http://127.0.0.1:" + s.getAddress().getPort() + "/", id, " clave-falsa "); }

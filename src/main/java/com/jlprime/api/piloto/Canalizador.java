@@ -1,5 +1,6 @@
 package com.jlprime.api.piloto;
 
+import com.jlprime.api.c21.*;
 import com.jlprime.api.modelo.*;
 import com.jlprime.api.reparto.*;
 import java.time.Instant;
@@ -11,10 +12,10 @@ import org.springframework.stereotype.Component;
 /** Entrega el caso en 21Online y lo comprueba releyendo el expediente. Solo lo llama el piloto, ya con el teléfono y la conversación verificados. */
 @Component
 public class Canalizador {
-    static final int INTENTOS = 5, LARGO_NOTA = 500; /** Lo que espera más que esto ya pudo asignarse a mano: no se manda solo. */ static final java.time.Duration VIGENCIA = java.time.Duration.ofHours(2); private static final List<String> A_MANO = List.of("ASIGNADO_EN_21ONLINE", "NOTIFICACION_CONFIRMADA");
+    /** Lo comprobó Salvia leyendo 21Online. */ static final String EL_21 = "21Online"; static final int INTENTOS = 5, LARGO_NOTA = 500; /** Lo que espera más que esto ya pudo asignarse a mano: no se manda solo. */ static final java.time.Duration VIGENCIA = java.time.Duration.ofHours(2); private static final List<String> A_MANO = List.of("ASIGNADO_EN_21ONLINE", "NOTIFICACION_CONFIRMADA");
     public record Entrega(long id, long caso, int prueba, Long asesorId, String quien, String motivo, String nota, String estado, String expediente, int intentos, Instant noAntes, String detalle, Instant creada, String comprobo, Instant asignada, int avisos, Instant recordada, Long siguiente, List<Long> relevados) { }
-    private final JdbcTemplate jdbc; private final Destino21 destino; private final Simulador simulador; private final Repos.Asesores asesores; private final Reloj reloj; private final Datos d; private final Permiso permiso; private final boolean permitido;
-    public Canalizador(JdbcTemplate jdbc, Destino21 destino, Simulador simulador, Repos.Asesores asesores, Reloj reloj, Datos d, Permiso permiso, @Value("${jlprime.c21.asignar:false}") boolean permitido) { this.d = d; this.permiso = permiso; this.permitido = permitido; this.jdbc = jdbc; this.destino = destino; this.simulador = simulador; this.asesores = asesores; this.reloj = reloj; }
+    private final JdbcTemplate jdbc; private final Destino21 destino; private final Simulador simulador; private final Repos.Asesores asesores; private final Reloj reloj; private final Datos d; private final Permiso permiso; private final Lat21 lat; private final boolean permitido; private final Map<Long, Instant> leido = new java.util.concurrent.ConcurrentHashMap<>();
+    public Canalizador(JdbcTemplate jdbc, Destino21 destino, Simulador simulador, Repos.Asesores asesores, Reloj reloj, Datos d, Permiso permiso, Lat21 lat, @Value("${jlprime.c21.asignar:false}") boolean permitido) { this.lat = lat; this.d = d; this.permiso = permiso; this.permitido = permitido; this.jdbc = jdbc; this.destino = destino; this.simulador = simulador; this.asesores = asesores; this.reloj = reloj; }
 
     /** El prospecto más reciente de ese teléfono según la última lectura de 21Online. */
     static final String EN_21 = "from espejo21 e where e.tipo = 'Lead' and e.retirado_en is null and telefonos21(e.datos) @> array[right(", ULTIMO = ", 10)] order by e.datos->>'OriginalEntryTimestamp' desc nulls last limit 1";
@@ -30,7 +31,11 @@ public class Canalizador {
     }
 
     public Optional<Entrega> de(Piloto.Caso c) {
-        return jdbc.query("select * from piloto_canalizacion where caso_id = ? and prueba = ?", (r, i) -> new Entrega(r.getLong("id"), r.getLong("caso_id"), r.getInt("prueba"), (Long) r.getObject("asesor_id"), r.getString("quien"), r.getString("motivo"), r.getString("nota"), r.getString("estado"), r.getString("expediente"), r.getInt("intentos"), r.getTimestamp("no_antes").toInstant(), r.getString("detalle"), r.getTimestamp("creado_en").toInstant(), r.getString("comprobo"), en(r, "asignado_en"), r.getInt("avisos"), en(r, "recordado_en"), (Long) r.getObject("siguiente_id"), List.of((Long[]) r.getArray("relevados").getArray())), c.id(), c.prueba()).stream().findFirst();
+        return jdbc.query(ENTREGA + "caso_id = ? and prueba = ?", Canalizador::fila, c.id(), c.prueba()).stream().findFirst();
+    }
+    private static final String ENTREGA = "select * from piloto_canalizacion where ";
+    private static Entrega fila(java.sql.ResultSet r, int i) throws java.sql.SQLException {
+        return new Entrega(r.getLong("id"), r.getLong("caso_id"), r.getInt("prueba"), (Long) r.getObject("asesor_id"), r.getString("quien"), r.getString("motivo"), r.getString("nota"), r.getString("estado"), r.getString("expediente"), r.getInt("intentos"), r.getTimestamp("no_antes").toInstant(), r.getString("detalle"), r.getTimestamp("creado_en").toInstant(), r.getString("comprobo"), en(r, "asignado_en"), r.getInt("avisos"), en(r, "recordado_en"), (Long) r.getObject("siguiente_id"), List.of((Long[]) r.getArray("relevados").getArray()));
     }
     private static Instant en(java.sql.ResultSet r, String k) throws java.sql.SQLException { var t = r.getTimestamp(k); return t == null ? null : t.toInstant(); }
     /** En qué va el caso, de principio a fin. */
@@ -38,19 +43,36 @@ public class Canalizador {
         var e = de(c); if (e.isPresent()) return e.get().estado; if (c.estado().equals("HUMANO")) return "ATENCION_HUMANA"; if (c.estado().equals("ENTREGADO")) return "PENDIENTE_ASIGNACION";
         if (!Recomendador.lista(c.perfil().get("confirmadas")).isEmpty()) return "INTERES_CONFIRMADO"; if (c.perfil().get("operacion") != null && c.perfil().get("tipo_inmueble") != null) return "PERFILADO"; return c.saludado() ? "ATENDIENDO_IA" : "RECIBIDO";
     }
+    /** El paso exacto de la entrega, para Dirección. El plazo solo corre en ESPERANDO_RESPUESTA. Los momentos (confirmada, vencida, resumen) quedan en los movimientos. */
+    public String fase(Piloto.Caso c) {
+        Entrega e = de(c).orElse(null); if (e == null) return c.estado().equals("ENTREGADO") ? "PERFILADO" : etapa(c); if (e.estado.equals("ERROR_ASIGNACION")) return "EXCEPCION_DIRECCION"; if (!e.estado.equals("PENDIENTE_ASIGNACION") && !EL_21.equals(e.comprobo) || e.estado.equals("ATENCION_HUMANA")) return e.estado;
+        if (e.avisos > 0) return "EXCEPCION_DIRECCION"; if (EL_21.equals(e.comprobo)) return "ESPERANDO_RESPUESTA"; if (!e.relevados.isEmpty()) return "REASIGNACION_PENDIENTE";
+        return Boolean.TRUE.equals(jdbc.queryForObject("select alerta_id is not null from piloto_canalizacion where id = ?", Boolean.class, e.id)) ? "ASIGNACION_PENDIENTE" : "ASESOR_DETERMINADO";
+    }
+    /** Lo que pasó entre un paso y otro, para los movimientos. */
+    static List<String> hitos(Entrega a, Entrega b) {
+        var r = new ArrayList<String>(); if (b == null) return r; int antes = a == null ? 0 : a.relevados.size();
+        if (a == null || !a.quien.equals(b.quien) && b.relevados.size() == antes) r.add("ASESOR_DETERMINADO"); if (b.relevados.size() > antes || a != null && b.avisos > a.avisos) r.add("PLAZO_VENCIDO"); if (b.relevados.size() > antes) r.add("REASIGNACION_PENDIENTE");
+        if (EL_21.equals(b.comprobo) && (a == null || !EL_21.equals(a.comprobo))) r.add(b.relevados.isEmpty() ? "ASIGNACION_CONFIRMADA" : "REASIGNACION_CONFIRMADA"); return r;
+    }
     /** Una por prueba. Mientras nadie la haya tomado, sigue a lo último que confirmó el cliente. */
     void preparar(Piloto.Caso c, List<Map<String, Object>> opciones) {
-        if (c.simulado()) return; var antes = de(c); if (antes.isPresent() && !antes.get().estado.equals("PENDIENTE_ASIGNACION")) return;
+        if (c.simulado()) return; Entrega e = de(c).orElse(null); if (e != null && !e.estado.equals("PENDIENTE_ASIGNACION") && !(e.estado.equals("ASIGNADO_EN_21ONLINE") && EL_21.equals(e.comprobo))) return;
         var r = simulador.decidir(c); String nota = simulador.nota(c, opciones); var ya = Piloto.ts(reloj.ahora());
-        jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en, turno_en) values (?,?,?,?,?,?,?,?,?,?) on conflict (caso_id, prueba) do update set asesor_id = case when cardinality(piloto_canalizacion.relevados) = 0 then excluded.asesor_id else piloto_canalizacion.asesor_id end, quien = case when cardinality(piloto_canalizacion.relevados) = 0 then excluded.quien else piloto_canalizacion.quien end, motivo = case when cardinality(piloto_canalizacion.relevados) = 0 then excluded.motivo else piloto_canalizacion.motivo end, turno_en = case when cardinality(piloto_canalizacion.relevados) > 0 or piloto_canalizacion.quien = excluded.quien then piloto_canalizacion.turno_en else excluded.turno_en end, avisos = case when cardinality(piloto_canalizacion.relevados) > 0 or piloto_canalizacion.quien = excluded.quien then piloto_canalizacion.avisos else 0 end, nota = excluded.nota, cambiado_en = excluded.cambiado_en, visto_en = case when piloto_canalizacion.asesor_id is not distinct from excluded.asesor_id then piloto_canalizacion.visto_en end where piloto_canalizacion.estado = 'PENDIENTE_ASIGNACION'", c.id(), c.prueba(), r.asesorId(), r.quien(), r.motivo(), nota, ya, ya, ya, ya);
-        if (c.telefono().equals(permiso.telefono()) || antes.isPresent() && (!antes.get().relevados.isEmpty() || antes.get().quien.equals(r.quien()))) return;
-        Map<String, Object> alla = en21(c.telefono()); boolean igual = r.asesorId() != null && alla.get("clave") != null && asesores.findById(r.asesorId()).map(a -> alla.get("clave").equals(a.externoId)).orElse(false);
-        d.aviso("ASISTENTE_ENTREGA", "Centurionsito entregó un prospecto (termina en " + c.telefono().substring(Math.max(0, c.telefono().length() - 4)) + ") a " + r.quien() + ": " + r.motivo() + ". " + (igual ? "En 21Online ya lo tiene." : (alla.isEmpty() ? "En 21Online todavía no consta quién lo tiene" : "En 21Online lo tiene " + alla.get("nombre")) + ": falta asignarlo allá a mano."));
+        // Si 21Online ya lo muestra con alguien, el cambio de turno no se lo quita: solo su asesor anterior, la captadora de lo que confirmó o Dirección.
+        boolean fijo = e != null && e.asesorId != null && !e.estado.equals("PENDIENTE_ASIGNACION") && !List.of(Simulador.SUYO, Simulador.CAPTO).contains(r.motivo()) && !r.quien().equals("Dirección");
+        if (e != null && (fijo || !e.relevados.isEmpty() || e.quien.equals(r.quien()))) { jdbc.update("update piloto_canalizacion set nota = ? where id = ? and nota <> ?", nota, e.id, nota); return; }
+        if (e != null) resuelta(e.id);
+        jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en) values (?,?,?,?,?,?,?,?,?) on conflict (caso_id, prueba) do update set asesor_id = excluded.asesor_id, quien = excluded.quien, motivo = excluded.motivo, nota = excluded.nota, estado = 'PENDIENTE_ASIGNACION', comprobo = null, asignado_en = null, turno_en = null, avisos = 0, visto_en = null, cambiado_en = excluded.cambiado_en where piloto_canalizacion.estado <> 'ATENCION_HUMANA'", c.id(), c.prueba(), r.asesorId(), r.quien(), r.motivo(), nota, ya, ya, ya);
+        if (!c.telefono().equals(permiso.telefono())) d.aviso("ASISTENTE_ENTREGA", "Centurionsito perfiló un prospecto (" + fin(c) + "). Le toca a " + r.quien() + ": " + r.motivo() + ". Salvia comprueba que 21Online se lo haya dado.");
     }
+    private static String fin(Piloto.Caso c) { return "termina en " + c.telefono().substring(Math.max(0, c.telefono().length() - 4)); }
     /** Un paso. Devuelve lo que Dirección debe saber, o null. */
     String avanzar(Piloto.Caso c, String telefono) {
         Entrega e = de(c).orElse(null); if (e == null || reloj.ahora().isBefore(e.noAntes) || List.of("ATENCION_HUMANA", "ERROR_ASIGNACION").contains(e.estado)) return null;
-        if (falta() != null) { if (e.estado.equals("PENDIENTE_ASIGNACION")) cambia(e, e.estado, falta(), 60); return plazo(e, c); }
+        if (falta() != null) {      // la siguiente vuelta es en un minuto: así los casos viejos no le quitan su lugar a los nuevos
+            if (e.estado.equals("PENDIENTE_ASIGNACION")) cambia(e, e.estado, falta(), 60); else jdbc.update("update piloto_canalizacion set no_antes = ? where id = ?", Piloto.ts(reloj.ahora().plusSeconds(60)), e.id); return plazo(e, c);
+        }
         if (List.of("PENDIENTE_ASIGNACION", "ASIGNACION_EN_PROCESO").contains(e.estado) && e.creada.isBefore(reloj.ahora().minus(VIGENCIA))) return error(e, "Esperó más de " + VIGENCIA.toHours() + " horas y pudo asignarse a mano: revise el expediente");
         if (e.asesorId == null) { cambia(e, e.estado, "La asigna una persona: " + e.motivo, 300); return null; }
         Asesor a = asesores.findById(e.asesorId).orElseThrow();
@@ -74,16 +96,40 @@ public class Canalizador {
         }
     }
     /**
-     * 21Online no releva solo a quien no contesta ni deja hacerlo por su API. Salvia mide el plazo en horario de oficina, elige a la guardia y le deja a Dirección el cambio.
-     * En cuanto una persona contesta en Omnicanal, la entrega pasa a ATENCION_HUMANA y esto ya no corre.
+     * 21Online no reasigna por su API ni releva a quien no contesta. Salvia lee quién lo tiene de verdad: el plazo corre desde que lo tiene quien toca y, si vence, elige a la guardia y Dirección hace el cambio.
+     * Sin entrega comprobada no hay plazo, solo una alerta urgente que se quita sola. Si 21Online no contesta, no se afirma nada. Cuando contesta una persona pasa a ATENCION_HUMANA y esto ya no corre.
      */
     private String plazo(Entrega e, Piloto.Caso c) {
-        if (e.asesorId == null || e.avisos > 0) return null; Instant turno = jdbc.queryForObject("select turno_en from piloto_canalizacion where id = ?", java.sql.Timestamp.class, e.id).toInstant(); int plazo = d.numero(e.relevados.isEmpty() && !e.motivo.contains("uardia") ? "captador_minutos" : "guardia_minutos");
-        if (Horario.minutos(turno, reloj.ahora()) < plazo) return null; String fin = e.quien + " no contestó en " + plazo + " minutos", m; var ya = new HashSet<>(e.relevados); ya.add(e.asesorId); Asesor s = e.motivo.startsWith(Simulador.SUYO) ? null : simulador.deGuardia(ya).orElse(null);
-        if (s == null) { if (jdbc.update("update piloto_canalizacion set avisos = 1 where id = ? and avisos = 0", e.id) == 0) return null; m = fin + (e.motivo.startsWith(Simulador.SUYO) ? ". Ya era su cliente: no se le quita, decide Dirección." : ". No hay nadie de guardia que lo releve: decide Dirección."); }
-        else { jdbc.update("update piloto_canalizacion set asesor_id = ?, quien = ?, motivo = ?, estado = 'PENDIENTE_ASIGNACION', comprobo = null, asignado_en = null, notificado_en = null, visto_en = null, relevados = relevados || ?::bigint, turno_en = ?, cambiado_en = ? where id = ? and estado <> 'ATENCION_HUMANA'", s.id, s.nombre, "Guardia: " + fin, e.asesorId, Piloto.ts(reloj.ahora()), Piloto.ts(reloj.ahora()), e.id); m = fin + ". Le toca a " + s.nombre + ", de guardia: hay que pasarlo a mano en 21Online."; }
-        if (!c.telefono().equals(permiso.telefono())) d.aviso("ASISTENTE_PLAZO", "Prospecto que termina en " + c.telefono().substring(Math.max(0, c.telefono().length() - 4)) + ": " + m); return m;
+        var f = jdbc.queryForMap("select turno_en, etapa21, alerta_id from piloto_canalizacion where id = ?", e.id); Instant ya = reloj.ahora(), turno = f.get("turno_en") == null ? null : ((java.sql.Timestamp) f.get("turno_en")).toInstant(); if (turno != null && (e.avisos > 0 || e.asesorId == null)) return null;
+        String clave = e.asesorId == null ? null : asesores.findById(e.asesorId).map(a -> a.externoId).orElse(null); Object copia = en21(c.telefono()).get("clave"); boolean cree = clave != null && clave.equals(copia); int plazo = d.numero(e.relevados.isEmpty() && !e.motivo.contains("uardia") ? "captador_minutos" : "guardia_minutos");
+        boolean vencio = turno != null && Horario.minutos(turno, ya) >= plazo; if (turno != null && !vencio && (copia == null || cree)) return null;
+        // Se pregunta cada vez menos para no gastar el cupo; si la copia de cada 15 minutos ya lo muestra, enseguida.
+        long cada = cree || turno != null ? 1 : Math.clamp(java.time.Duration.between(e.creada, ya).toMinutes() / 4, 1, 30); if (ya.isBefore(leido.getOrDefault(e.id, Instant.EPOCH).plusSeconds(cada * 60))) return null; leido.put(e.id, ya);
+        String tiene, etapa; try { var x = lat.prospecto(c.telefono()).orElse(null); tiene = x == null ? "" : x.path("AssignedMemberKey").asString(""); etapa = x == null ? "" : x.path("Stage").asString(""); } catch (Cliente21.Error z) { return null; }
+        // Lo que le tocaba a la guardia, o que nadie pudo decidir, es de quien 21Online ya eligió con su propia regla: pedir otro cambio solo estorba.
+        if (turno == null && !tiene.isEmpty() && !tiene.equals(clave) && !e.quien.equals("Dirección") && !e.motivo.equals(Simulador.CAPTO) && !e.motivo.startsWith("Ya es")) {
+            String m = tiene; Asesor h = asesores.findAll().stream().filter(a -> !a.prueba && m.equals(a.externoId) && !e.relevados.contains(a.id)).findFirst().orElse(null);
+            if (h != null && jdbc.update("update piloto_canalizacion set asesor_id = ?, quien = ?, motivo = 'Guardia: se lo dio 21Online' where id = ? and asesor_id is not distinct from ? and estado <> 'ATENCION_HUMANA'", h.id, h.nombre, e.id, e.asesorId) > 0) { leido.remove(e.id); return plazo(jdbc.query(ENTREGA + "id = ?", Canalizador::fila, e.id).getFirst(), c); }
+        }
+        boolean suyo = e.asesorId == null ? !tiene.isEmpty() : tiene.equals(clave); String quien = tiene.isEmpty() ? "nadie todavía" : jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, tiene).stream().findFirst().orElse("otra persona");
+        if (turno == null && suyo) {
+            jdbc.update("update piloto_canalizacion set turno_en = ?, etapa21 = ?, asignado_en = ?, comprobo = ?, estado = 'ASIGNADO_EN_21ONLINE', detalle = 'Comprobado en 21Online', cambiado_en = ? where id = ? and asesor_id is not distinct from ? and estado <> 'ATENCION_HUMANA'", Piloto.ts(ya), etapa, Piloto.ts(ya), EL_21, Piloto.ts(ya), e.id, e.asesorId); resuelta(e.id); return null;
+        }
+        if (turno == null) { if (f.get("alerta_id") != null || e.creada.isAfter(ya.minusSeconds(300))) return null; String m = "21Online lo tiene con " + quien + " y le toca a " + e.quien + " (" + e.motivo + "). Cámbielo en el Pipeline de 21Online. El plazo no corre hasta que lo tenga."; alerta(e, c, m); return m; }
+        if (!suyo) { cambia(e, "ATENCION_HUMANA", "En 21Online ahora lo tiene " + quien, 0); return "Alguien lo cambió en 21Online: ahora lo tiene " + quien + ". Salvia ya no mide el plazo."; }
+        if (!vencio) return null; if (!etapa.equals(f.get("etapa21"))) { cambia(e, "ATENCION_HUMANA", e.quien + " lo movió a «" + etapa + "» en 21Online", 0); return e.quien + " ya lo trabaja en 21Online: no hay relevo."; }
+        String m = e.quien + " no contestó en " + plazo + " minutos desde que lo tuvo en 21Online"; var no = new HashSet<>(e.relevados); no.add(e.asesorId); boolean propio = e.motivo.startsWith(Simulador.SUYO); Asesor s = propio ? null : simulador.deGuardia(no).orElse(null);
+        if (s == null) { if (jdbc.update("update piloto_canalizacion set avisos = 1 where id = ? and avisos = 0 and estado <> 'ATENCION_HUMANA'", e.id) == 0) return null; m += propio ? ". Ya era su cliente: no se le quita, decide Dirección." : ". No hay nadie de guardia que lo releve: decide Dirección."; }
+        else { if (jdbc.update("update piloto_canalizacion set asesor_id = ?, quien = ?, motivo = ?, estado = 'PENDIENTE_ASIGNACION', comprobo = null, asignado_en = null, notificado_en = null, visto_en = null, relevados = relevados || ?::bigint, turno_en = null, cambiado_en = ? where id = ? and asesor_id = ? and estado <> 'ATENCION_HUMANA'", s.id, s.nombre, "Guardia: " + e.quien + " no contestó en " + plazo + " minutos", e.asesorId, Piloto.ts(ya), e.id, e.asesorId) == 0) return null; m += ". Le toca a " + s.nombre + ", de guardia: cámbielo en el Pipeline de 21Online. Su plazo empieza cuando lo tenga."; }
+        alerta(e, c, m); return m;
     }
+    /** Urgente y solo para Dirección. Se quita cuando 21Online muestra a quien toca o contesta una persona. */
+    private void alerta(Entrega e, Piloto.Caso c, String m) {
+        resuelta(e.id); boolean prueba = c.telefono().equals(permiso.telefono());
+        jdbc.update("update piloto_canalizacion set alerta_id = ? where id = ?", d.urgente("ASISTENTE_PLAZO", (prueba ? "Prueba interna. " : "") + "Prospecto que " + fin(c) + ": " + m), e.id);
+        if (prueba) jdbc.update("update alerta set resuelta = true where id = (select alerta_id from piloto_canalizacion where id = ?)", e.id);      // solo marca que ya se dijo una vez
+    }
+    private void resuelta(long id) { jdbc.update("update alerta set resuelta = true where id = (select alerta_id from piloto_canalizacion where id = ?)", id); jdbc.update("update piloto_canalizacion set alerta_id = null where id = ? and alerta_id is not null", id); }
     /** Primero el permiso de Render y luego la conexión: agregarla no la enciende. */
     private String falta() { return destino.falta() != null ? destino.falta() : permitido ? null : "La asignación en 21Online está apagada en Render (C21_ASSIGN_ENABLED)"; }
     /** 21Online corta las notas a 500 letras y no avisa: van en partes, por renglones enteros y con folio. */
@@ -139,7 +185,7 @@ public class Canalizador {
     private String error(Entrega e, String m) { cambia(e, "ERROR_ASIGNACION", m, 0); return "No se pudo asignar en 21Online: " + m + ". Hay que asignarlo a mano."; }
     private void cambia(Entrega e, String estado, String detalle, long segundos) { jdbc.update("update piloto_canalizacion set estado = ?, detalle = ?, no_antes = ?, cambiado_en = ? where id = ? and estado <> 'ATENCION_HUMANA'", estado, detalle, Piloto.ts(reloj.ahora().plusSeconds(segundos)), Piloto.ts(reloj.ahora()), e.id); }
     /** Contestó una persona: ya no hay nada que entregar. */
-    void humano(long caso) { jdbc.update("update piloto_canalizacion k set estado = 'ATENCION_HUMANA', detalle = 'Contestó una persona', cambiado_en = ? from piloto_caso c where c.id = k.caso_id and k.prueba = c.prueba and c.id = ?", Piloto.ts(reloj.ahora()), caso); }
+    void humano(long caso) { jdbc.queryForList("select id from piloto_canalizacion where caso_id = ? and alerta_id is not null", Long.class, caso).forEach(this::resuelta); jdbc.update("update piloto_canalizacion k set estado = 'ATENCION_HUMANA', detalle = 'Contestó una persona', cambiado_en = ? from piloto_caso c where c.id = k.caso_id and k.prueba = c.prueba and c.id = ?", Piloto.ts(reloj.ahora()), caso); }
     /** Lo vio una persona en 21Online. Queda su nombre. */
     public void comprobar(long id, String estado, String quien) {
         if (!A_MANO.contains(estado)) throw new IllegalArgumentException("Ese estado no se marca a mano"); var ya = Piloto.ts(reloj.ahora()); boolean aviso = estado.equals("NOTIFICACION_CONFIRMADA");

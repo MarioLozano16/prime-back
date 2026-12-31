@@ -26,7 +26,7 @@ Con **todos los clientes**:
   - 21Online manda todo como `api`, lo escriba alguien o no. Por eso, si el texto no es conocido, cuenta como de una persona.
 - No contesta lo que llegó antes de abrirlo o de encenderlo.
 - No atiende grupos, teléfonos del equipo ni conversaciones sin teléfono comprobable.
-- A un cliente nunca le llegan comandos ni diagnósticos (🧪): son solo del teléfono de prueba.
+- A un cliente nunca le llegan comandos ni diagnósticos: son solo del teléfono de prueba. La última puerta (`Piloto.impedimento`) cancela por tipo de envío y por frases internas, lo escriba quien lo escriba. Abrirlo a todos cancela los diagnósticos que quedaban en cola.
 - 21Online asigna desde el primer mensaje y eso no cambia. «Entregado» significa que el perfil quedó listo para la asesora; la pantalla muestra quién la tiene en 21Online.
 - Volver a «solo la prueba» o el paro de emergencia cancelan lo que estaba por salir.
 
@@ -35,10 +35,13 @@ Con **todos los clientes**:
 Los asesores trabajan solo en Omnicanal de 21Online: **no usan Salvia ni necesitan cuenta**. Dirección lleva las entregas en Inteligencia › Asistente comercial.
 
 - **Quién.** Su asesor, el captador de la propiedad que confirmó, la guardia y las reglas de respaldo (`Simulador.decidir`).
-- **Plazo.** Si nadie contesta en `captador_minutos` (25, en horario de oficina), le toca a la guardia; esta tiene `guardia_minutos` y rota. A quien ya era cliente de alguien no se le quita: decide Dirección (`Canalizador.plazo`).
+- **Plazo.** Corre desde que 21Online muestra al prospecto con quien toca, no desde que Salvia lo eligió (`turno_en`, V40). Si no contesta en `captador_minutos` (25, en horario de oficina), le toca a la guardia; esta tiene `guardia_minutos` y rota. No hay relevo si ya lo movió de etapa, si alguien lo cambió en 21Online, si contestó una persona o si 21Online no responde. El cambio de turno no se lo quita a quien ya lo tiene. A quien ya era cliente de alguien tampoco se le quita: decide Dirección (`Canalizador.plazo`).
+- **Quién vale si le tocaba a la guardia.** Quien 21Online ya eligió con su propia regla (`Guardia: se lo dio 21Online`), aunque Salvia no tenga calendario. A su asesor anterior, al captador y a Dirección sí se les respeta el turno.
+- **Pasos** (`Canalizador.fase`): perfilado, asesor determinado, asignación pendiente, esperando respuesta (asignación confirmada, plazo corriendo), reasignación pendiente, atención humana y excepción de Dirección. En los movimientos quedan además asignación confirmada, plazo vencido, reasignación confirmada y resumen guardado. Todo vive en la base: un reinicio sigue donde iba.
+- **Mientras nadie contesta**, Centurionsito sigue: resuelve dudas, registra cambios y muestra otras propiedades si se las piden. En cuanto contesta una persona, se calla.
 - **Paso a mano.** 21Online no reasigna por su API ni releva solo a quien no contesta. Mientras 21Online no muestre al asesor que toca, la entrega sale en «Falta un paso a mano»: se cambia en el Pipeline de 21Online, y con el prospecto se mueve la conversación.
 - **Resumen.** `Notas21` lo guarda en el historial del prospecto con `POST /Lead/{leadKey}/notes` (permiso `leads:notes`, documentado en https://api.21online.lat/api/v1/external/docs). Va en partes de 500 letras con folio, como «API externa», y el cliente no lo ve. Nace apagado; Dirección lo manda por caso o lo deja automático. Cada parte consta en `piloto_nota21` antes de salir y no se repite, porque la API no deja leerlas ni borrarlas. La API no escribe notas en la conversación de Omnicanal.
-- **Avisos a Dirección** en Inicio: cada entrega (`ASISTENTE_ENTREGA`), cada plazo vencido (`ASISTENTE_PLAZO`) y el asistente detenido más de cinco minutos (`ASISTENTE_DETENIDO`). Ninguno manda mensajes.
+- **Avisos a Dirección** en Inicio: cada entrega (`ASISTENTE_ENTREGA`), cada prospecto que 21Online tiene con otra persona o cuyo plazo venció (`ASISTENTE_PLAZO`, urgente; se quita sola al corregirse) y el asistente detenido más de cinco minutos (`ASISTENTE_DETENIDO`). Ninguno manda mensajes.
 - `/centurionsito` existe por si algún día un asesor tiene cuenta: solo lee lo suyo. Hoy nadie la usa.
 
 ## Candados

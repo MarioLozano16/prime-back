@@ -1,20 +1,19 @@
 package com.jlprime.api.piloto;
 
 import com.jlprime.api.c21.*;
-import com.jlprime.api.reparto.Reloj;
+import com.jlprime.api.reparto.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
 /** Deja el resumen comercial en el historial del prospecto en 21Online, por su API oficial. El cliente no lo ve y ahí sale como «API externa». */
 @Component
 public class Notas21 {
     static final String PERMISO = "leads:notes"; private static final int VERSIONES = 3; private static final Duration QUIETO = Duration.ofMinutes(2), OTRA_VEZ = Duration.ofMinutes(3), VIGENCIA = Duration.ofHours(6);
-    private final JdbcTemplate jdbc; private final Lat21 lat; private final Simulador simulador; private final Reloj reloj; private final Map<Long, Instant> espera = new ConcurrentHashMap<>();
-    public Notas21(JdbcTemplate jdbc, Lat21 lat, Simulador simulador, Reloj reloj) { this.jdbc = jdbc; this.lat = lat; this.simulador = simulador; this.reloj = reloj; }
+    private final JdbcTemplate jdbc; private final Lat21 lat; private final Simulador simulador; private final Reloj reloj; private final Datos d; private final Map<Long, Instant> espera = new ConcurrentHashMap<>();
+    public Notas21(JdbcTemplate jdbc, Lat21 lat, Simulador simulador, Reloj reloj, Datos d) { this.d = d; this.jdbc = jdbc; this.lat = lat; this.simulador = simulador; this.reloj = reloj; }
 
     public boolean solas() { return Boolean.TRUE.equals(jdbc.queryForObject("select notas from piloto_control", Boolean.class)); }
     public void solas(boolean si) { if (si && !lat.permite(PERMISO)) throw new IllegalArgumentException("La credencial de 21Online no tiene el permiso " + PERMISO); jdbc.update("update piloto_control set notas = ?", si); }
@@ -35,23 +34,14 @@ public class Notas21 {
     public String manda(Piloto.Caso c, List<Map<String, Object>> opciones, String quien) {
         if (c.simulado()) throw new IllegalArgumentException("El ensayo no sale de Salvia"); if (!permitidas()) throw new IllegalArgumentException("La credencial de 21Online no tiene el permiso " + PERMISO);
         String nota = simulador.nota(c, opciones); if (enviada(c, nota)) throw new IllegalArgumentException("Ese resumen ya se mandó a 21Online");
-        String prospecto = prospecto(c.telefono()); int version = jdbc.queryForObject("select count(distinct huella) + 1 from piloto_nota21 where caso_id = ? and prueba = ?", Integer.class, c.id(), c.prueba());
+        String prospecto = lat.prospecto(c.telefono()).map(x -> x.path("LeadKey").asString("")).orElseThrow(() -> new IllegalArgumentException("Todavía no aparece su expediente en 21Online")); int version = jdbc.queryForObject("select count(distinct huella) + 1 from piloto_nota21 where caso_id = ? and prueba = ?", Integer.class, c.id(), c.prueba());
         List<String> partes = Canalizador.partes(nota, "Folio JLP-" + c.id() + "." + c.prueba() + "." + version);
         for (int i = 0; i < partes.size(); i++) {
             if (jdbc.update("insert into piloto_nota21(caso_id, prueba, huella, parte, prospecto, texto, quien, en) values (?, ?, md5(?), ?, ?, ?, ?, ?) on conflict do nothing", c.id(), c.prueba(), nota, i + 1, prospecto, partes.get(i), quien, Piloto.ts(reloj.ahora())) == 0) throw new IllegalArgumentException("Ese resumen ya se está mandando");
             String mal = null; try { lat.nota(prospecto, partes.get(i)); } catch (Cliente21.Error e) { mal = e.getMessage(); }
             jdbc.update("update piloto_nota21 set estado = ?, detalle = ? where caso_id = ? and prueba = ? and huella = md5(?) and parte = ?", mal == null ? "ENVIADA" : "RECHAZADA", mal, c.id(), c.prueba(), nota, i + 1);
-            if (mal != null) throw new IllegalArgumentException("21Online no guardó la nota " + (i + 1) + " de " + partes.size() + ": " + mal);
+            if (mal != null) d.urgente("ASISTENTE_NOTA", "El resumen del prospecto que termina en " + c.telefono().substring(c.telefono().length() - 4) + " no quedó completo en 21Online: " + mal + ". Cópielo desde Asistente comercial."); if (mal != null) throw new IllegalArgumentException("21Online no guardó la nota " + (i + 1) + " de " + partes.size() + ": " + mal);
         }
         return "Resumen guardado en el historial del prospecto en 21Online (" + partes.size() + (partes.size() == 1 ? " nota)" : " notas)");
-    }
-    /** Directo de 21Online: la copia de Salvia puede tardar en conocer a un cliente nuevo. */
-    private String prospecto(String telefono) {
-        String diez = telefono.substring(Math.max(0, telefono.length() - 10)), llave = null, entro = "";
-        for (JsonNode x : lat.leer(Lat21.RAIZ + "Lead?phone=" + diez + "&top=25").path("value")) {
-            boolean suyo = false; for (JsonNode p : x.path("Phones")) { String n = p.path("number").asString("").replaceAll("\\D", ""); suyo |= n.length() >= 10 && n.length() <= 13 && n.endsWith(diez); }
-            String en = x.path("OriginalEntryTimestamp").asString(""); if (suyo && !x.path("LeadKey").asString("").isEmpty() && en.compareTo(entro) >= 0) { llave = x.path("LeadKey").asString(""); entro = en; }
-        }
-        if (llave == null) throw new IllegalArgumentException("Todavía no aparece su expediente en 21Online"); return llave;
     }
 }

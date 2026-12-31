@@ -17,7 +17,7 @@ import tools.jackson.databind.*;
 public class Lat21 {
     private static final Logger LOG = LoggerFactory.getLogger(Lat21.class);
     private final String base, cliente, clave; private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build(); private final ObjectMapper json = new ObjectMapper();
-    private volatile String estado = "Sin comprobar", permisos = ""; private String pase; private Instant vence = Instant.EPOCH;
+    private volatile String estado = "Sin comprobar", permisos = ""; private final java.util.Set<String> negados = java.util.concurrent.ConcurrentHashMap.newKeySet(); private String pase; private Instant vence = Instant.EPOCH;
     public Lat21(@Value("${jlprime.c21.lat-url}") String base, @Value("${jlprime.c21.lat-client-id}") String cliente, @Value("${jlprime.c21.lat-client-secret}") String clave) { this.base = base.replaceAll("/+$", ""); this.cliente = cliente.strip(); this.clave = clave.strip(); }
     /** Cada petición se aparta del cupo antes de hacerla, también las repetidas. Vacío: sin control, solo para probar la credencial. */
     volatile Cupo21 cupo;
@@ -51,15 +51,27 @@ public class Lat21 {
         }
     }
 
-    /** Lo que dice 21Online que puede hacer la credencial. */
-    public boolean permite(String permiso) { return List.of(permisos.split(" ")).contains(permiso); }
+    /** 21Online no siempre dice qué permisos trae la credencial: sin ese dato se intenta, y un 403 lo da por negado hasta reiniciar. */
+    public boolean permite(String permiso) { return configurada() && !negados.contains(permiso) && (permisos.isBlank() || List.of(permisos.split(" ")).contains(permiso)); }
+    /** El prospecto más reciente de ese teléfono, leído en este momento. */
+    public Optional<JsonNode> prospecto(String telefono) {
+        String diez = telefono.substring(Math.max(0, telefono.length() - 10)), entro = ""; JsonNode r = null;
+        for (JsonNode x : leer(RAIZ + "Lead?phone=" + diez + "&top=25").path("value")) {
+            boolean suyo = false; for (JsonNode p : x.path("Phones")) { String n = p.path("number").asString("").replaceAll("\\D", ""); suyo |= n.length() >= 10 && n.length() <= 13 && n.endsWith(diez); }
+            String en = x.path("OriginalEntryTimestamp").asString(""); if (suyo && !x.path("LeadKey").asString("").isEmpty() && en.compareTo(entro) >= 0) { r = x; entro = en; }
+        }
+        return Optional.ofNullable(r);
+    }
     /** Una nota de hasta 500 letras en el historial de un prospecto. Se manda una sola vez: repetirla la duplica, y si no contesta no se sabe si quedó. */
     public synchronized void nota(String prospecto, String texto) {
         if (!prospecto.matches("[A-Za-z0-9_-]{1,64}")) throw new Cliente21.Error("Ese prospecto no es válido"); if (texto.isBlank() || texto.length() > 500) throw new Cliente21.Error("La nota debe tener de 1 a 500 letras");
         try {
             Thread.sleep(PAUSA_MS); String con = pase(); if (cupo != null) for (long ms; (ms = cupo.reserva("LeadNotes", false)) > 0; ) Thread.sleep(ms);
+            for (int i = 1; ; i++) {
             int c = http.send(HttpRequest.newBuilder(URI.create(base + RAIZ + "Lead/" + prospecto + "/notes")).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + con).header("Accept", "application/json").header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(java.util.Map.of("text", texto)))).build(), HttpResponse.BodyHandlers.discarding()).statusCode();
-            if (c != 201) throw new Sin(c);
+            if (c == 403) negados.add("leads:notes"); if (c == 201) return; if (c != 429 || i >= INTENTOS) throw new Sin(c);
+            Thread.sleep(i * 1000L); if (cupo != null) for (long ms; (ms = cupo.reserva("LeadNotes", true)) > 0; ) Thread.sleep(ms);      // con 429 no se guardó: repetir no duplica
+            }
         } catch (java.io.IOException e) { throw new Cliente21.Error("21Online no contestó; no se sabe si la guardó");
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new Cliente21.Error("Consulta interrumpida"); }
     }

@@ -52,7 +52,7 @@ public class Piloto {
     /** Con TODOS atiende a quien escriba desde este momento. Lo que llegó antes, o lo que ya lleva una persona, no se toca. */
     public void alcance(String a, String quien) {
         if (!List.of("PILOTO", "TODOS").contains(a)) throw new IllegalArgumentException("Ese alcance no existe"); if (paro()) throw new IllegalArgumentException("Primero hay que quitar el paro de emergencia");
-        jdbc.update("update piloto_control set alcance = ?", a); desdeAhora(); if (a.equals("PILOTO")) for (Long id : jdbc.queryForList("select id from piloto_caso where not simulado and telefono <> ?", Long.class, permiso.telefono())) cancelar(id, "El asistente volvió a atender solo al teléfono de prueba");
+        jdbc.update("update piloto_control set alcance = ?", a); desdeAhora(); jdbc.update("update piloto_envio set estado = 'CANCELADO', error = 'Diagnóstico de una prueba anterior' where tipo = 'DIAGNOSTICO' and estado = 'PENDIENTE'"); if (a.equals("PILOTO")) for (Long id : jdbc.queryForList("select id from piloto_caso where not simulado and telefono <> ?", Long.class, permiso.telefono())) cancelar(id, "El asistente volvió a atender solo al teléfono de prueba");
         evento(null, "ALCANCE", quien + (a.equals("TODOS") ? " abrió el asistente a todos los clientes" : " lo dejó solo para el teléfono de prueba")); deNuevo();
     }
     /** Al abrir o encender no se contesta lo atrasado: pudo resolverlo una persona. */
@@ -124,7 +124,7 @@ public class Piloto {
             case "/perfil" -> r = "Escenario: " + escenario(c) + "\n" + Simulador.corto(Conversador.resumen(c, c.motivo, opciones(c)));
             case "/asignacion" -> { var a = simulador.decidir(c); r = (a.asesorId() == null ? "Pasaría a: " : "Se propondría a: ") + a.quien() + "\nMotivo: " + a.motivo() + "\nDisponibilidad: " + a.disponibilidad() + "\n• " + String.join("\n• ", a.pasos()) + Simulador.sello(c, canalizador.situacion(c)); }
             case "/resumen" -> r = simulador.diagnostico(c, opciones(c), canalizador.situacion(c));
-            case "/estado" -> { String no = openai.motivo(c.simulado); r = "Piloto: " + (c.simulado ? "ensayo aislado, nada sale de Salvia" : modo() + (permiso.envia() ? "" : ", envío bloqueado")) + "\nConversación: " + c.estado + "\nEscenario: " + escenario(c) + "\nIA: " + (no == null ? "lista" : no) + "\nInventario: " + jdbc.queryForObject("select count(*) from propiedad where estado = 'ACTIVA' and not prueba", Long.class) + " propiedades activas\nZernio: " + (!permiso.faltan().isEmpty() ? "sin configurar" : error == null ? "sin errores" : error) + "\nOtros clientes: bloqueados\nAsignaciones y avisos desde Salvia: bloqueados\nEtapa: " + canalizador.etapa(c); }
+            case "/estado" -> { String no = openai.motivo(c.simulado); r = "Piloto: " + (c.simulado ? "ensayo aislado, nada sale de Salvia" : modo() + (permiso.envia() ? "" : ", envío bloqueado")) + "\nConversación: " + c.estado + "\nEscenario: " + escenario(c) + "\nIA: " + (no == null ? "lista" : no) + "\nInventario: " + jdbc.queryForObject("select count(*) from propiedad where estado = 'ACTIVA' and not prueba", Long.class) + " propiedades activas\nZernio: " + (!permiso.faltan().isEmpty() ? "sin configurar" : error == null ? "sin errores" : error) + "\nAtiende a: " + (todos() ? "todos los clientes" : "solo este teléfono") + "\nAsignar desde Salvia: 21Online no lo permite\nEtapa: " + canalizador.fase(c); }
             default -> r = "Ese comando no existe. Puede usar " + COMANDOS + ".";
         }
         poner(caso(id), "DIAGNOSTICO", r.startsWith("🧪") ? r : "🧪 " + r, null, null);
@@ -216,7 +216,7 @@ public class Piloto {
         for (Caso c : jdbc.query("select * from piloto_caso where not simulado and por_leer order by id limit 20", this::fila)) if (!enCurso.contains(c.id)) uno(c, () -> { leer(c); jdbc.update("update piloto_caso set por_leer = false where id = ?", c.id); yaLaLleva(c); });
         Timestamp ya = ts(reloj.ahora());
         for (Caso c : jdbc.query("select c.* from piloto_caso c where not simulado and estado in ('IA','ENTREGADO') and (espera_desde is not null and (no_antes is null or no_antes <= ?) or exists (select 1 from piloto_envio e where e.caso_id = c.id and e.estado in ('PENDIENTE','ENVIANDO') and e.no_antes <= ?) or exists (select 1 from piloto_seleccion s where s.caso_id = c.id and s.prueba = c.prueba and s.respondida_en is not null and s.aplicada_en is null)) order by espera_desde nulls last, id limit 20", this::fila, ya, ya)) { if (error != null) return; lanza(c, () -> uno(c, () -> atender(caso(c.id)))); }
-        for (Caso c : jdbc.query("select c.* from piloto_caso c left join piloto_canalizacion k on k.caso_id = c.id and k.prueba = c.prueba where not simulado and c.estado = 'ENTREGADO' and (k.id is null or k.no_antes <= ? and k.estado not in ('ATENCION_HUMANA','ERROR_ASIGNACION') and k.creado_en > ?) order by c.id limit 20", this::fila, ya, ts(reloj.ahora().minus(Duration.ofDays(2))))) lanza(c, () -> uno(c, () -> canalizar(caso(c.id))));
+        for (Caso c : jdbc.query("select c.* from piloto_caso c left join piloto_canalizacion k on k.caso_id = c.id and k.prueba = c.prueba where not simulado and c.estado = 'ENTREGADO' and (k.id is null or k.no_antes <= ? and k.estado not in ('ATENCION_HUMANA','ERROR_ASIGNACION') and k.creado_en > ?) order by k.no_antes nulls first, c.id limit 20", this::fila, ya, ts(reloj.ahora().minus(Duration.ofDays(7))))) lanza(c, () -> uno(c, () -> canalizar(caso(c.id))));
     }
     /** Lo que falla en una conversación no detiene las demás; si falla Zernio completo, sí. */
     private void uno(Caso c, Runnable paso) {
@@ -243,11 +243,13 @@ public class Piloto {
         if (!dePrueba(c) && Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from piloto_mensaje m join piloto_caso c on c.id = m.caso_id where c.id = ? and c.estado in ('IA','ENTREGADO') and m.autor = 'PERSONA' and (c.devuelta_en is null or m.en > c.devuelta_en))", Boolean.class, c.id))) detener(c.id, "HUMANO", "Ya la atendía una persona");
     }
 
+    private static final Map<String, String> HITOS = Map.of("ASESOR_DETERMINADO", "Le toca, falta comprobarlo en 21Online", "ASIGNACION_CONFIRMADA", "21Online ya lo muestra con quien toca; empieza su plazo", "PLAZO_VENCIDO", "Venció el plazo de respuesta; ahora le toca", "REASIGNACION_PENDIENTE", "Falta pasarlo en el Pipeline de 21Online", "REASIGNACION_CONFIRMADA", "21Online ya muestra el cambio; empieza su plazo");
     /** Lleva la entrega a 21Online. Se apoya en la base: tras un reinicio sigue donde iba. */
     private void canalizar(Caso c) {
         if (!c.estado.equals("ENTREGADO") || !vigente(c) || !modo().equals("RESPONDE") || !permiso.envia() || !cerrado().isEmpty()) return;
-        canalizador.preparar(c, opciones(c)); String antes = canalizador.etapa(c), aviso = canalizador.avanzar(c, c.telefono), ahora = canalizador.etapa(c);
-        String nota = canalizador.de(c).map(e -> notas.sola(c, opciones(c), e.creada())).orElse(null); if (nota != null) evento(c.id, "NOTA_21ONLINE", nota);
+        var habia = canalizador.de(c).orElse(null); canalizador.preparar(c, opciones(c)); String antes = canalizador.etapa(c), aviso = canalizador.avanzar(c, c.telefono), ahora = canalizador.etapa(c);
+        var hay = canalizador.de(c).orElse(null); for (String h : Canalizador.hitos(habia, hay)) evento(c.id, h, HITOS.get(h) + ": " + hay.quien());
+        String nota = canalizador.de(c).map(e -> notas.sola(c, opciones(c), e.creada())).orElse(null); if (nota != null) evento(c.id, "NOTA_21ONLINE", nota); // el resumen ya está disponible para la asesora
         if (aviso != null) evento(c.id, "PLAZO", aviso);
         if (!antes.equals(ahora)) evento(c.id, ahora, canalizador.situacion(c).replace('\n', '.')); if (aviso != null && dePrueba(c)) poner(c, "DIAGNOSTICO", "🧪 " + aviso, null, null);
     }
@@ -431,11 +433,13 @@ public class Piloto {
         jdbc.update("update piloto_opcion o set ronda = 0 where caso_id = ? and prueba = ? and ronda = ? and exists (select 1 from piloto_envio f where f.caso_id = o.caso_id and f.prueba = o.prueba and f.propiedad_id = o.propiedad_id and f.tipo = 'FICHA' and f.estado not in ('CANCELADO','FALLIDO'))", c.id, c.prueba, ronda);
         jdbc.update("delete from piloto_opcion where caso_id = ? and prueba = ? and ronda = ?", c.id, c.prueba, ronda);
     }
+    /** Frases que solo existen en los textos para Dirección. */
+    private static final java.util.regex.Pattern INTERNO = java.util.regex.Pattern.compile("(?iu)🧪|prueba interna|asesor propuesto|disponibilidad: pendiente|no contestó en \\d+ minutos|pipeline|21online|nuevo prospecto atendido|por canalizar|motivo de canalización|cómo se decidió|nivel de interés:|folio jlp-");
     /** Última puerta. Lo que falte o esté en duda cancela el envío. */
     private String impedimento(Caso c, Envio e) {
         if (paro()) return "Paro de emergencia"; if (!c.puedeHablar()) return c.motivo == null ? "La conversación no está con Centurionsito" : c.motivo;
         if (!c.simulado) { List<String> f = cerrado(); if (!f.isEmpty()) return "El piloto está cerrado: " + String.join(", ", f); if (!vigente(c)) return "No es el teléfono autorizado"; }
-        if (!dePrueba(c) && (e.tipo.equals("DIAGNOSTICO") || e.texto.contains("🧪") || e.texto.contains("PRUEBA INTERNA"))) return "Diagnóstico interno: nunca sale a un cliente";
+        if (!dePrueba(c) && (e.tipo.equals("DIAGNOSTICO") || INTERNO.matcher(e.texto).find())) return "Diagnóstico interno: nunca sale a un cliente";
         if (e.creado.isBefore(reloj.ahora().minus(Duration.ofMinutes(15)))) return "Venció antes de salir";
         Timestamp u = jdbc.queryForObject("select max(en) from piloto_mensaje where caso_id = ? and autor in ('CLIENTE','COMANDO') and via is distinct from 'seleccion'", Timestamp.class, c.id); if (u == null || u.toInstant().isBefore(reloj.ahora().minus(Duration.ofHours(23)))) return "Pasaron 24 horas desde su último mensaje";
         if (e.propiedad != null) {
