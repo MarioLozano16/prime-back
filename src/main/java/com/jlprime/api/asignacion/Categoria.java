@@ -22,7 +22,7 @@ public record Categoria(String principal, List<String> motivos) {
         boolean suya = Decisor.SU_ASESOR.equals(h.x.regla());
         if (!suya && !h.ligada && whatsapp) m.add("PREVENIBLE_MARKETING"); if (!suya && !h.ligada && redes) m.add("CANAL_SIN_RECONOCIMIENTO");
         // Comprobado, con destino claro y que nadie ha movido. Que se repita no basta, y hoy 21Online no permite hacerlo desde otro sistema.
-        if (p.equals("INCORRECTA") && !h.cambio && h.x.externo() != null) m.add("AUTOMATIZABLE");
+        if ((p.equals("INCORRECTA") && !h.cambio || p.equals("SIN_RESPONSABLE") && h.x.que() == Decisor.Que.ASIGNAR && h.x.certeza() == Decisor.Certeza.ALTA) && h.x.externo() != null) m.add("AUTOMATIZABLE");
         return new Categoria(p, List.copyOf(m));
     }
     private static String principal(Hechos h) {

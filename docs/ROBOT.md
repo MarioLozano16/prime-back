@@ -1,6 +1,6 @@
 # Robot de asignaciones
 
-Revisa lo que reparte 21Online y, el día que esté autorizado, corrige lo que se repartió mal. **Hoy no puede cambiar nada en 21Online.**
+Revisa lo que reparte 21Online y, el día que esté autorizado, corrige lo que se repartió mal. **Hasta que se inicie su sesión y se elija un modo que corrija no cambia nada en 21Online.**
 
 ## Cómo trabaja
 
@@ -16,7 +16,9 @@ flowchart LR
 
 - `Decisor` decide a quién le toca: su asesora, la captadora, la guardia. Sin guardia pasa a quien tenga menos clientes de quienes estén marcados en «Equipo»; si no hay nadie marcado, a revisión.
 - `Robot` dice cuándo y sobre cuáles se puede actuar. `Ejecutor` guarda la cola en `asignacion`, aparta cada caso (`for update skip locked`), ordena una sola vez y comprueba. Si no sabe qué pasó, vuelve a mirar; nunca repite.
-- `Destino21` es la única puerta a 21Online. Hoy la ocupa `SinAcceso21`, que siempre contesta que no se puede.
+- `Destino21` es la única puerta a 21Online. La ocupa `Robot21`: lee por la API oficial lo que esta da y pide lo demás al robot (`robot/`), un navegador normal que no oculta que es automático.
+- El robot no recibe conexiones: `robot/enlace.js` pregunta a Salvia si hay trabajo (`Enlace21`, `/api/webhooks/robot`, con `ROBOT_SECRETO`) y devuelve la respuesta. Una orden jamás se repite por el camino: si no se sabe qué pasó, se vuelve a mirar en 21Online.
+- A quien no contesta a tiempo lo releva la operación REASIGNAR, para WhatsApp, Instagram y Messenger. Mientras el robot no pueda, el aviso le llega a Dirección como siempre.
 
 ## Otras operaciones
 
@@ -48,17 +50,36 @@ Con tres cambios sin confirmar se pausa solo y avisa. Si la conexión se cae o p
 
 Ver: Dirección, Administrador y Gerencia. Cambiar el modo, pausar, detener y registrar la autorización: Dirección y Administrador. Todo queda en `asignacion_cambio` y `auditoria`.
 
+## Su servidor
+
+VPS de Contabo «salvia-robot-prod» (Ubuntu 24.04, 4 vCPU, 8 GB, 100 GB, EE. UU. Central), solo para el robot. Costo: 9.00 USD al mes; el primer pago fue de 11.40 por el cargo inicial. La dirección y la llave SSH las tiene Dirección; no van aquí.
+
+- Entra solo el usuario `salvia` con llave. Root y contraseñas están cerrados. El único puerto abierto es SSH.
+- `robot/vps.sh` prepara un servidor nuevo (`preparar`, comprobar la entrada, `cerrar`). `robot/compose.yml` lo corre: se reinicia solo, sin privilegios y con tope de memoria.
+- Parches de seguridad automáticos; si piden reiniciar, a las 4:30.
+- En `/etc/salvia-robot.env` (solo root): `SALVIA_URL`, `ROBOT_SECRETO` (el mismo que en Render) y, opcionales, `ROBOT_PARO=si`, `ROBOT_CITAS=si` y `ROBOT_POR_HORA`.
+
+| Qué | Cómo |
+|---|---|
+| Actualizar | `cd ~/prime-back && git pull && cd robot && sudo docker compose up -d --build` |
+| Ver qué hizo | `sudo docker compose logs --since 1h` (sin nombres ni teléfonos) |
+| Detenerlo del todo | `sudo docker compose stop` |
+| Sesión vencida | En una computadora con el proyecto: `cd robot && npm ci && npm run entrar`; entrar a 21Online en la ventana. Con acceso SSH, `npm run entrar -- salvia-robot` la manda directo; sin él, subir el archivo en Control de asignaciones › Robot › «Renovar la sesión». Después borrarlo |
+| Se perdió el servidor | Contratar otro, `vps.sh preparar` y `cerrar`, clonar, `docker compose up -d --build`, cambiar `ROBOT_SECRETO` en Render e iniciar sesión. No hay nada más que respaldar: los datos viven en la base de Salvia |
+
 ## Lo que falta para corregir de verdad
 
-1. Permiso escrito: Dirección lo entregó el 31-dic-2026. No nombra cambios de etapa ni de configuración: siguen sin permitirse.
-2. La forma autorizada de hacerlo. Si es por API: una clase que implemente `Destino21`. Si es por navegador: un servicio aparte (Chromium no cabe en los 512 MB de la API) con una cuenta de servicio.
-3. Probarlo con prospectos de prueba autorizados antes de encender APROBACION, y después AUTOMATICO.
+1. La sesión de 21Online, con la cuenta que designe Dirección.
+2. Terminar los 14 días de supervisión (13-ene-2027) y probar casos reales controlados en APROBACION antes de AUTOMATICO.
+3. Citas: crear una se comprobó a mano; mover y cancelar no. Siguen cerradas en el servidor (`ROBOT_CITAS`).
+4. Etapas y configuración: el permiso escrito no las nombra.
 
 ## Variables
 
 | Variable | Para qué | De fábrica |
 |---|---|---|
 | `ASIGNACION_EJECUCION_ENABLED` | Permite escribir en 21Online | false |
+| `ROBOT_SECRETO` | Con lo que el robot se identifica; 32 caracteres o más. Vacío: no hay robot | vacío |
 | `ASIGNACION_EMERGENCY_STOP` | Paro fijo desde el servidor | false |
 | `C21_LEGACY_ENABLED` | Enciende la API anterior; deja constancia | false |
 

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class Relaciones {
     /** El cliente se crea junto con su prospecto, a veces unos segundos antes. */
-    static final Duration MISMO_INGRESO = Duration.ofMinutes(5);
+    static final Duration MISMO_INGRESO = Duration.ofMinutes(5); private static final int COMPARTIDO = 5;
     /** miembro: MemberKey de 21Online. conoce: hay registros de esa persona en el espejo, sirvan o no. */
     public record Previa(Lazo lazo, String miembro, Instant desde, String evidencia, List<String> otros, boolean conoce) { }
     private record Fila(String tipo, String llave, String responsable, String etapa, Instant entro, Instant modificado, Instant vistoDesde) { }
@@ -26,10 +26,20 @@ public class Relaciones {
     /** Igual que telefonos21: más largo es un ID de Instagram o Messenger, no un teléfono. */
     static String diez(String t) { String n = t == null ? "" : t.replaceAll("\\D", ""); return n.length() < 10 || n.length() > 13 && !n.matches("(520\\d|0052)\\d{10}") ? null : n.substring(n.length() - 10); }
 
+    /** Con qué se reconoce a una persona, igual que identidades21: teléfono, correo o identificador de Instagram o Messenger. */
+    static String identidad(String t) { if (t == null) return null; String s = t.strip().toLowerCase(); if (s.matches("[^@\\s]+@[^@\\s]+\\.[a-z]{2,}")) return s; String n = s.replaceAll("\\D", ""), d = diez(t); return d == null && n.length() > 13 ? n : d; }
+    /** Primero el teléfono o el identificador; el correo solo si lo demás no dice nada, y nunca uno que comparten muchos. */
+    public Previa antes(List<String> ids, Instant momento, String propio, int dias) {
+        Previa r = new Previa(Lazo.NINGUNO, null, null, null, List.of(), false);
+        for (String x : ids.stream().sorted(Comparator.comparing(i -> i.contains("@"))).toList()) {
+            if (x.contains("@") && jdbc.queryForObject("select count(*) from espejo21 where tipo in ('Client','Lead') and retirado_en is null and identidades21(datos) @> array[?]::text[]", Integer.class, x) > COMPARTIDO) continue;
+            Previa p = antes(x, momento, propio, dias); if (p.lazo != Lazo.NINGUNO) return p; if (p.conoce || r.evidencia == null) r = p;
+        } return r;
+    }
     /** propio: el LeadKey que se está evaluando. dias: cuánto se respeta la relación. */
     public Previa antes(String telefono, Instant momento, String propio, int dias) {
-        String t = diez(telefono); if (t == null) return new Previa(Lazo.NINGUNO, null, null, null, List.of(), false);
-        List<Fila> xs = jdbc.query("select tipo, llave, coalesce(datos->>'AssignedMemberKey', datos->>'PrimaryMemberKey') quien, datos->>'Stage' etapa, datos->>'OriginalEntryTimestamp' entro, modificado, visto_desde from espejo21 where tipo in ('Client','Lead') and retirado_en is null and telefonos21(datos) @> array[?]::text[] and llave is distinct from ?",
+        String t = identidad(telefono); if (t == null) return new Previa(Lazo.NINGUNO, null, null, null, List.of(), false);
+        List<Fila> xs = jdbc.query("select tipo, llave, coalesce(datos->>'AssignedMemberKey', datos->>'PrimaryMemberKey') quien, datos->>'Stage' etapa, datos->>'OriginalEntryTimestamp' entro, modificado, visto_desde from espejo21 where tipo in ('Client','Lead') and retirado_en is null and identidades21(datos) @> array[?]::text[] and llave is distinct from ?",
                 (r, i) -> new Fila(r.getString(1), r.getString(2), vacio(r.getString(3)), r.getString(4), fecha(r.getString(5)), en(r, 6), en(r, 7)), t, propio);
         boolean conoce = !xs.isEmpty(); Instant corte = momento.minus(MISMO_INGRESO); List<String> dudas = new ArrayList<>(); record Prueba(String quien, Instant desde, String como) { } List<Prueba> son = new ArrayList<>();
         for (Fila f : xs.stream().filter(f -> f.tipo.equals("Lead")).toList()) {

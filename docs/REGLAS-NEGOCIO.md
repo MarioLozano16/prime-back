@@ -55,7 +55,11 @@
 | Colega: comisión 50 % | Implementada |
 | Notas de voz: se transcriben | Implementada, sin probar con audio real |
 | Piloto institucional: 3 propiedades exactas por ronda, hasta 3 rondas, y página para marcar favoritas | Probada con IA simulada |
-| Número institucional: captador 10/18/25, los demás 5/10, relevo a la guardia y luego a quien tenga menos clientes; oficina 15/30; aceptar da 10 minutos; faltas en observación | Probada; el cambio en 21Online se hace a mano |
+| Número institucional: captador 10/18/25, los demás 5/10, relevo a la guardia y luego a quien tenga menos clientes; oficina 15/30; aceptar da 10 minutos; faltas en observación | Probada; el cambio en 21Online lo hace el robot cuando está encendido; si no, a mano |
+| Todos los canales con el mismo reparto: su asesor, el captador, la guardia, quien tenga menos clientes. Sin propiedad conocida no se inventa captador | Probada con eventos ficticios | `Supervision`, `Canales` |
+| Se reconoce por teléfono, correo o identificador de Instagram o Messenger; nunca por nombre | Probada | `Relaciones`, `identidades21` |
+| Instagram y Messenger: mismos plazos, hasta el primer mensaje de una persona. No son faltas; a quien ya era su cliente no se le quita | Probada con eventos ficticios | `Canales.vence` |
+| Si nadie está marcado en «Equipo», entran quienes el directorio dice que reciben y tienen WhatsApp validado | Probada | `Supervision.equipo` |
 | Red Century 21 y EasyBroker en las opciones | Pendiente |
 | Agente de IA que conversa y usa herramientas; las reglas fijas son respaldo | Probada con IA simulada; falta OpenAI real |
 | Límite de gasto de OpenAI | Probada |

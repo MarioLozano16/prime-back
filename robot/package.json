@@ -1,0 +1,8 @@
+{
+  "name": "jlprime-robot",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node servidor.js", "entrar": "node entrar.js", "test": "node --test prueba/" },
+  "dependencies": { "playwright": "1.66.1" }
+}

@@ -3,29 +3,49 @@ package com.jlprime.api.asignacion;
 import com.jlprime.api.modelo.*;
 import com.jlprime.api.piloto.Destino21;
 import com.jlprime.api.reparto.*;
+import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** El calendario de guardias manda desde 21Online. Salvia lo copia y encima guarda solo las excepciones: nadie captura dos veces. */
 @Component
 public class Guardias21 {
     /** conservadas: excepciones de Salvia que 21Online no tiene igual. */
     public record Resultado(int nuevas, int cambiadas, int quitadas, int conservadas, int desconocidas, List<String> mesesVacios) { }
-    private final JdbcTemplate jdbc; private final Control control; private final Destino21 destino; private final Operaciones operaciones; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Datos d;
-    public Guardias21(JdbcTemplate jdbc, Control control, Destino21 destino, Operaciones operaciones, Repos.Asesores asesores, Repos.Guardias guardias, Datos d) { this.jdbc = jdbc; this.control = control; this.destino = destino; this.operaciones = operaciones; this.asesores = asesores; this.guardias = guardias; this.d = d; }
+    private static final Duration CADA = Duration.ofHours(4), HORA = Duration.ofMinutes(55);
+    private final JdbcTemplate jdbc; private final Control control; private final Destino21 destino; private final Operaciones operaciones; private final Repos.Asesores asesores; private final Repos.Guardias guardias; private final Datos d; private final TransactionTemplate tx; private volatile Instant leidas = Instant.EPOCH;
+    public Guardias21(JdbcTemplate jdbc, Control control, Destino21 destino, Operaciones operaciones, Repos.Asesores asesores, Repos.Guardias guardias, Datos d, TransactionTemplate tx) { this.tx = tx; this.jdbc = jdbc; this.control = control; this.destino = destino; this.operaciones = operaciones; this.asesores = asesores; this.guardias = guardias; this.d = d; }
 
     /** Leer no exige un modo que escriba, pero sí la conexión y que el permiso escrito lo cubra. */
     public String falta() { return destino.falta() != null ? destino.falta() : control.detenido() ? "Está puesto el paro de emergencia" : !control.autoriza(Operaciones.LEER_GUARDIAS) ? "El permiso escrito no cubre leer las guardias" : null; }
-    @Transactional public void vuelta() { if (falta() == null) try { sincronizar(); } catch (Destino21.Error e) { d.alertaDelDia("GUARDIAS_21", "No se pudieron leer las guardias de 21Online: Salvia sigue con las últimas que tenía"); } }
+    /** Se asoma cada media hora; el calendario se lee cada cuatro y la agenda cada hora, para no cansar a 21Online. */
+    public void vuelta() { if (falta() != null) return; agenda(); if (leidas.isBefore(d.reloj.ahora().minus(CADA))) try { sincronizar(); } catch (Destino21.Error e) { d.alertaDelDia("GUARDIAS_21", "No se pudieron leer las guardias de 21Online: Salvia sigue con las últimas que tenía"); } }
 
     /** Este mes y el siguiente. Un mes que allá viene vacío no borra nada: es más probable que falte capturarlo. */
-    @Transactional public Resultado sincronizar() {
+    public Resultado sincronizar() {
         String no = falta(); if (no != null) throw new IllegalArgumentException(no);
-        LocalDate hoy = d.reloj.mx().toLocalDate(), fin = hoy.withDayOfMonth(1).plusMonths(2).minusDays(1); var alla = destino.turnos(hoy, fin).stream().filter(Destino21.Turno::activo).toList();
+        LocalDate hoy = d.reloj.mx().toLocalDate(), fin = hoy.withDayOfMonth(1).plusMonths(2).minusDays(1); var alla = destino.turnos(hoy, fin).stream().filter(Destino21.Turno::activo).toList();      // leer tarda: va antes de apartar la base
+        var r = tx.execute(t -> copia(hoy, fin, alla)); leidas = d.reloj.ahora(); return r;
+    }
+    /** Lo ocupado de hoy y los dos días siguientes, de quien no compartió su enlace. Si no se puede leer, se queda lo último. */
+    void agenda() {
+        if (!Horario.abierto(d.reloj.mx())) return; LocalDate hoy = d.reloj.mx().toLocalDate();
+        for (LocalDate dia : hoy.datesUntil(hoy.plusDays(3)).toList()) {
+            if (jdbc.queryForObject("select count(*) from agenda21 where dia = ? and leida_en > ?", Integer.class, java.sql.Date.valueOf(dia), Timestamp.from(d.reloj.ahora().minus(HORA))) > 0) continue;
+            Map<String, List<Destino21.CitaAlla>> todas; try { todas = destino.agenda(dia); } catch (Destino21.Error e) { d.alertaDelDia("AGENDA_21", "No se pudo leer la agenda del equipo en 21Online: " + e.getMessage()); return; }
+            tx.executeWithoutResult(t -> {
+                Timestamp a = Timestamp.from(dia.atStartOfDay(Horario.ZONA).toInstant()), b = Timestamp.from(dia.plusDays(1).atStartOfDay(Horario.ZONA).toInstant()); jdbc.update("delete from cita21 where de = 'AGENDA' and inicio >= ? and inicio < ?", a, b);
+                todas.forEach((k, cs) -> { for (var c : cs) jdbc.update("insert into cita21(asesor_id, uid, inicio, fin, titulo, de) select a.id, ?, ?, ?, ?, 'AGENDA' from asesor a where a.externo_id = ? and not a.prueba and not exists (select 1 from calendario21 where asesor_id = a.id) on conflict do nothing", c.id() + "|" + c.inicio(), Timestamp.from(c.inicio()), Timestamp.from(c.fin()), c.prospecto() == null ? "Ocupado" : "Visita de un prospecto", k); });
+                jdbc.update("insert into agenda21 values (?, ?) on conflict (dia) do update set leida_en = excluded.leida_en", java.sql.Date.valueOf(dia), Timestamp.from(d.reloj.ahora()));
+            });
+        }
+    }
+    private Resultado copia(LocalDate hoy, LocalDate fin, List<Destino21.Turno> alla) {
         var por = asesores.findAll().stream().filter(a -> !a.prueba && a.externoId != null).collect(Collectors.toMap(a -> a.externoId, a -> a.id, (a, b) -> a)); var hay = alla.stream().map(t -> YearMonth.from(t.fecha())).collect(Collectors.toSet());
         var origen = new HashMap<Long, String>(); jdbc.query("select id, origen from guardia where fecha between ? and ?", r -> { origen.put(r.getLong(1), r.getString(2)); }, java.sql.Date.valueOf(hoy), java.sql.Date.valueOf(fin));
         int nuevas = 0, cambiadas = 0, quitadas = 0, conservadas = 0, desconocidas = 0; var vistos = new HashSet<String>();

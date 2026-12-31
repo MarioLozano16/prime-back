@@ -24,12 +24,12 @@ import tools.jackson.databind.*;
  */
 @Component
 public class Piloto {
-    private static final Logger LOG = LoggerFactory.getLogger(Piloto.class);
+    private static final Logger LOG = LoggerFactory.getLogger(Piloto.class); @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.asignacion.Identificador cual;
     public static final String ENSAYO = "ensayo";
     /** El saludo automático que ya existe en la cuenta. No es una persona. */
     private static final String SALUDO = "hola gracias por comunicarte con century 21 jl prime en unos momentos uno de nuestros asesores te brindara atencion personalizada";
     /** Lo que Zernio marca como enviado sin una persona. Lo de 21Online llega como «api», lo escriba alguien o no: ahí solo vale el texto conocido. */
-    private static final Set<String> SIN_PERSONA = Set.of("broadcast", "sequence", "workflow", "comment_automation", "bulk-api");
+    public static final Set<String> SIN_PERSONA = Set.of("broadcast", "sequence", "workflow", "comment_automation", "bulk-api");
     public record Caso(long id, String conversacion, String telefono, boolean simulado, String estado, String motivo, int prueba, Map<String, Object> perfil, Map<String, Object> origen, Map<String, Object> cita, String resumen, boolean saludado, Instant desde, Instant espera, Instant noAntes, int fallos, String escenario, Long protegido, String contacto) {
         boolean puedeHablar() { return estado.equals("IA") || estado.equals("ENTREGADO"); }
     }
@@ -150,9 +150,11 @@ public class Piloto {
         var suyo = new HashSet<String>(); for (Object n : Arrays.asList(c.contacto, c.perfil.get("nombre"))) if (n != null) suyo.addAll(List.of(palabras(n.toString()))); return String.join(" ", Arrays.stream(palabras(t)).filter(x -> !suyo.contains(x)).toList());
     }
     private static String[] palabras(String t) { return Lectura.plano(t).replaceAll("[^a-z0-9]+", " ").strip().split(" "); }
+    /** El saludo que 21Online manda solo, por cualquier canal. */
+    public static boolean saludo(String texto) { return String.join(" ", palabras(texto)).equals(SALUDO); }
     private boolean automatico(Caso c, JsonNode m, String texto, String via) {
         if (via != null && SIN_PERSONA.contains(via) || m.at("/metadata/source").asString("").equals("meta_business_agent")) return true; if (via != null && !via.equals("api")) return false;
-        return String.join(" ", palabras(texto)).equals(SALUDO) || Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from piloto_automatico where huella = ?)", Boolean.class, huella(texto, caso(c.id))));
+        return saludo(texto) || Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from piloto_automatico where huella = ?)", Boolean.class, huella(texto, caso(c.id))));
     }
     public void pausar(long id, String quien) { detener(id, "PAUSA", "La pausó " + quien); }
     private void detener(long id, String estado, String motivo) {
@@ -275,7 +277,8 @@ public class Piloto {
         if (dir.equals("incoming")) {
             if (!permiso.de(c.telefono, m, c.conversacion)) { if (!viejo) detener(c.id, "PAUSA", dePrueba(c) ? "Llegó un mensaje de alguien que no es el teléfono autorizado" : "Llegó un mensaje de otro teléfono"); return; }
             if (texto.isEmpty()) texto = viejo || !dePrueba(c) && !caso(c.id).puedeHablar() ? "[Archivo]" : adjunto(m);
-            String dijo = dePrueba(c) ? comoOrden(texto) : texto; boolean orden = dePrueba(c) && dijo.startsWith("/"); tx.executeWithoutResult(s -> { guardar(c.id, id, orden ? "COMANDO" : "CLIENTE", dijo, via, en); if (viejo) return; if (orden) comando(c.id, dijo, en); else escribio(c.id, dijo); }); return;
+            String dijo = dePrueba(c) ? comoOrden(texto) : texto; boolean orden = dePrueba(c) && dijo.startsWith("/"); tx.executeWithoutResult(s -> { guardar(c.id, id, orden ? "COMANDO" : "CLIENTE", dijo, via, en); if (viejo) return; if (orden) comando(c.id, dijo, en); else escribio(c.id, dijo); });
+            if (!dePrueba(c)) try { cual.anota("wa:" + id, c.conversacion, c.telefono.substring(c.telefono.length() - 10), m.path("message").asString(""), com.jlprime.api.asignacion.Canales.meta(m, null), "WhatsApp", en, reloj.ahora()); } catch (RuntimeException e) { LOG.warn("Sin anotar qué propiedad pidió: {}", e.getClass().getSimpleName()); } return;
         }
         if (!m.path("conversationId").asString("").equals(c.conversacion)) return;
         if (jdbc.queryForObject("select count(*) from piloto_envio where caso_id = ? and ? = any(externos)", Long.class, c.id, id) > 0) return;

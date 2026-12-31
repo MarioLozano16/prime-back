@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.regex.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 /** Qué propiedad pidió quien escribe. Solo da una clave cuando la nombró; si la describió, sugiere y decide una persona. */
 @Component
@@ -31,6 +32,23 @@ public class Identificador {
     private static final List<String> LUGARES = List.of("primer", "segund", "tercer", "cuart", "quint"), NUMEROS = List.of("una", "dos", "tres", "cuatro", "cinco", "seis"), TIENE = List.of("alberca", "jacuzzi", "elevador", "roof garden", "vigilancia", "jardin", "chimenea", "un nivel", "una planta");
     private final JdbcTemplate jdbc; private final Repos.Propiedades propiedades;
     public Identificador(JdbcTemplate jdbc, Repos.Propiedades propiedades) { this.jdbc = jdbc; this.propiedades = propiedades; }
+
+    /**
+     * Lo que dijo alguien al escribir, por cualquier canal: solo la clave de la propiedad y si se vio completo, nunca el mensaje.
+     * quien: su teléfono a diez dígitos, su correo o su identificador de Instagram o Messenger. Repetirlo no lo duplica.
+     */
+    public void anota(String id, String conversacion, String quien, String texto, JsonNode meta, String red, Instant en, Instant ya) {
+        JsonNode ref = meta.path("referral"); String toco = meta.at("/referredProduct/product_retailer_id").asString("").strip();
+        String anuncio = String.join(" ", ref.path("headline").asString(""), ref.path("body").asString(""), ref.path("source_url").asString(""), ref.path("ref").asString(""), ref.at("/ads_context_data/ad_title").asString(""), meta.at("/ad/name").asString("")).strip();
+        boolean ve = !texto.isBlank() || !anuncio.isBlank() || !toco.isEmpty(), deAnuncio = ref.isObject() || !meta.path("ad").isMissingNode(); Hallazgo h = de(texto, toco, anuncio, quien, en); String origen = h.origen() != null ? h.origen() : deAnuncio ? "ANUNCIO" : null, liga = plataforma(ref.path("source_url").asString(""));
+        String duda = quien == null ? "Sin teléfono: no se puede unir al prospecto" : !ve ? "No traía texto" : h.duda() != null && (!deAnuncio || !h.candidatas().isEmpty()) ? h.duda() : h.clave() == null && !toco.isEmpty() ? "Tocó un producto del catálogo que no está en el inventario" : h.clave() == null && deAnuncio ? "Vino de un anuncio que no dice qué propiedad" : null;
+        jdbc.update("insert into zernio_evento(id, tipo, conversacion, telefono, clave, origen, dudas, dicho_en, recibido_en, anuncio, anuncio_nombre, campana, confianza, candidatas, plataforma) values (?, 'message.received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, string_to_array(?, ','), ?) on conflict (id) do nothing", id, conversacion, quien, h.clave(), origen, duda, Timestamp.from(en), Timestamp.from(ya),
+            corto(meta.at("/ad/adId"), ref.path("source_id"), meta.at("/ad/platformPostId")), corto(meta.at("/ad/name"), ref.path("headline")), corto(meta.at("/ad/campaignName"), meta.at("/ad/campaignId")), h.confianza(), h.candidatas().isEmpty() ? null : String.join(",", h.candidatas()), liga == null && deAnuncio ? red : liga);
+    }
+    /** Solo lo que dice la liga del anuncio; si no viene, no se supone. */
+    static String plataforma(String liga) { return liga.matches("(?i)https?://([\\w-]+\\.)*(facebook\\.com|fb\\.me|fb\\.com)(/.*)?") ? "Facebook" : liga.matches("(?i)https?://([\\w-]+\\.)*instagram\\.com(/.*)?") ? "Instagram" : null; }
+    /** El primero que traiga algo. */
+    private static String corto(JsonNode... xs) { for (JsonNode n : xs) { String s = n.asString("").strip(); if (!s.isEmpty()) return s.substring(0, Math.min(200, s.length())); } return null; }
 
     /** De lo más seguro a lo menos: la nombró, la tocó en el catálogo, eligió una de las que se le mandaron, el anuncio la nombra, la describió. */
     public Hallazgo de(String texto, String producto, String anuncio, String telefono, Instant en) {

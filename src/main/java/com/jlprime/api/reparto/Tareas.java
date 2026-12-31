@@ -40,6 +40,11 @@ public class Tareas {
     @Scheduled(fixedDelay = 300_000, initialDelay = 30_000) public void espejo() { espejo.vuelta(); aplicador.vuelta(); }
     /** Apagada de fábrica: sin encenderla en Control de asignaciones no lee ni compara nada. */
     @Scheduled(fixedDelay = 120_000, initialDelay = 120_000) public void asignaciones() { supervision.vuelta(); }
+    /** El robot de 21Online. Una página puede tardar minutos: no comparte turno con nada. */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 135_000) public void robot() { supervision.robot(); }
+    @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.asignacion.Canales canales;
+    /** Instagram, Messenger y formularios: solo lectura. */
+    @Scheduled(fixedDelay = 120_000, initialDelay = 100_000) public void canales() { canales.vuelta(); }
     /** Los 14 días de observación del reparto: aparte, para que una falla al comparar no deje sin informes. */
     @Scheduled(fixedDelay = 120_000, initialDelay = 150_000) public void campana() { campana.vuelta(); }
     @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.asignacion.Guardias21 guardias21;

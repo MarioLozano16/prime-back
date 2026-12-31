@@ -70,6 +70,7 @@ public class Whatsapp {
         List<String> orden = Plantilla.TODAS.stream().filter(p -> p.nombre().equals(x.get("plantilla"))).findFirst().map(Plantilla::botones).orElse(List.of());
         return botones(x).entrySet().stream().sorted(Comparator.comparingInt(b -> orden.contains(b.getValue()) ? orden.indexOf(b.getValue()) : 99)).map(Map.Entry::getKey).toList();
     }
+    public String texto(String plantilla) { return Plantilla.TODAS.stream().filter(p -> p.nombre().equals(plantilla)).findFirst().orElseThrow().texto(); }
     @SuppressWarnings("unchecked") private static Map<String, String> botones(Map<String, Object> x) { return (Map<String, String>) x.getOrDefault("botones", Map.of()); }
 
     /** Baja una nota de voz. El token solo viaja a servidores de Meta. */

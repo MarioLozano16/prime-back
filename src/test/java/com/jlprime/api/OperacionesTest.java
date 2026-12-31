@@ -37,7 +37,7 @@ class OperacionesTest extends Base {
         when(destino.etapa(any())).thenAnswer(i -> etapa.get(i.<String>getArgument(0))); doAnswer(i -> etapa.put(i.getArgument(0), i.getArgument(1))).when(destino).etapa(any(), any());
         when(destino.citas(any(), any())).thenAnswer(i -> citasAlla.stream().filter(c -> c.miembro().equals(i.getArgument(0))).toList());
         doAnswer(i -> { Destino21.CitaAlla c = i.getArgument(0); citasAlla.removeIf(x -> x.id().equals(c.id())); return citasAlla.add(new Destino21.CitaAlla(c.id() == null ? "c" + citasAlla.size() : c.id(), c.miembro(), c.prospecto(), c.inicio(), c.fin(), false)); }).when(destino).agendar(any());
-        doAnswer(i -> citasAlla.removeIf(c -> c.id().equals(i.getArgument(0)))).when(destino).cancelar(any());
+        doAnswer(i -> citasAlla.removeIf(c -> c.id().equals(i.getArgument(0)))).when(destino).cancelar(any(), any());
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(u, "x", AuthorityUtils.createAuthorityList("ROLE_DIRECCION")));
     }
     @AfterEach void suelta() { SecurityContextHolder.clearContext(); }
@@ -73,7 +73,7 @@ class OperacionesTest extends Base {
         assertThat(List.of(pide(Operaciones.Tipo.TURNO, "2027-01-04", "miembro", "m1", "inicio", "09:00", "fin", "18:00"), pide(Operaciones.Tipo.TRANSFERIR, "l1", "a", "m1"), pide(Operaciones.Tipo.ETAPA, "l1", "de", "Nuevo", "a", "Contactado"), pide(Operaciones.Tipo.CITA_CREAR, "l1", "miembro", "m1", "inicio", t, "fin", f),
             pide(Operaciones.Tipo.CITA_MOVER, "c1", "miembro", "m1", "inicio", t, "fin", f), pide(Operaciones.Tipo.CITA_CANCELAR, "c1", "miembro", "m1", "inicio", t))).containsOnly("SIMULADA");
         pide(Operaciones.Tipo.TRANSFERIR, "l1", "a", "m1"); assertThat(estados()).as("repetirlo no lo duplica").hasSize(6); vueltas(2);
-        verify(destino, never()).turno(any()); verify(destino, never()).transferir(any(), any()); verify(destino, never()).etapa(any(), any()); verify(destino, never()).agendar(any()); verify(destino, never()).cancelar(any()); assertThat(estados()).containsOnly("SIMULADA");
+        verify(destino, never()).turno(any()); verify(destino, never()).transferir(any(), any()); verify(destino, never()).etapa(any(), any()); verify(destino, never()).agendar(any()); verify(destino, never()).cancelar(any(), any()); assertThat(estados()).containsOnly("SIMULADA");
     }
     @Test void conPermisoHaceCadaCosaUnaVezYLaComprueba() {
         autoriza("TURNO", "TRANSFERIR", "ETAPA", "CITA_CREAR", "CITA_MOVER", "CITA_CANCELAR"); conversacion.put("l1", "m2"); etapa.put("l1", "Nuevo"); Instant t = Instant.parse("2026-12-17T17:00:00Z"); citasAlla.add(new Destino21.CitaAlla("vieja", "m2", "l9", t, t.plusSeconds(2700), false));
@@ -96,6 +96,32 @@ class OperacionesTest extends Base {
         assertThat(pide(Operaciones.Tipo.ETAPA, "l1", "de", "Calificado", "a", "Visita", "evidencia", "Reporte 12")).isEqualTo("SIMULADA"); assertThatThrownBy(() -> pide(Operaciones.Tipo.CITA_CREAR, "l1", "miembro", "m1", "inicio", "mañana", "fin", "x")).hasMessageContaining("mal escrita");
     }
     @Test void elPermisoPorOperacionExigeElDocumento() { assertThatThrownBy(() -> api.permitir(new AsignacionesApi.Permitidas(Set.of("TURNO"), "x"), u)).hasMessageContaining("autorización escrita"); }
+
+    // ---- Relevar a quien no contestó
+    void responsable(String k) { conversacion.put("r", k); }
+    void escribe() { autoriza("TRANSFERIR"); when(destino.responsable("l1")).thenAnswer(i -> conversacion.get("r")); responsable("m1"); conversacion.put("l1", "m1"); doAnswer(i -> { responsable(i.getArgument(2)); return null; }).when(destino).reasignar(any(), any(), any()); }
+    boolean releva(String vuelta) { return operaciones.relevar("l1", "m1", "m2", vuelta, null); }
+    @Test void relevaUnaSolaVezLoCompruebaYLlevaSuConversacion() {
+        escribe(); assertThat(releva("1")).isTrue(); assertThat(releva("1")).isTrue(); vueltas(3); assertThat(releva("1")).as("ya se hizo").isFalse(); vueltas(2);
+        verify(destino, times(1)).reasignar("l1", "m1", "m2"); verify(destino, times(1)).transferir("l1", "m2"); assertThat(estados()).containsExactly("CONFIRMADA", "CONFIRMADA");
+    }
+    @Test void noRelevaSiCambioDeManosNiSiYaLoAtienden() {
+        escribe(); releva("1"); responsable("m9"); vueltas(1); assertThat(estados()).containsExactly("CANCELADA"); responsable("m1"); releva("2");
+        jdbc.update("insert into canal_conversacion(id, cuenta, plataforma, persona, lead_key) values ('c', 'k', 'instagram', '17841400000000001', 'l1')"); jdbc.update("insert into canal_mensaje values ('x', 'c', 'PERSONA', ?)", java.sql.Timestamp.from(reloj.t.plusSeconds(5))); vueltas(1);
+        assertThat(estados()).containsExactly("CANCELADA", "CANCELADA"); verify(destino, never()).reasignar(any(), any(), any());
+    }
+    @Test void sinPermisoOSinRobotElRelevoLoHaceUnaPersona() {
+        assertThat(releva("1")).as("desactivado").isFalse(); jdbc.update("update asignacion_control set valor = 'SUPERVISION' where clave = 'modo'"); assertThat(releva("1")).isFalse(); releva("1"); assertThat(estados()).containsExactly("SIMULADA");
+        escribe(); when(destino.falta()).thenReturn("El robot no está conectado"); assertThat(releva("2")).isFalse(); vueltas(2); verify(destino, never()).reasignar(any(), any(), any());
+    }
+    @Test void siLaPaginaCambioEsperaAvisaYCaducaSinRepetir() {
+        escribe(); doThrow(new Destino21.Error("21Online no mostró su lista de asesores", true, true)).when(destino).reasignar(any(), any(), any()); releva("1"); vueltas(1); assertThat(estados()).containsExactly("PENDIENTE"); assertThat(alertas.findAll()).anySatisfy(a -> assertThat(a.tipo).isEqualTo("ROBOT_PANTALLA"));
+        vueltas(12); assertThat(estados()).containsExactly("CANCELADA"); assertThat(releva("1")).isFalse(); assertThat(alertas.findAll()).anySatisfy(a -> assertThat(a.tipo).isEqualTo("ROBOT_SIN_HACER"));
+    }
+    @Test void laAgendaDelEquipoOcupaSusHorasSinPisarSuEnlace() {
+        autoriza("LEER_GUARDIAS"); LocalDate d = LocalDate.parse("2026-12-17"); Instant t = Instant.parse("2026-12-17T17:00:00Z"); when(destino.agenda(any())).thenAnswer(i -> i.getArgument(0).equals(d) ? Map.of("m1", List.of(new Destino21.CitaAlla("ajena|1", "m1", null, t, t.plusSeconds(3600), false)), "m2", List.of()) : Map.of());
+        guardias21.vuelta(); guardias21.vuelta(); verify(destino, times(3)).agenda(any()); assertThat(citas.libres(ana.id, d)).doesNotContain(LocalTime.of(11, 0)); assertThat(citas.libres(beto.id, d)).contains(LocalTime.of(11, 0)); assertThat(api.disponibilidad(d).toString()).contains("Ocupado");
+    }
 
     // ---- Guardias
     @Test void leerGuardiasExigePermisoYLasExcepcionesDeSalviaMandan() {

@@ -39,7 +39,7 @@ public class AsignacionesApi {
         var e = jdbc.queryForMap("select a.lead_key, (telefonos21(e.datos))[1] tel, nullif(e.datos->>'InterestListingKey', '') propiedad_21 from asignacion a left join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key where a.id = ?", id); m.put("propiedad_21", e.get("propiedad_21"));
         Instant entro = ((Timestamp) m.get("entro_en")).toInstant(); ZonedDateTime t = entro.atZone(Horario.ZONA); LocalDate dia = (Horario.guardias(t) ? t : Horario.abre(t)).toLocalDate();
         m.put("guardia_dia", dia); m.put("guardia", jdbc.queryForList("select distinct a.nombre from guardia g join asesor a on a.id = g.asesor_id where g.fecha = ? and not a.prueba order by 1", String.class, java.sql.Date.valueOf(dia)));
-        var r = relaciones.antes((String) e.get("tel"), entro, (String) e.get("lead_key"), d.diasDeCartera(entro)); m.put("anterior", r.miembro() == null ? null : jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, r.miembro()).stream().findFirst().orElse(null)); m.put("anterior_como", r.evidencia());
+        var r = relaciones.antes(jdbc.queryForList("select unnest(identidades21(datos)) from espejo21 where tipo = 'Lead' and llave = ?", String.class, e.get("lead_key")), entro, (String) e.get("lead_key"), d.diasDeCartera(entro)); m.put("anterior", r.miembro() == null ? null : jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, r.miembro()).stream().findFirst().orElse(null)); m.put("anterior_como", r.evidencia());
     }
     public record Casa(@NotBlank @Size(max = 40) String clave, @NotBlank @Size(max = 300) String evidencia) { }
     @PostMapping("/{id}/propiedad") public void propiedad(@PathVariable long id, @Valid @RequestBody Casa x, @AuthenticationPrincipal Usuario u) { supervision.corregir(id, x.clave.strip(), x.evidencia.strip(), u.nombre); d.auditar(u, "ASIGNACION_PROPIEDAD", String.valueOf(id), x.clave); }
@@ -117,6 +117,12 @@ public class AsignacionesApi {
         Timestamp ya = Timestamp.from(d.reloj.ahora()); if (jdbc.update("delete from asesor_pausa where id = ? and desde >= ?", id, ya) + jdbc.update("update asesor_pausa set hasta = ? where id = ? and desde < ? and coalesce(hasta, 'infinity') > ?", ya, id, ya, ya) == 0) throw new IllegalArgumentException("Ese descanso ya terminó"); d.auditar(u, "DESCANSO_TERMINA", "descanso " + id, "");
     }
 
+    public record Sesion(@NotBlank @Size(max = 3_000_000) String archivo, @NotBlank @Size(max = 200) String clave) { }
+    /** La sesión que una persona abrió en 21Online va cifrada al servicio del robot. Aquí no se guarda. */
+    @PreAuthorize(DIRIGE) @PostMapping("/robot/sesion") public void sesion(@Valid @RequestBody Sesion x, @AuthenticationPrincipal Usuario u) { try { operaciones.sesion(x.archivo.strip(), x.clave.strip()); } catch (com.jlprime.api.piloto.Destino21.Error e) { throw new IllegalArgumentException(e.getMessage()); } d.auditar(u, "ROBOT_SESION", "21Online", "Se renovó la sesión"); }
+    @org.springframework.beans.factory.annotation.Autowired private Canales canales;
+    /** Qué se ve de cada canal y qué pasó con lo que llegó por ahí. */
+    @GetMapping("/canales") public Map<String, Object> canales(@RequestParam(defaultValue = "30") @Min(1) @Max(90) int dias) { return canales.ver(dias); }
     @GetMapping("/robot") public Map<String, Object> robot() { return robot.ver(); }
     /** enterado: sabe que los 14 días siguen en curso. */
     public record Modo(@NotNull Robot.Modo modo, @NotBlank @Size(max = 300) String motivo, boolean enterado) { }

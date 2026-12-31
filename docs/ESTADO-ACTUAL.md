@@ -3,7 +3,8 @@
 31 de diciembre de 2026.
 
 - La API oficial es la única fuente de 21Online. La anterior solo corre si alguien enciende `C21_LEGACY_ENABLED`.
-- Robot de asignaciones: publicado sin poder escribir en 21Online: hay permiso escrito, falta la conexión. Ver `ROBOT.md`.
+- Robot de 21Online: en su propio servidor (Contabo, 9 USD al mes), conectado a Salvia sin puertos abiertos. No corrige nada mientras dure la supervisión (13-ene-2027). Ver `ROBOT.md`.
+- Instagram, Messenger y formularios de Meta: se leen por Zernio cada 2 minutos, sin contestar. Entran al mismo reparto, plazos, relevo y fichas que WhatsApp. Se ven en Control de asignaciones › Canales.
 - Guardias de enero 2027: capturadas también en 21Online. Febrero en adelante hay que capturarlo allá.
 
 - API: `https://jlprime-api.onrender.com` (plan `0.5c-512mb`, de pago: ya no se duerme).

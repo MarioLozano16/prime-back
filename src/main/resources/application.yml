@@ -14,7 +14,7 @@ spring:
   flyway.clean-disabled: true
   servlet.multipart: { max-file-size: 5MB, max-request-size: 6MB }
   lifecycle.timeout-per-shutdown-phase: 20s
-  task.scheduling.pool.size: 5
+  task.scheduling.pool.size: 7
 server:
   port: ${PORT:8080}
   address: 0.0.0.0
@@ -110,6 +110,8 @@ jlprime:
     lat-client-secret: ${C21_LAT_CLIENT_SECRET:}
   # Pantalla de la oficina: captaciones del mes en curso («mes») o de los últimos N días (un número).
   tv: { captaciones: "${TV_CAPTACIONES:mes}" }
+  # Con lo que el robot de 21Online (carpeta robot/, en su propio servidor) se identifica al pedir trabajo. Vacío: no hay robot y nada se escribe.
+  robot: { secreto: "${ROBOT_SECRETO:}" }
   asignacion:
     ejecucion: ${ASIGNACION_EJECUCION_ENABLED:false}
     paro: ${ASIGNACION_EMERGENCY_STOP:false}

@@ -48,7 +48,7 @@ public class Avisos {
         List<Toca> tocan = jdbc.query(TOCA + "not c.simulado and c.estado = 'ENTREGADO' and k.asesor_id is not null and k.asignado_en >= ? and k.estado = any(?) order by k.asignado_en limit 50", Avisos::toca, Piloto.ts(desde), SUYO.toArray(String[]::new));
         // Lo que se juntó con la oficina cerrada llega en un solo mensaje por persona, en orden.
         tocan.stream().filter(t -> !Horario.abierto(t.asignado.atZone(Horario.ZONA)) && !Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from aviso_asesor where caso_id = ? and prueba = ? and asesor_id = ? and tipo <> 'COORDINAR')", Boolean.class, t.caso, t.prueba, t.asesor))).collect(Collectors.groupingBy(Toca::asesor, LinkedHashMap::new, Collectors.toList())).values().stream().filter(x -> x.size() > 1).forEach(x -> bien(() -> lista(x)));
-        for (Toca t : tocan) bien(() -> uno(t)); for (var e : canalizador.esperando()) bien(() -> recuerda(e));
+        for (Toca t : tocan) bien(() -> uno(t)); canales(desde); for (var e : canalizador.esperando()) bien(() -> recuerda(e));
         // Una persona contestó antes de que terminara el perfil: a quien 21Online lo tiene le sirve lo que ya se sabe.
         for (Long id : jdbc.queryForList("select c.id from piloto_caso c where not c.simulado and c.estado = 'HUMANO' and c.telefono is distinct from ? and c.humano_en >= ? and (c.perfil ?? 'operacion' or c.perfil ?? 'zonas' or c.perfil ?? 'confirmadas') and not exists (select 1 from aviso_asesor a where a.caso_id = c.id and a.prueba = c.prueba and a.salida_id is not null and a.tipo <> 'COORDINAR') order by c.humano_en limit 20", Long.class, permiso.telefono(), Piloto.ts(d.reloj.ahora().minus(PARCIAL).isAfter(desde) ? d.reloj.ahora().minus(PARCIAL) : desde))) bien(() -> parcial(id));
     }
@@ -124,12 +124,52 @@ public class Avisos {
             jdbc.update("update aviso_asesor set salida_id = ?, telefono = ?, error = null, en = ?, completa_en = ? where id = ?", s.id, tel, Piloto.ts(d.reloj.ahora()), libre ? Piloto.ts(d.reloj.ahora()) : null, id); return null;
         });
     }
-    private Salida pon(long aviso, String tel, Asesor a, String tipo, String cuerpo, Map<String, Object> extra, int venceMin) {
-        var s = new Salida(); var x = new HashMap<String, Object>(extra); x.put("aviso", aviso); s.para = "ASESOR"; s.telefono = tel; s.asesorId = a == null ? null : a.id; s.tipo = tipo; s.cuerpo = cuerpo; s.uso = USO; s.extra = x; s.automatica = true; s.creadaEn = d.reloj.ahora(); s.noAntes = s.creadaEn; s.venceEn = s.creadaEn.plusSeconds(venceMin * 60L); return salidas.saveAndFlush(s);
+    private Salida pon(long aviso, String tel, Asesor a, String tipo, String cuerpo, Map<String, Object> extra, int venceMin) { return pon("aviso", aviso, tel, a, tipo, cuerpo, extra, venceMin); }
+    private Salida pon(String de, long id, String tel, Asesor a, String tipo, String cuerpo, Map<String, Object> extra, int venceMin) {
+        var s = new Salida(); var x = new HashMap<String, Object>(extra); x.put(de, id); s.para = "ASESOR"; s.telefono = tel; s.asesorId = a == null ? null : a.id; s.tipo = tipo; s.cuerpo = cuerpo; s.uso = USO; s.extra = x; s.automatica = true; s.creadaEn = d.reloj.ahora(); s.noAntes = s.creadaEn; s.venceEn = s.creadaEn.plusSeconds(venceMin * 60L); return salidas.saveAndFlush(s);
     }
     private void pregunta(long id, String tel, Asesor a, String tipo) { if (CON_BOTONES.containsKey(tipo)) pon(id, tel, a, "BOTONES", "¿Puedes atenderlo?", Map.of("botones", botones(id)), 720); }
     /** Solo las que eligió, no lo que se le mostró. */
     private void adjuntos(long aviso, String tel, Asesor a, Piloto.Caso c) { for (Propiedad p : simulador.confirmadas(c).stream().limit(PDFS).toList()) pon(aviso, tel, a, "DOCUMENTO", p.titulo + ". Clave " + Recomendador.clave(p), Map.of("propiedad", p.id, "nombre", Ficha.nombre(p)), 720); }
+
+    // ---------- Instagram, Messenger, formularios y portales ----------
+    static final String CANAL = "ficha_prospecto_canal";
+    /** Lo que no pasó por Centurionsito: al asesor que 21Online muestra, cuando ya se asentó. Si cambia de manos, al nuevo. */
+    private void canales(Instant desde) {
+        Instant ya = d.reloj.ahora(), dia = ya.minus(ABIERTA);
+        for (var f : jdbc.queryForList("select a.lead_key, x.id asesor, exists(select 1 from ficha_canal p where p.lead_key = a.lead_key and p.asesor_id <> x.id and p.salida_id is not null) cambio from asignacion a cross join piloto_control z join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key and e.retirado_en is null join asesor x on x.externo_id = e.datos->>'AssignedMemberKey' and not x.prueba where a.entro_en >= greatest(?::timestamptz, z.canales_desde) and a.entro_en < ? and lower(coalesce(e.datos->>'Stage', '')) in ('', 'nuevo', 'unassigned') "
+                + "and not exists (select 1 from ficha_canal k where k.lead_key = a.lead_key and k.asesor_id = x.id and k.salida_id is not null) and not exists (select 1 from canal_conversacion c join canal_mensaje m on m.conversacion = c.id where c.lead_key = a.lead_key and m.autor = 'PERSONA' and m.en > a.entro_en) and not exists (select 1 from piloto_caso c join piloto_mensaje m on m.caso_id = c.id where not c.simulado and right(c.telefono, 10) = any(telefonos21(e.datos)) and m.en > a.entro_en - interval '1 day') order by a.entro_en limit 20",
+                Piloto.ts(dia.isAfter(desde) ? dia : desde), Piloto.ts(ya.minusSeconds(180)))) bien(() -> canal((String) f.get("lead_key"), (Long) f.get("asesor"), (Boolean) f.get("cambio")));
+    }
+    private void canal(String lead, Long asesor, boolean cambio) {
+        tx.executeWithoutResult(z -> {
+            jdbc.update("insert into ficha_canal(lead_key, asesor_id, cambio, en) values (?, ?, ?, ?) on conflict do nothing", lead, asesor, cambio, Piloto.ts(d.reloj.ahora())); var f = jdbc.queryForList("select id, error from ficha_canal where lead_key = ? and asesor_id = ? and salida_id is null for update", lead, asesor).stream().findFirst().orElse(null); if (f == null) return;
+            long id = (Long) f.get("id"); Asesor a = asesores.findById(asesor).orElseThrow(); String no = impide(a); boolean libre = no == null && abierta(a.whatsapp); if (no == null && !libre && !wa.aprobada(CANAL)) no = "Meta todavía no aprueba la plantilla «" + CANAL + "»"; if (no != null) { jdbc.update("update ficha_canal set error = ? where id = ?", no, id); return; }
+            var x = datosCanal(lead, a); String texto = textoCanal(x); var b = Map.of("canal_si:" + id, "Acepto el lead", "canal_no:" + id, "No disponible"); Salida s = pon("canal", id, a.whatsapp, a, libre ? "TEXTO" : "PLANTILLA", texto, libre ? Map.of() : Map.of("plantilla", CANAL, "parametros", x, "botones", b), 720); if (libre) pon("canal", id, a.whatsapp, a, "BOTONES", "¿Puedes atenderlo?", Map.of("botones", b), 720);
+            jdbc.update("update ficha_canal set salida_id = ?, error = null, en = ? where id = ?", s.id, Piloto.ts(d.reloj.ahora()), id);
+        });
+    }
+    /** En el orden de la plantilla. Lo que no se sabe se dice, no se supone. */
+    private List<String> datosCanal(String lead, Asesor a) {
+        var x = jdbc.queryForMap("select nullif(trim(concat_ws(' ', e.datos->>'FirstName', e.datos->>'LastName')), '') nombre, coalesce(a.canal, 'Sin dato') canal, (telefonos21(e.datos))[1] telefono, (select i from unnest(identidades21(e.datos)) i where i like '%@%' limit 1) correo, a.regla, a.toca_key = ? toca, a.propiedad_id, a.propiedad_de, c.plataforma, coalesce(c.nombre, c.usuario) alla, (select z.anuncio_nombre from zernio_evento z where z.telefono = any(identidades21(e.datos)) and z.anuncio_nombre is not null order by z.dicho_en desc limit 1) anuncio, (select z.dudas from zernio_evento z where z.telefono = any(identidades21(e.datos)) and z.confianza is not null and z.clave is null order by z.dicho_en desc limit 1) duda "
+            + "from asignacion a join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key left join lateral (select plataforma, nombre, usuario from canal_conversacion where lead_key = a.lead_key order by visto desc limit 1) c on true where a.lead_key = ?", a.externoId, lead);
+        Propiedad p = x.get("propiedad_id") == null ? null : propiedades.findById((Long) x.get("propiedad_id")).orElse(null); String tel = (String) x.get("telefono"), correo = (String) x.get("correo"), red = "facebook".equals(x.get("plataforma")) ? "Messenger" : "instagram".equals(x.get("plataforma")) ? "Instagram" : null, regla = Boolean.TRUE.equals(x.get("toca")) ? String.valueOf(x.get("regla")) : "";
+        String n = x.get("nombre") != null ? (String) x.get("nombre") : x.get("alla") != null ? (String) x.get("alla") : "Sin nombre todavía", contacto = java.util.stream.Stream.of(tel == null ? null : "+52" + tel, correo).filter(Objects::nonNull).collect(Collectors.joining(", "));
+        return List.of(limpio(a.nombre.split(" ")[0], 30), limpio(n, 60), limpio(x.get("canal") + (x.get("anuncio") == null ? "" : ", anuncio «" + x.get("anuncio") + "»"), 120), contacto.isEmpty() ? "No ha dejado teléfono ni correo" : limpio(contacto, 90), red != null ? "Está en tu Bandeja Omnicanal, por " + red : "Búscalo por su nombre en tu Pipeline de 21Online",
+            p == null ? "No se sabe cuál le interesa" : limpio(p.zona + ", clave " + Recomendador.clave(p) + ", " + (p.precioOculto ? "precio no público" : Recomendador.precio(p)) + (x.get("propiedad_de") == null ? "" : ". " + x.get("propiedad_de")), 200), limpio(x.get("duda") != null ? (String) x.get("duda") : "Sin perfilar todavía", 150),
+            regla.equals("SU_ASESOR") ? "Ya era tu cliente" : regla.equals("CAPTADOR") ? "Eres el asesor responsable de la propiedad" : regla.equals("GUARDIA") ? "Te corresponde por guardia" : "21Online lo muestra contigo", (tel == null && correo == null ? "teléfono, " : "") + (p == null ? "propiedad, " : "") + "presupuesto y forma de pago", red != null ? "Contestarle desde la Bandeja Omnicanal" : "Escribirle o llamarle y registrar el contacto en 21Online");
+    }
+    private String textoCanal(List<String> x) { String t = wa.texto(CANAL); for (int i = x.size(); i > 0; i--) t = t.replace("{{" + i + "}}", x.get(i - 1)); return t; }
+    /** 21Online lo sigue mostrando con esa persona y su WhatsApp es el validado. */
+    private String impedimentoCanal(Salida s) {
+        Asesor a = asesores.findById(s.asesorId).orElse(null); if (impide(a) != null) return impide(a); if (!a.whatsapp.equals(s.telefono)) return "Cambió el WhatsApp de " + a.nombre;
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from ficha_canal k join espejo21 e on e.tipo = 'Lead' and e.llave = k.lead_key and e.retirado_en is null where k.id = ? and k.asesor_id = ? and e.datos->>'AssignedMemberKey' = ?)", Boolean.class, ((Number) s.extra.get("canal")).longValue(), a.id, a.externoId)) ? null : "Ya no está con ese asesor";
+    }
+    private boolean contestaCanal(long id, String tel, boolean acepta) {
+        var f = jdbc.queryForList("select k.asesor_id, e.datos->>'AssignedMemberKey' = a.externo_id suyo from ficha_canal k join asesor a on a.id = k.asesor_id join espejo21 e on e.tipo = 'Lead' and e.llave = k.lead_key where k.id = ? and a.whatsapp = ?", id, tel).stream().findFirst().orElse(null); if (f == null) return false; Long a = (Long) f.get("asesor_id");
+        if (!Boolean.TRUE.equals(f.get("suyo"))) { texto(tel, a, "Ese prospecto ya no está contigo en 21Online."); return true; } if (jdbc.update("update ficha_canal set aceptado_en = case when ? then coalesce(aceptado_en, ?) else aceptado_en end, no_puede_en = case when ? then no_puede_en else coalesce(no_puede_en, ?) end where id = ? and no_puede_en is null and (not ? or aceptado_en is null)", acepta, Piloto.ts(d.reloj.ahora()), acepta, Piloto.ts(d.reloj.ahora()), id, acepta) == 0) return true;
+        texto(tel, a, acepta ? "Listo, queda contigo. Atiéndelo desde 21Online; tienes " + d.numero("atender_minutos") + " minutos." : "Enterado: se busca quién lo atienda. No cuenta como falta."); return true;
+    }
 
     // ---------- Quién puede recibirla ----------
     private boolean deDireccion(Piloto.Caso c) { return c.telefono().equals(permiso.telefono()); }
@@ -143,7 +183,7 @@ public class Avisos {
     }
     /** Se vuelve a validar justo antes de cada envío. */
     public String impedimento(Salida s) {
-        if (desde() == null) return "Las fichas a asesores están apagadas"; if (falta() != null) return falta(); if (piloto.paro()) return "Está puesto el paro de emergencia"; if (s.extra == null || s.extra.get("aviso") == null) { Asesor a = s.asesorId == null ? null : asesores.findById(s.asesorId).orElse(null); return a == null || "TEXTO".equals(s.tipo) ? null : impide(a) != null ? impide(a) : a.whatsapp.equals(s.telefono) ? null : "Cambió el WhatsApp de " + a.nombre; }
+        if (desde() == null) return "Las fichas a asesores están apagadas"; if (falta() != null) return falta(); if (piloto.paro()) return "Está puesto el paro de emergencia"; if (s.extra != null && s.extra.get("canal") != null) return impedimentoCanal(s); if (s.extra == null || s.extra.get("aviso") == null) { Asesor a = s.asesorId == null ? null : asesores.findById(s.asesorId).orElse(null); return a == null || "TEXTO".equals(s.tipo) ? null : impide(a) != null ? impide(a) : a.whatsapp.equals(s.telefono) ? null : "Cambió el WhatsApp de " + a.nombre; }
         var fs = jdbc.queryForList("select caso_id, prueba, asesor_id, tipo, quien, completa_en from aviso_asesor where id = ? or salida_id = ? order by id", ((Number) s.extra.get("aviso")).longValue(), s.id); if (fs.isEmpty()) return "Ya no existe esa ficha";
         var no = fs.stream().map(f -> Optional.ofNullable(impedimento(s, f))).toList(); return no.stream().anyMatch(Optional::isEmpty) ? null : no.getFirst().get();       // la lista de la mañana sale mientras quede uno suyo
     }
@@ -163,7 +203,7 @@ public class Avisos {
     // ---------- Lo que llega al número interno ----------
     /** True: era de esto y no sigue al flujo de clientes ni al reparto. */
     public boolean recibe(String tel, String boton, String citado, String tipo) {
-        if (tel == null) return false; var ya = Piloto.ts(d.reloj.ahora());
+        if (tel == null) return false; var ya = Piloto.ts(d.reloj.ahora()); if (boton.matches("canal_(si|no):\\d{1,18}") && contestaCanal(Long.parseLong(boton.substring(9)), tel, boton.startsWith("canal_si"))) { jdbc.update("insert into aviso_contacto(telefono, escribio_en) values (?, ?) on conflict (telefono) do update set escribio_en = excluded.escribio_en", tel, ya); return true; }
         Long pide = !boton.matches("(ficha|acepta|nopuede|lista):\\d{1,18}") ? null : jdbc.queryForList("select id from aviso_asesor where id = ? and telefono = ?", Long.class, Long.valueOf(boton.substring(boton.indexOf(':') + 1)), tel).stream().findFirst().orElse(null);
         boolean suya = pide != null || Boolean.TRUE.equals(jdbc.queryForObject("select coalesce((select uso = 'FICHA' from salida where wa_id = ? and telefono = ?), (select uso = 'FICHA' and creada_en > ? from salida where telefono = ? and para = 'ASESOR' order by id desc limit 1), false)", Boolean.class, citado, tel, Piloto.ts(d.reloj.ahora().minus(Duration.ofDays(30))), tel));
         boolean equipo = Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor where whatsapp = ? and telefono is distinct from ?)", Boolean.class, tel, tel));
@@ -244,7 +284,7 @@ public class Avisos {
 
     // ---------- Para Dirección ----------
     public Map<String, Object> ver() {
-        String n = wa.numero(); var plantillas = new TreeMap<String, String>(); java.util.stream.Stream.of(PLANTILLAS.values(), CON_BOTONES.values(), List.of("recordatorio_lead", "lista_leads_asesor", "aviso_segunda_propiedad", "advertencia_faltas")).flatMap(Collection::stream).forEach(p -> plantillas.put(p, wa.estadoPlantilla(p))); var m = new LinkedHashMap<String, Object>(); m.put("desde", desde()); m.put("falta", falta()); m.put("numero", n); m.put("plantillas", plantillas);
+        String n = wa.numero(); var plantillas = new TreeMap<String, String>(); java.util.stream.Stream.of(PLANTILLAS.values(), CON_BOTONES.values(), List.of("recordatorio_lead", "lista_leads_asesor", "aviso_segunda_propiedad", "advertencia_faltas", CANAL, "negociacion_recordatorio")).flatMap(Collection::stream).forEach(p -> plantillas.put(p, wa.estadoPlantilla(p))); var m = new LinkedHashMap<String, Object>(); m.put("desde", desde()); m.put("falta", falta()); m.put("numero", n); m.put("plantillas", plantillas);
         m.put("filas", jdbc.query("select a.id, a.caso_id, a.tipo, a.reenvio, a.quien, a.telefono, a.error, a.en, a.completa_en, s.estado, s.intentos, s.wa_id, s.error falla, x.nombre asesor, coalesce(c.perfil->>'nombre', c.contacto) prospecto, c.telefono cliente, c.estado seguimiento, (select min(p.en) from piloto_mensaje p where p.caso_id = c.id and p.autor = 'PERSONA' and p.en > a.en) respondio from aviso_asesor a join piloto_caso c on c.id = a.caso_id left join salida s on s.id = a.salida_id left join asesor x on x.id = a.asesor_id order by a.id desc limit 100", (r, i) -> {
             var f = new LinkedHashMap<String, Object>(); for (String k : List.of("id", "caso_id", "tipo", "reenvio", "quien", "asesor", "prospecto", "telefono", "wa_id", "intentos", "seguimiento")) f.put(k, r.getObject(k)); for (String k : List.of("en", "completa_en", "respondio")) f.put(k, r.getTimestamp(k) == null ? null : r.getTimestamp(k).toInstant());
             f.put("estado", estado(r.getString("estado"), r.getInt("intentos"))); f.put("error", r.getString("falla") != null ? r.getString("falla") : r.getString("error")); f.put("en21", canalizador.en21(r.getString("cliente")).get("nombre")); return f;

@@ -19,3 +19,5 @@ conversacion-claude/
 *.log
 *.xlsx
 *.xls
+robot/node_modules/
+sesion-21online.txt

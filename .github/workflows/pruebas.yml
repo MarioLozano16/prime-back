@@ -16,3 +16,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: sh mvnw -B -ntp verify
+  robot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
+    defaults: { run: { working-directory: robot } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm test
