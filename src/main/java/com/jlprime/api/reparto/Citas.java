@@ -13,8 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class Citas {
     private static final DateTimeFormatter F = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM 'a las' H:mm", Locale.of("es", "MX"));
     private static final int DURA = 45, MARGEN = 30;
-    private final Repos.Citas citas; private final Repos.Leads leads; private final Repos.Clientes clientes; private final Datos d;
-    public Citas(Repos.Citas citas, Repos.Leads leads, Repos.Clientes clientes, Datos d) { this.citas = citas; this.leads = leads; this.clientes = clientes; this.d = d; }
+    private final Repos.Citas citas; private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores; private final Datos d; private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    public Citas(Repos.Citas citas, Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Datos d, org.springframework.jdbc.core.JdbcTemplate jdbc) { this.asesores = asesores; this.jdbc = jdbc; this.citas = citas; this.leads = leads; this.clientes = clientes; this.d = d; }
 
     /** Días en que no hay citas: cierres de la oficina y feriados oficiales fijos o de lunes. */
     static boolean feriado(LocalDate f) {
@@ -29,10 +29,11 @@ public class Citas {
         if (feriado(t.toLocalDate())) return "Ese día no hay visitas";
         if (h.isBefore(Horario.ABRE) || h.isAfter(ultima)) return "Las visitas empiezan entre las 9:00 y las " + ultima;
         if (inicio.isBefore(d.reloj.ahora().plus(Duration.ofHours(4)))) return "Se agenda con al menos 4 horas de anticipación";
+        if (d.ocupado(asesor, inicio, inicio.plusSeconds(DURA * 60L))) return "El asesor tiene ocupada esa hora";
         return citas.findByInicioBetweenOrderByInicioAsc(inicio.minusSeconds((DURA + MARGEN) * 60L - 1), inicio.plusSeconds((DURA + MARGEN) * 60L - 1)).stream()
                 .anyMatch(c -> c.asesorId.equals(asesor) && List.of("PROPUESTA", "CONFIRMADA").contains(c.estado)) ? "El asesor ya tiene una visita a esa hora" : null;
     }
-    /** Horas en punto que hoy están libres para ese asesor. Solo cuenta lo agendado aquí. */
+    /** Horas en punto que hoy están libres para ese asesor. Cuenta lo agendado aquí, sus descansos y su calendario de 21Online si lo compartió. */
     public List<LocalTime> libres(Long asesor, LocalDate dia) {
         return java.util.stream.IntStream.rangeClosed(9, 17).mapToObj(h -> LocalTime.of(h, 0)).filter(h -> impide(asesor, dia.atTime(h).atZone(Horario.ZONA).toInstant()) == null).toList();
     }
@@ -56,6 +57,7 @@ public class Citas {
         if (!List.of("PROPUESTA", "CONFIRMADA").contains(c.estado)) throw new IllegalArgumentException("Esa visita ya terminó");
         Lead l = leads.findById(c.leadId).orElseThrow();
         ZonedDateTime t = c.inicio.atZone(Horario.ZONA);
+        d.resolver(l, "CITA_SIN_CONFIRMAR");
         switch (quien) {
             case "cliente" -> c.okCliente = true;
             case "asesor" -> c.okAsesor = true;
@@ -63,7 +65,7 @@ public class Citas {
             case "cancelar" -> { c.estado = "CANCELADA"; d.evento(l, "CITA", "Visita cancelada", autor); d.alerta(l, "REAGENDAR", "Hay que ofrecer dos horarios nuevos", false); return; }
             case "no_llego" -> {
                 if (d.reloj.ahora().isBefore(c.inicio)) throw new IllegalArgumentException("La visita todavía no empieza");
-                c.estado = "NO_LLEGO"; d.evento(l, "CITA", "El cliente no llegó", autor);
+                c.estado = "NO_LLEGO"; d.resolver(l, "SIN_REPORTE"); d.evento(l, "CITA", "El cliente no llegó", autor);
                 cliente(l, "Lamentamos no coincidir hoy. ¿Le gustaría elegir otro horario para su visita?", "cita_reagendar", List.of(), Map.of());
                 return;
             }
@@ -82,7 +84,7 @@ public class Citas {
         c.estado = "REALIZADA"; c.reporte = texto;
         Lead l = leads.findById(c.leadId).orElseThrow();
         if (List.of("NUEVO", "CONTACTADO", "CALIFICADO").contains(l.etapa)) { l.etapa = "VISITA"; l.etapaEn = d.reloj.ahora(); }
-        d.evento(l, "VISITA", "Reporte de visita: " + texto, autor);
+        d.resolver(l, "SIN_REPORTE"); d.evento(l, "VISITA", "Reporte de visita: " + texto, autor);
     }
     /** Botones de cliente o asesor. Solo valen para quien está en la cita. */
     public void respuesta(String boton, Long asesorId, Long clienteId) {
@@ -119,6 +121,27 @@ public class Citas {
                     cliente(l, "Gracias por su visita. ¿Qué le pareció la propiedad?", "seguimiento_visita", List.of(), b);
                 }
             }
+        }
+    }
+    /** Cada hora, con la oficina abierta: lo que quedó a medias entre la visita y el cierre. Avisa a personas; al cliente solo le escribe si Dirección encendió «seguimiento_negociacion». */
+    public void supervisar() {
+        if (!Horario.abierto(d.reloj.mx())) return;
+        d.cerrojo(); Instant ahora = d.reloj.ahora();
+        for (Cita c : citas.findByInicioBetweenOrderByInicioAsc(ahora.minus(Duration.ofDays(14)), ahora.plus(Duration.ofHours(24)))) {
+            Lead l = leads.findById(c.leadId).orElseThrow(); if (l.cerrado()) continue;
+            String cuando = F.format(c.inicio.atZone(Horario.ZONA));
+            if (c.estado.equals("PROPUESTA") && c.inicio.isAfter(ahora)) d.alerta(l, "CITA_SIN_CONFIRMAR", "Visita del " + cuando + " sin confirmar. Falta: " + String.join(", ", java.util.stream.Stream.of(c.okCliente ? null : "cliente", c.okAsesor ? null : "asesor", c.okAcceso ? null : "acceso").filter(Objects::nonNull).toList()), false);
+            else if (c.estado.equals("CONFIRMADA") && c.inicio.plusSeconds((DURA + 120) * 60L).isBefore(ahora)) d.alerta(l, "SIN_REPORTE", "Falta el reporte de la visita del " + cuando, false);
+        }
+        for (Long id : jdbc.queryForList("select l.id from lead l where l.tipo in ('VENDEDOR','ARRENDADOR') and l.etapa in ('NUEVO','CONTACTADO','CALIFICADO') and l.asesor_id is not null and l.externo_id is null and l.llego_en >= ? and not exists (select 1 from lead_evento e where e.lead_id = l.id and e.tipo = 'ESTUDIO') order by l.id", Long.class, java.sql.Timestamp.from(ahora.minus(Duration.ofDays(7))))) {
+            Lead l = leads.findById(id).orElseThrow(); String que = "Antes de visitar el inmueble, prepara el estudio de mercado en 21Online y el análisis de factibilidad";
+            d.evento(l, "ESTUDIO", que, "sistema"); d.alAsesor(l, asesores.findById(l.asesorId).orElseThrow(), "INFORMATIVO", "resumen_cliente", List.of(clientes.findById(l.clienteId).orElseThrow().nombre, que + "."), que + ".", Map.of());
+        }
+        boolean escribe = d.ajuste("seguimiento_negociacion").equals("si");
+        for (Long id : jdbc.queryForList("select l.id from lead l join cliente c on c.id = l.cliente_id and not c.baja join lateral (select autor, en from mensaje where cliente_id = c.id order by en desc, id desc limit 1) m on m.autor <> 'CLIENTE' and m.en <= ? where l.etapa = 'NEGOCIACION' and l.tipo not in ('VENDEDOR','ARRENDADOR') and not exists (select 1 from lead_evento e where e.lead_id = l.id and e.tipo = 'SILENCIO' and e.en > m.en) order by l.id", Long.class, java.sql.Timestamp.from(ahora.minus(Duration.ofDays(3))))) {
+            Lead l = leads.findById(id).orElseThrow(); boolean manda = escribe && !l.botPausado;
+            d.evento(l, "SILENCIO", "Tres días sin respuesta en la negociación" + (manda ? ": se le recordó" : ""), "sistema"); d.alerta(l, "SEGUIMIENTO", "Lleva tres días sin responder en la negociación", false);
+            if (manda) cliente(l, "Seguimos al pendiente de su trámite. ¿Tiene alguna duda sobre documentos, fechas o su próxima cita?", "negociacion_recordatorio", List.of(), Map.of());
         }
     }
     private void cliente(Lead l, String texto, String plantilla, List<String> parametros, Map<String, String> botones) {

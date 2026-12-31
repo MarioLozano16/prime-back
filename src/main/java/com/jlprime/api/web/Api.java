@@ -257,7 +257,11 @@ public class Api {
         Guardia g = new Guardia(); g.asesorId = asesores.findById(x.asesorId).orElseThrow().id; g.fecha = x.fecha; g.inicio = x.inicio; g.fin = x.fin;
         guardias.save(g); d.auditar(u, "GUARDIA", x.fecha.toString(), "asesor " + x.asesorId);
     }
-    @PreAuthorize(MANDA) @DeleteMapping("/guardias/{id}") public void borrarGuardia(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { guardias.deleteById(id); d.auditar(u, "GUARDIA_BORRADA", "guardia " + id, ""); }
+    @PreAuthorize(MANDA) @DeleteMapping("/guardias/{id}") public void borrarGuardia(@PathVariable Long id, @AuthenticationPrincipal Usuario u) {
+        if (operaciones.de21(id)) throw new IllegalArgumentException("Ese turno viene de 21Online y volvería a aparecer: quítenlo allá o anoten una ausencia de esa persona");
+        guardias.deleteById(id); d.auditar(u, "GUARDIA_BORRADA", "guardia " + id, ""); }
+
+    @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.asignacion.Guardias21 operaciones;
 
     // ---------- Propiedades ----------
     @PreAuthorize(MANDA) @PostMapping("/propiedades/{id}/fotos") public Map<String, String> subirFoto(@PathVariable Long id, @RequestParam org.springframework.web.multipart.MultipartFile archivo, @AuthenticationPrincipal Usuario u) throws java.io.IOException {
@@ -317,7 +321,7 @@ public class Api {
     public record Valor(@NotBlank @Size(max = 320) String valor) { }
     @PreAuthorize(DIRIGE) @PutMapping("/ajustes/{clave}") public void ajuste(@PathVariable String clave, @Valid @RequestBody Valor x, @AuthenticationPrincipal Usuario u) {
         Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
-        boolean ok = List.of("bot_activo", "ia_acciones", "oficina_tarde", "faltas_institucionales").contains(clave) ? v.matches("si|no") : List.of("telefonos_equipo", "reportes_telefonos").contains(clave) ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("guardia_telefono") ? v.matches("-|personal|\\d{10}") : clave.equals("whatsapp_institucional") ? v.matches("-|52[1-9]\\d{9}") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda", "direccion_inversion", "direccion_quejas").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
+        boolean ok = List.of("bot_activo", "ia_acciones", "oficina_tarde", "faltas_institucionales", "alertas_tecnicas", "seguimiento_negociacion").contains(clave) ? v.matches("si|no") : List.of("telefonos_equipo", "reportes_telefonos", "alertas_tecnicas_telefonos").contains(clave) ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("guardia_telefono") ? v.matches("-|personal|\\d{10}") : clave.equals("whatsapp_institucional") ? v.matches("-|52[1-9]\\d{9}") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda", "direccion_inversion", "direccion_quejas").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
         d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
     }

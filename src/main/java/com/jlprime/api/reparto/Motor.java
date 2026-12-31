@@ -78,7 +78,7 @@ public class Motor {
                 () -> asesores.findAll().stream().filter(a -> a.prueba == prueba).map(a -> persona(l, a)).toList(), List.of());
     }
     private Persona persona(Lead l, Asesor a) {
-        Instant hoy = d.reloj.hoy(); return new Persona(a.id, a.externoId, a.nombre, recibe(l, a), a.recibe && !a.estado.equals("APAGADO"), a.estado.equals("PAUSA") ? "Está en pausa hoy" : "No recibe clientes en Salvia", "Verificada en Salvia", eventos.comoCaptador(a.id, hoy), eventos.recibidos(a.id, hoy), leads.abiertosDe(a.id), a.ultimoEn);
+        Instant hoy = d.reloj.hoy(); return new Persona(a.id, a.externoId, a.nombre, recibe(l, a), a.recibe && !a.estado.equals("APAGADO"), a.estado.equals("PAUSA") ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : "No recibe clientes en Salvia", "Verificada en Salvia", eventos.comoCaptador(a.id, hoy), eventos.recibidos(a.id, hoy), leads.abiertosDe(a.id), a.ultimoEn);
     }
     /** Quién lo atendía antes de este caso: aquí, en 21Online o, si 21Online no conoce el teléfono, en la lista que cargó la oficina. */
     private Relacion relacion(Lead l, Set<Long> pasaron) {
@@ -119,7 +119,7 @@ public class Motor {
         Instant ya = d.reloj.ahora(); return leads.loAtendio(l.clienteId, "", prueba(l), l.id, ya.minus(Duration.ofDays(d.diasDeCartera(ya)))).flatMap(asesores::findById).filter(a -> a.recibe && !a.estado.equals("APAGADO")).orElse(null);
     }
     /** Los clientes de prueba solo van con asesores de prueba, y los reales solo con reales. */
-    private boolean recibe(Lead l, Asesor a) { return a.recibe && a.estado.equals("ACTIVO") && a.prueba == prueba(l); }
+    private boolean recibe(Lead l, Asesor a) { return a.recibe && a.estado.equals("ACTIVO") && a.prueba == prueba(l) && !d.descansa(a.id, d.reloj.ahora()); }
     private boolean prueba(Lead l) { return clientes.findById(l.clienteId).orElseThrow().prueba; }
     /** Alguien pidió revisar este caso ya: aplica los mismos plazos de siempre. */
     public void revisarAhora(Lead l) { if (Horario.abierto(d.reloj.mx()) && List.of("AVISADO", "ACEPTADO").contains(l.reparto)) revisar(l); }

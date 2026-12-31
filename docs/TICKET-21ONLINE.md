@@ -1,3 +1,5 @@
+> Solo antecedente. Los tickets y el trato con soporte los lleva Dirección: nadie más los abre, consulta ni contesta.
+
 # Solicitud para 21Online (enviada el 24-dic-2026, folio #1010, abierta)
 
 21Online › ícono «?» › Reportar problema. Área: Soporte técnico. Prioridad: Normal. Quitar la captura de pantalla adjunta.

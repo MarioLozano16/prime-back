@@ -26,6 +26,7 @@ public class Tareas {
     /** La última vuelta completa del reparto: si se detiene, las tareas dejaron de correr. */
     public java.time.Instant latido() { return latido; }
     @Scheduled(fixedDelay = 60_000, initialDelay = 15_000) public void citas() { citas.vuelta(); }
+    @Scheduled(fixedDelay = 3_600_000, initialDelay = 240_000) public void supervisaCitas() { citas.supervisar(); }
     // Entrada, IA y salida por separado y seguido: el cliente está esperando.
     @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void entrada() { recepcion.vuelta(); }
     @Scheduled(fixedDelay = 500, initialDelay = 5_000) public void salida() { for (int i = 0; i < 20 && buzon.uno(); i++) { } }
@@ -41,6 +42,12 @@ public class Tareas {
     @Scheduled(fixedDelay = 120_000, initialDelay = 120_000) public void asignaciones() { supervision.vuelta(); }
     /** Los 14 días de observación del reparto: aparte, para que una falla al comparar no deje sin informes. */
     @Scheduled(fixedDelay = 120_000, initialDelay = 150_000) public void campana() { campana.vuelta(); }
+    @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.asignacion.Guardias21 guardias21;
+    @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.c21.Calendario21 calendario21;
+    /** Sin permiso no lee nada: Guardias21 lo revisa. */
+    @Scheduled(fixedDelay = 1_800_000, initialDelay = 180_000) public void guardias21() { guardias21.vuelta(); }
+    /** Solo los calendarios que un asesor compartió con su enlace. */
+    @Scheduled(fixedDelay = 900_000, initialDelay = 200_000) public void calendarios() { calendario21.vuelta(); }
     /** Solo lee si hay una televisión mirando y ya le toca. */
     @Scheduled(fixedDelay = 10_000, initialDelay = 75_000) public void tv() { tv.vuelta(); }
     /** Cuando ya terminó la primera lectura de 21Online. */

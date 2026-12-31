@@ -94,6 +94,29 @@ public class AsignacionesApi {
         m.put("solicitudes", jdbc.queryForList("select e.id, e.estado, e.detalle, e.creada_en, e.enviada_en, e.cerrada_en, right(e.telefono, 4) telefono, p.clave propiedad from entrada21 e join propiedad p on p.id = e.propiedad_id order by e.id desc limit 100")); return m;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private Operaciones operaciones; @org.springframework.beans.factory.annotation.Autowired private Guardias21 guardias21; @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.c21.Calendario21 calendario21;
+    public record Operacion(@NotNull Operaciones.Tipo tipo, @NotBlank @Size(max = 100) String objeto, @NotNull @Size(max = 8) Map<String, String> datos) { }
+    /** Sin permiso escrito queda como simulación: lo dice la respuesta. */
+    @PreAuthorize(DIRIGE) @PostMapping("/robot/operaciones") public Map<String, String> operar(@Valid @RequestBody Operacion x, @AuthenticationPrincipal Usuario u) { String e = operaciones.pedir(x.tipo, x.objeto.strip(), x.datos, u.nombre); d.auditar(u, "ROBOT_OPERACION", x.tipo.name(), e); return Map.of("estado", e); }
+    public record Permitidas(@NotNull Set<@Pattern(regexp = "TURNO|TRANSFERIR|ETAPA|CITA_CREAR|CITA_MOVER|CITA_CANCELAR|LEER_GUARDIAS") String> operaciones, @NotBlank @Size(max = 300) String motivo) { }
+    @PreAuthorize(DIRIGE) @PutMapping("/robot/operaciones") public void permitir(@Valid @RequestBody Permitidas x, @AuthenticationPrincipal Usuario u) { control.operaciones(x.operaciones, x.motivo.strip(), u.nombre); d.auditar(u, "ROBOT_OPERACIONES", "21Online", String.join(",", x.operaciones)); }
+    @PreAuthorize(DIRIGE) @PostMapping("/robot/guardias/{mes}") public Map<String, Object> cargarGuardias(@PathVariable YearMonth mes, @AuthenticationPrincipal Usuario u) { return guardias21.cargar(mes, u); }
+    @GetMapping("/disponibilidad") public List<Map<String, Object>> disponibilidad(@RequestParam LocalDate dia) { return calendario21.disponibilidad(dia); }
+    public record Enlace(@Size(max = 1000) String url) { }
+    @PreAuthorize(DIRIGE) @PutMapping("/calendarios/{asesor}") public void calendario(@PathVariable long asesor, @Valid @RequestBody Enlace x, @AuthenticationPrincipal Usuario u) { calendario21.guardar(asesor, x.url, u); }
+    /** Hora de Cuernavaca. Sin «hasta», dura hasta que se marque el regreso. */
+    public record Pausa(@NotNull Long asesorId, @NotNull LocalDateTime desde, LocalDateTime hasta, @NotBlank @Size(max = 200) String motivo) { }
+    @Transactional @PostMapping("/pausas") public void pausar(@Valid @RequestBody Pausa x, @AuthenticationPrincipal Usuario u) {
+        if (x.hasta != null && !x.hasta.isAfter(x.desde)) throw new IllegalArgumentException("El regreso debe ser después de la salida"); if (jdbc.queryForObject("select count(*) from asesor where id = ? and not prueba", Integer.class, x.asesorId) == 0) throw new IllegalArgumentException("Ese asesor no existe"); d.cerrojo();
+        Timestamp a = Timestamp.from(x.desde.atZone(Horario.ZONA).toInstant()), b = x.hasta == null ? null : Timestamp.from(x.hasta.atZone(Horario.ZONA).toInstant());
+        if (jdbc.queryForObject("select exists(select 1 from asesor_pausa where asesor_id = ? and desde < coalesce(?::timestamptz, 'infinity') and coalesce(hasta, 'infinity') > ?)", Boolean.class, x.asesorId, b, a)) throw new IllegalArgumentException("Ya tiene un descanso anotado en ese rato");
+        jdbc.update("insert into asesor_pausa(asesor_id, desde, hasta, motivo, quien, en) values (?, ?, ?, ?, ?, ?)", x.asesorId, a, b, x.motivo.strip(), u.nombre, Timestamp.from(d.reloj.ahora())); d.auditar(u, "DESCANSO", "asesor " + x.asesorId, x.desde + " a " + (x.hasta == null ? "su regreso" : x.hasta));
+    }
+    /** Ya regresó. Si todavía no empezaba, se borra. */
+    @Transactional @DeleteMapping("/pausas/{id}") public void regresa(@PathVariable long id, @AuthenticationPrincipal Usuario u) {
+        Timestamp ya = Timestamp.from(d.reloj.ahora()); if (jdbc.update("delete from asesor_pausa where id = ? and desde >= ?", id, ya) + jdbc.update("update asesor_pausa set hasta = ? where id = ? and desde < ? and coalesce(hasta, 'infinity') > ?", ya, id, ya, ya) == 0) throw new IllegalArgumentException("Ese descanso ya terminó"); d.auditar(u, "DESCANSO_TERMINA", "descanso " + id, "");
+    }
+
     @GetMapping("/robot") public Map<String, Object> robot() { return robot.ver(); }
     /** enterado: sabe que los 14 días siguen en curso. */
     public record Modo(@NotNull Robot.Modo modo, @NotBlank @Size(max = 300) String motivo, boolean enterado) { }

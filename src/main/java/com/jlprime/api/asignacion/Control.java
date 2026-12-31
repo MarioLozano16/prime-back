@@ -36,6 +36,13 @@ public class Control {
     /** El carril rápido se detiene solo al 80 %, para que la lectura normal nunca se quede sin cupo. */
     public boolean hayCupo() { return leidoEsteMes() * 5L < numero("api_mes") * 4L; }
 
+    /** Para qué más sirve el permiso escrito: cada operación se autoriza por su nombre. */
+    boolean autoriza(String operacion) { return !valor("autorizacion").equals("-") && List.of(valor("operaciones").split(",")).contains(operacion); }
+    @Transactional public void operaciones(Set<String> son, String motivo, String quien) {
+        if (!son.isEmpty() && valor("autorizacion").equals("-")) throw new IllegalArgumentException("Primero registren la autorización escrita de 21Online");
+        anota("operaciones", valor("operaciones"), son.isEmpty() ? "-" : String.join(",", new TreeSet<>(son)), motivo, quien);
+    }
+
     @Transactional public void cambiar(String clave, String valor, String motivo, String quien) {
         boolean ok = SI_NO.contains(clave) ? valor.matches("si|no") : List.of("caducidad_minutos", "api_mes").contains(clave) && valor.matches("[1-9]\\d{0,6}"); if (!ok) throw new IllegalArgumentException("Ese cambio no se puede hacer");
         if (clave.equals("fuente_leads") && valor.equals("si") && observando()) throw new IllegalArgumentException("La supervisión de 14 días está en curso y solo observa: esto no se puede encender hasta que termine");

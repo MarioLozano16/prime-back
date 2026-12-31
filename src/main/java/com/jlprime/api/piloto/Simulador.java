@@ -22,14 +22,14 @@ public class Simulador {
     private List<Asesor> reales() { return asesores.findAll().stream().filter(a -> !a.prueba).toList(); }
     /** Los asesores no tienen cuenta en Salvia: cuenta si Dirección los marcó como que reciben, no están ausentes ni en pausa por faltas. Null: puede. */
     private String impide(Asesor a) {
-        return !a.recibe ? "No recibe clientes ahora" : a.estado.equals("PAUSA") || pausado(a.id) ? "Está en pausa hoy" : Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_reparto where asesor_id = ? and (participa is false or ausente_desde <= ? and coalesce(ausente_hasta, 'infinity'::date) >= ?))", Boolean.class, a.id, hoy(), hoy())) ? "Está ausente o no participa en el reparto" : null;
+        return !a.recibe ? "No recibe clientes ahora" : a.estado.equals("PAUSA") || pausado(a.id) ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_reparto where asesor_id = ? and (participa is false or ausente_desde <= ? and coalesce(ausente_hasta, 'infinity'::date) >= ?))", Boolean.class, a.id, hoy(), hoy())) ? "Está ausente o no participa en el reparto" : null;
     }
     private java.sql.Date hoy() { return java.sql.Date.valueOf(d.reloj.mx().toLocalDate()); }
     /** La pausa del día sale de sus faltas: termina sola al otro día y se quita si Dirección le quita una. No toca lo que ya tiene. */
     boolean pausado(long asesor) { return d.ajuste("faltas_institucionales").equals("si") && jdbc.queryForObject("select count(*) from falta where asesor_id = ? and fecha = ? and cuenta and not quitada", Integer.class, asesor, hoy()) >= d.numero("faltas_pausa"); }
-    /** Lo que ha recibido hoy por el WhatsApp de la oficina, sin contar este mismo caso ni las pruebas; más lo del reparto propio de Salvia. */
+    /** Las personas que 21Online confirmó hoy a su nombre por el WhatsApp de la oficina, sin contar este mismo caso ni las pruebas; más lo del reparto propio de Salvia. */
     private long hoy(long asesor, long caso, boolean captador) {
-        return (captador ? eventos.comoCaptador(asesor, d.reloj.hoy()) : eventos.recibidos(asesor, d.reloj.hoy())) + jdbc.queryForObject("select count(*) from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id where k.asesor_id = ? and k.caso_id <> ? and not c.simulado and c.telefono is distinct from ? and coalesce(k.turno_en, k.creado_en) >= ? and (not ? or k.motivo = ?)", Long.class, asesor, caso, permiso.telefono(), Piloto.ts(d.reloj.hoy()), captador, CAPTO);
+        return (captador ? eventos.comoCaptador(asesor, d.reloj.hoy()) : eventos.recibidos(asesor, d.reloj.hoy())) + jdbc.queryForObject("select count(distinct c.telefono) from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id where k.asesor_id = ? and k.caso_id <> ? and not c.simulado and c.telefono is distinct from ? and k.turno_en >= ? and (not ? or k.motivo = ?)", Long.class, asesor, caso, permiso.telefono(), Piloto.ts(d.reloj.hoy()), captador, CAPTO);
     }
     private static final String DISPONIBLE = "Recibe clientes; que lo tenga se comprueba en 21Online";
 
@@ -98,7 +98,7 @@ public class Simulador {
     }
     private static boolean cita(Piloto.Caso c) { return c.cita() != null && !"CANCELADA".equals(c.cita().get("estado")); }
     static String interes(Piloto.Caso c, List<Propiedad> si) { return cita(c) ? "Alto" : si.isEmpty() ? "Inicial" : "Medio"; }
-    static String siguiente(Piloto.Caso c, List<Propiedad> si) { return cita(c) ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"; }
+    static String siguiente(Piloto.Caso c, List<Propiedad> si) { return List.of("VENDER", "DAR_EN_RENTA").contains(String.valueOf(c.perfil().get("motivo_contacto")).toUpperCase()) ? "Preparar estudio de mercado y factibilidad, y agendar visita" : cita(c) ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"; }
     static String falta(Map<String, Object> p) {
         var f = new ArrayList<String>(); if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo"))) f.add("presupuesto"); if (Recomendador.lista(p.get("zonas")).isEmpty()) f.add("zona"); if (p.get("forma_pago") == null) f.add("forma de pago"); if (p.get("plazo") == null) f.add("plazo"); return f.isEmpty() ? null : String.join(", ", f);
     }

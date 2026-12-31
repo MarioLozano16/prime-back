@@ -50,7 +50,7 @@ class CalendarioTest extends Base {
     }
     @Test void sieteQuinceYTreintaDiasYEneroVacio() {
         Asesor a = asesor("Ana Uno", "7770000001"); for (int i = 16; i <= 24; i++) guardia(a, "2026-12-" + i); jdbc.update("update guardia set fin = '12:00' where fecha = '2026-12-18'"); var c = ve("2027-01-01", "2027-01-31");
-        assertThat(c.proximos()).containsExactly(new Calendario.Tramo(7, 7, 6, 1, 0), new Calendario.Tramo(15, 14, 8, 1, 5), new Calendario.Tramo(30, 28, 8, 1, 19));
+        assertThat(c.proximos()).as("el domingo 20 se cubre hasta las 20:00: a las 17:45 queda hueco").containsExactly(new Calendario.Tramo(7, 7, 5, 2, 0), new Calendario.Tramo(15, 14, 7, 2, 5), new Calendario.Tramo(30, 28, 7, 2, 19));
         assertThat(c.dias()).hasSize(31).allSatisfy(d -> assertThat(d.turnos()).isZero()); assertThat(c.ultima()).isEqualTo("2026-12-24");
     }
     @Test void soloGerenciaYDireccionYSinMezclarLaDemostracion() {

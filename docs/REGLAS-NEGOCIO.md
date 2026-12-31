@@ -7,10 +7,12 @@
 | Función original | Estado | Dónde |
 |---|---|---|
 | Su asesor primero; hasta 12 meses (ajuste `cartera_meses`; cumplidos exactos todavía cuentan); nunca se lo quitan y se avisa a dirección. Los 12 meses vienen del primer código de Salvia: no consta que Dirección los haya aprobado ni que 21Online use el mismo plazo | Probada | `Datos.diasDeCartera`, `Motor.suAsesor`, `volvio` |
-| Captador: 25 min, avisos a los 10 y 18, máximo 10 al día | Probada | `Motor.asignar` |
-| Guardia 9:00–17:45 por quien recibió menos hoy; aviso a los 5; pasa a los 10 | Probada | `Motor.asignar` |
+| Captador: 25 min, avisos a los 10 y 18, máximo 10 al día. En el número institucional solo cuentan clientes distintos que sí le llegaron: ni propuestas, ni pruebas, ni repetidos | Probada | `Motor.asignar` |
+| Guardia 9:00–17:45 (los domingos, hasta las 20:00) por quien recibió menos hoy; aviso a los 5; pasa a los 10 | Probada | `Motor.asignar` |
 | Entre las 17:45 y las 20:00 (lun–sáb) lo nuevo espera a la guardia siguiente. Con el ajuste `oficina_tarde` en sí, además se avisa a la oficina por si quiere asignarlo; no cambia a quién le toca. De fábrica está en no | Probada | `Decisor`, `Motor.asignar` |
 | Asesor con menos clientes abiertos | Probada | `Motor.asignar` |
+| Descansos, comidas y ausencias por horas: mientras duran no recibe nuevos por ningún camino; conserva su guardia y sus clientes, y regresa solo a la hora marcada o cuando lo avisan. Quien lo sustituye se agrega como turno de ese día | Probada | `Datos.descansa`, `AsignacionesApi` |
+| Las guardias mandan desde 21Online; lo capturado en Salvia queda como excepción. Una lectura fallida o un mes vacío no borra nada | Probada con conexión simulada; la real falta | `Guardias21` |
 | Oficina asigna a mano (lun–sáb); avisos a los 15 y 30 | Probada | `Motor.manual` |
 | Acepto / No disponible; el botón viejo no sirve | Probada | `Motor.aceptar`, `noDisponible` |
 | 10 minutos para escribir después de aceptar | Probada | `Motor.revisar` |
@@ -21,7 +23,7 @@
 | Si vuelve a escribir con la oficina cerrada, su mismo asesor recibe el aviso al abrir | Probada | `Motor.volvio` |
 | Si en 21Online ya lo atiende alguien (lista teléfono y asesor), va con esa persona; si no recibe aquí, decide la oficina | Probada; la lista sale del «Exportar CSV» del Pipeline | `Datos.cartera`, `Prospectos21` |
 | Nadie sin respuesta: la IA retoma si puede; si le toca a una persona, a los 10 min se avisa a su asesor y a los 30 a dirección | Probada | `Agente.vigilar` |
-| Alertas urgentes a dirección por WhatsApp, juntas, máximo una cada 5 min y solo con la oficina abierta: las de la noche salen a las 9:00 si siguen abiertas. Incluye inversionistas y a Centurionsito detenido | Probada con envíos simulados | `Reportes.alertas` |
+| Alertas urgentes a dirección por WhatsApp, juntas, máximo una cada 5 min y con la oficina abierta: las de la noche salen a las 9:00 si siguen abiertas. Las fallas graves del servicio (Centurionsito detenido, WhatsApp sin llave, robot detenido, gasto de IA) salen de inmediato si `alertas_tecnicas` está en sí | Probada con envíos simulados | `Reportes.alertas` |
 | Los avisos a todos los asesores llegan al dispositivo de guardia (ajuste `guardia_telefono`), con el nombre de cada quien; nunca a su teléfono personal. Lo que se responde ahí cuenta para el asesor del mensaje citado. Sin ese número no se avisa a nadie y dirección se entera | Probada con envíos simulados | `Datos.telefono`, `Recepcion.mensaje` |
 | El asesor atiende desde su WhatsApp: al aceptar, responde al bot y su texto llega al cliente con su nombre; lo que diga el cliente le regresa. Aceptar no cuenta como atender. Con varios clientes debe citar el mensaje | Probada con envíos simulados | `Recepcion.delAsesor`, `Datos.reenviar` |
 | Mismo cliente por teléfono o correo, nunca por nombre | Probada | `Coordinador.llega` |
@@ -62,11 +64,15 @@
 
 | Función original | Estado |
 |---|---|
-| 9:00–17:00, 4 h de anticipación, 45 + 30 min, feriados | Probada en parte (feriados y horas sin prueba propia) |
+| 9:00–17:00, 4 h de anticipación, 45 + 30 min, feriados | Probada en parte (feriados y horas sin prueba propia). También respeta descansos y el calendario de 21Online del asesor que compartió su enlace |
 | Se confirma con cliente, asesor y acceso | Probada |
 | Recordatorios 24 h y 1 h | Implementada |
 | Etapa Visita solo con reporte; mensaje 2 h después con botones | Probada |
-| Recordatorio tras 3 días de silencio en negociación; estudio de mercado a vendedores | Pendiente |
+| Visita sin confirmar a menos de 24 h, y visita sin reporte 2 h después: alerta | Probada |
+| 3 días de silencio en negociación: alerta; escribirle al cliente está apagado (`seguimiento_negociacion`) hasta que Dirección lo autorice | Probada |
+| Propietarios: al asesor se le recuerda el estudio de mercado y el análisis de factibilidad | Probada |
+| Reportes: casos que pasaron el tiempo de su etapa, cerrados y captaciones firmadas | Probada |
+| Consultar, crear, mover y cancelar citas en 21Online; copia a Google Calendar | Orden simulada y probada; falta la conexión real |
 
 ## Decisiones mías, por confirmar
 

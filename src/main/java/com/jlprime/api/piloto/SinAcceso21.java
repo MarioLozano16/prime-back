@@ -4,7 +4,7 @@ import com.jlprime.api.modelo.Asesor;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** No hay conexión para asignar en 21Online: su API no lo ofrece y su soporte negó los procesos automáticos dentro de la plataforma. Solo se reemplaza si publican una integración oficial. */
+/** No hay conexión para asignar en 21Online: su API no lo ofrece. Hay permiso escrito para automatizar la página, pero eso pide un navegador en un servicio aparte. Quien lo reemplace implementa Destino21. */
 @Component
 public class SinAcceso21 implements Destino21 {
     static final String FALTA = "21Online no permite asignar desde otro sistema";

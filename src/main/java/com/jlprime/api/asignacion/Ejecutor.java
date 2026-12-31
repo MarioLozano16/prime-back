@@ -17,8 +17,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class Ejecutor {
     private static final Duration APARTADO = Duration.ofMinutes(2);
-    private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Control control; private final Destino21 destino; private final Repos.Asesores asesores; private final Datos d;
-    public Ejecutor(JdbcTemplate jdbc, TransactionTemplate tx, Control control, Destino21 destino, Repos.Asesores asesores, Datos d) { this.jdbc = jdbc; this.tx = tx; this.control = control; this.destino = destino; this.asesores = asesores; this.d = d; }
+    private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Control control; private final Destino21 destino; private final Repos.Asesores asesores; private final Datos d; private final Operaciones mas;
+    public Ejecutor(JdbcTemplate jdbc, TransactionTemplate tx, Control control, Destino21 destino, Repos.Asesores asesores, Datos d, Operaciones mas) { this.mas = mas; this.jdbc = jdbc; this.tx = tx; this.control = control; this.destino = destino; this.asesores = asesores; this.d = d; }
     private record Orden(long id, String lead, String estado, Long asesor, String actual, String telefono) { }
 
     /** Por qué no se puede asignar desde aquí; null si se puede. */
@@ -43,15 +43,17 @@ public class Ejecutor {
         Asesor a = asesores.findById(o.asesor).orElseThrow(); Destino21.Expediente x;
         try { x = ver(o); } catch (Destino21.Error e) { espera(o, o.estado.equals("ASIGNANDO") ? "PENDIENTE_EJECUCION" : "VERIFICANDO", e.getMessage()); return true; }
         if (x == null) { fin(o, "REQUIERE_REVISION", "Ya no aparece en 21Online"); return true; }
-        if (a.id.equals(x.asesorId())) { fin(o, "RESPONSABLE_CONFIRMADO", "21Online confirma que lo tiene " + a.nombre); return true; }
+        if (a.id.equals(x.asesorId())) { fin(o, "RESPONSABLE_CONFIRMADO", "21Online confirma que lo tiene " + a.nombre); if (o.estado.equals("VERIFICANDO")) conversacion(o, a); return true; }
         if (o.estado.equals("VERIFICANDO")) { if (jdbc.queryForObject("select ordenada_en < ? from asignacion where id = ?", Boolean.class, Timestamp.from(ahora.minus(Duration.ofMinutes(15))), o.id)) fin(o, "ERROR_DEFINITIVO", "No se pudo confirmar: revísenlo en 21Online. No se vuelve a intentar"); else espera(o, "VERIFICANDO", "Todavía no se confirma"); return true; }
         Asesor era = o.actual == null ? null : asesores.findAll().stream().filter(z -> o.actual.equals(z.externoId)).findFirst().orElse(null);
         if (x.atiende() || !Objects.equals(x.asesorId(), era == null ? null : era.id)) { fin(o, x.atiende() ? "CAMBIO_MANUAL_CONFIRMADO" : "CAMBIO_RESPONSABLE_DETECTADO", x.atiende() ? "Una persona ya lo atiende: no se toca" : "Cambió de responsable antes: se respeta"); return true; }
         if (falta() != null || jdbc.update("update asignacion set ejecuciones = ejecuciones + 1 where id = ? and ejecuciones = 0 and estado = 'ASIGNANDO'", o.id) == 0) { espera(o, "VERIFICANDO", "Se detuvo antes de asignar"); return true; }
         try { destino.asignar(o.lead, a); } catch (RuntimeException e) { espera(o, "VERIFICANDO", "No se sabe si 21Online lo cambió: se va a comprobar"); return true; }
         try { x = ver(o); } catch (Destino21.Error e) { x = null; }
-        if (x != null && a.id.equals(x.asesorId())) fin(o, "RESPONSABLE_CONFIRMADO", "21Online confirma que lo tiene " + a.nombre); else espera(o, "VERIFICANDO", "Se pidió el cambio; falta que 21Online lo confirme"); return true;
+        if (x != null && a.id.equals(x.asesorId())) { fin(o, "RESPONSABLE_CONFIRMADO", "21Online confirma que lo tiene " + a.nombre); conversacion(o, a); } else espera(o, "VERIFICANDO", "Se pidió el cambio; falta que 21Online lo confirme"); return true;
     }
+    /** Mover al prospecto suele llevarse su conversación: se comprueba y, solo si se quedó atrás, se transfiere. */
+    private void conversacion(Orden o, Asesor a) { var m = new LinkedHashMap<String, String>(); m.put("de", o.actual); m.put("a", a.externoId); mas.pedir(Operaciones.Tipo.TRANSFERIR, o.lead, m, Robot.QUIEN); }
     private Destino21.Expediente ver(Orden o) { return destino.buscar(o.telefono).stream().filter(x -> x.id().equals(o.lead)).findFirst().orElse(null); }
     private void espera(Orden o, String estado, String detalle) { jdbc.update("update asignacion set estado = ?, detalle = ?, apartado_hasta = ? where id = ?", estado, detalle, Timestamp.from(d.reloj.ahora().plus(APARTADO)), o.id); Supervision.evento(jdbc, d, o.id, estado, detalle, "sistema"); }
     private void fin(Orden o, String estado, String detalle) { Timestamp ya = Timestamp.from(d.reloj.ahora()); jdbc.update("update asignacion set estado = ?, detalle = ?, apartado_hasta = null, verificado_en = ?, resuelto_en = ? where id = ?", estado, detalle, ya, ya, o.id); Supervision.evento(jdbc, d, o.id, estado, detalle, "sistema"); }

@@ -26,8 +26,8 @@ public class Robot {
         + "and not exists (select 1 from asignacion_revision v where v.asignacion_id = a.id and v.que <> 'INCIDENCIA') and a.detectado_en >= ? and a.entro_en >= ? ";
     private static final String CUENTA = "select count(evaluado_en) analizados, count(*) filter (where acerto) correctas, count(*) filter (where not acerto) incorrectas, count(*) filter (where estado = 'RESPONSABLE_CONFIRMADO' and ejecuciones > 0) por_robot, count(*) filter (where not acerto and ejecuciones = 0 and estado in ('RESPONSABLE_CONFIRMADO','CAMBIO_RESPONSABLE_DETECTADO','CAMBIO_MANUAL_CONFIRMADO')) por_otros, count(*) filter (where estado = 'REQUIERE_REVISION') a_revision, count(*) filter (where estado = 'INFORMACION_INSUFICIENTE') sin_evidencia, "
         + "count(*) filter (where estado = 'ERROR_DEFINITIVO') fallas, count(*) filter (where estado = 'EJECUCION_NO_DISPONIBLE') pendientes, count(*) filter (where estado in ('PENDIENTE_EJECUCION','ASIGNANDO','VERIFICANDO')) en_curso, count(*) filter (where exists (select 1 from asignacion_evento v where v.asignacion_id = a.id and v.tipo = 'SIMULACION')) simuladas, round(avg(extract(epoch from resuelto_en - ordenada_en) / 60) filter (where estado = 'RESPONSABLE_CONFIRMADO' and ejecuciones > 0), 1) minutos from asignacion a where entro_en >= ? and entro_en < ?";
-    private final JdbcTemplate jdbc; private final Control control; private final Ejecutor ejecutor; private final Datos d; private volatile Instant ultima;
-    public Robot(JdbcTemplate jdbc, Control control, Ejecutor ejecutor, Datos d) { this.jdbc = jdbc; this.control = control; this.ejecutor = ejecutor; this.d = d; }
+    private final JdbcTemplate jdbc; private final Control control; private final Ejecutor ejecutor; private final Datos d; private final Operaciones mas; private volatile Instant ultima;
+    public Robot(JdbcTemplate jdbc, Control control, Ejecutor ejecutor, Datos d, Operaciones mas) { this.mas = mas; this.jdbc = jdbc; this.control = control; this.ejecutor = ejecutor; this.d = d; }
 
     private record Requisito(String que, boolean listo) { }
     private List<Requisito> requisitos() {
@@ -48,12 +48,12 @@ public class Robot {
     /** Cada dos minutos. Repetirla no repite nada: la orden es única por prospecto y la guarda Ejecutor. */
     public void vuelta() {
         ultima = d.reloj.ahora(); String m = control.valor("modo"); if (control.activo("pausa")) return;
-        if (!Control.ESCRIBE.contains(m)) { ejecutor.suelta(); if (m.equals("SIMULACION")) for (var x : claros(200)) if (jdbc.queryForObject("select count(*) from asignacion_evento where asignacion_id = ? and tipo = 'SIMULACION'", Integer.class, x.get("id")) == 0) Supervision.evento(jdbc, d, (long) x.get("id"), "SIMULACION", "Se lo habría pasado a " + x.get("nombre") + ". No se cambió nada", QUIEN); return; }
+        if (!Control.ESCRIBE.contains(m)) { ejecutor.suelta(); mas.suelta(); if (m.equals("SIMULACION")) for (var x : claros(200)) if (jdbc.queryForObject("select count(*) from asignacion_evento where asignacion_id = ? and tipo = 'SIMULACION'", Integer.class, x.get("id")) == 0) Supervision.evento(jdbc, d, (long) x.get("id"), "SIMULACION", "Se lo habría pasado a " + x.get("nombre") + ". No se cambió nada", QUIEN); return; }
         String falta = ejecutor.falta(); if (falta != null) { d.alertaDelDia("ROBOT_DETENIDO", "El robot de asignaciones no puede trabajar: " + falta); return; }
         if (m.equals("AUTOMATICO")) for (var x : claros(POR_VUELTA)) ejecutor.ordenar((long) x.get("id"), QUIEN);
-        ejecutor.vuelta();
+        ejecutor.vuelta(); mas.vuelta();
         Timestamp retoma = jdbc.queryForObject("select coalesce(max(en), 'epoch') from asignacion_cambio where clave in ('pausa','modo')", Timestamp.class);
-        if (jdbc.queryForObject("select count(*) from asignacion where estado = 'ERROR_DEFINITIVO' and resuelto_en > ?", Integer.class, retoma) >= FALLAS) { control.cambiar("pausa", "si", FALLAS + " cambios sin confirmar", QUIEN); d.alertaDelDia("ROBOT_EN_PAUSA", "El robot de asignaciones se puso en pausa solo: 21Online no confirmó " + FALLAS + " cambios. Revísenlos antes de reanudarlo"); }
+        if (jdbc.queryForObject("select (select count(*) from asignacion where estado = 'ERROR_DEFINITIVO' and resuelto_en > ?) + (select count(*) from robot_operacion where estado = 'ERROR' and resuelto_en > ?)", Integer.class, retoma, retoma) >= FALLAS) { control.cambiar("pausa", "si", FALLAS + " cambios sin confirmar", QUIEN); d.alertaDelDia("ROBOT_EN_PAUSA", "El robot de asignaciones se puso en pausa solo: 21Online no confirmó " + FALLAS + " cambios. Revísenlos antes de reanudarlo"); }
     }
     /** Solo con una lectura reciente de 21Online, y solo lo que llegó después de encender el modo: nunca corrige lo acumulado. */
     private List<Map<String, Object>> claros(int n) {
@@ -62,9 +62,9 @@ public class Robot {
     }
 
     public Map<String, Object> ver() {
-        Instant ya = d.reloj.ahora(), mes = ya.minus(Duration.ofDays(30)); var m = new LinkedHashMap<String, Object>(); m.put("modo", control.valor("modo")); m.put("pausa", control.valor("pausa").equals("si")); m.put("detenido", control.detenido()); m.put("observando", observando()); m.put("requisitos", requisitos()); m.put("autorizacion", control.valor("autorizacion")); m.put("falta", ejecutor.falta());
+        Instant ya = d.reloj.ahora(), mes = ya.minus(Duration.ofDays(30)); var m = new LinkedHashMap<String, Object>(); m.put("modo", control.valor("modo")); m.put("pausa", control.valor("pausa").equals("si")); m.put("detenido", control.detenido()); m.put("observando", observando()); m.put("requisitos", requisitos()); m.put("autorizacion", control.valor("autorizacion")); m.put("falta", ejecutor.falta()); m.put("operaciones", mas.ver());
         m.put("vuelta", ultima); m.put("leido", jdbc.query("select bien_en from espejo21_estado where tipo = 'Lead'", (r, i) -> r.getTimestamp(1)).stream().filter(Objects::nonNull).findFirst().orElse(null)); m.put("lecturas", control.leidoEsteMes()); m.put("tope", control.numero("api_mes")); m.put("cuentas", cuenta(mes, ya)); m.put("periodos", periodos(mes, ya));
-        m.put("historial", jdbc.queryForList("select v.asignacion_id id, v.tipo, v.texto, v.quien, v.en from asignacion_evento v where v.tipo in ('ORDEN','SIMULACION','PENDIENTE_EJECUCION','VERIFICANDO','RESPONSABLE_CONFIRMADO','ERROR_DEFINITIVO','CANCELADO') order by v.id desc limit 30")); m.put("cambios", jdbc.queryForList("select clave, antes, despues, motivo, quien, en from asignacion_cambio where clave in ('modo','pausa','emergencia','autorizacion') order by id desc limit 20")); return m;
+        m.put("historial", jdbc.queryForList("select v.asignacion_id id, v.tipo, v.texto, v.quien, v.en from asignacion_evento v where v.tipo in ('ORDEN','SIMULACION','PENDIENTE_EJECUCION','VERIFICANDO','RESPONSABLE_CONFIRMADO','ERROR_DEFINITIVO','CANCELADO') order by v.id desc limit 30")); m.put("cambios", jdbc.queryForList("select clave, antes, despues, motivo, quien, en from asignacion_cambio where clave in ('modo','pausa','emergencia','autorizacion','operaciones') order by id desc limit 20")); return m;
     }
     private Map<String, Object> cuenta(Instant a, Instant b) { return jdbc.queryForMap(CUENTA, Timestamp.from(a), Timestamp.from(b)); }
     /** Lo que pasó en cada modo, por separado: lo que reparte 21Online solo no se mezcla con lo que corrigió el robot. */

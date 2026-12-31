@@ -26,7 +26,8 @@ record Plantilla(String nombre, String texto, List<String> ejemplo, List<String>
             new Plantilla("cita_confirmada", "Su visita quedó confirmada: {{1}}. Lugar: {{2}}." + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of()),
             new Plantilla("cita_recordatorio", "Le recordamos su visita: {{1}}. Lugar: {{2}}." + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of()),
             new Plantilla("cita_reagendar", "Lamentamos no coincidir hoy. ¿Le gustaría elegir otro horario para su visita?" + FIRMA, List.of(), List.of()),
-            new Plantilla("seguimiento_visita", "Gracias por su visita. ¿Qué le pareció la propiedad?" + FIRMA, List.of(), List.of("Me interesa", "Quiero ver otras", "No me convenció")));
+            new Plantilla("seguimiento_visita", "Gracias por su visita. ¿Qué le pareció la propiedad?" + FIRMA, List.of(), List.of("Me interesa", "Quiero ver otras", "No me convenció")),
+            new Plantilla("negociacion_recordatorio", "Seguimos al pendiente de su trámite. ¿Tiene alguna duda sobre documentos, fechas o su próxima cita?" + FIRMA, List.of(), List.of()));
 
     /** Los trece datos van en el orden de piloto.Avisos.parametros. */
     private static Plantilla ficha(String nombre, String titulo, String intro, String... botones) {

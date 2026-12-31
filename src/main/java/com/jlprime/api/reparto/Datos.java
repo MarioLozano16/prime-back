@@ -44,6 +44,13 @@ public class Datos {
         e.leadId = l.id; e.asesorId = l.asesorId; e.tipo = tipo; e.detalle = detalle; e.autor = autor; e.en = reloj.ahora();
         eventos.save(e); bus.publishEvent(new Cambio());
     }
+    /** Está en un descanso o ausencia por horas. No pierde su guardia ni lo que ya tiene; solo no recibe nuevos. */
+    public boolean descansa(long asesor, java.time.Instant en) { var t = java.sql.Timestamp.from(en); return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_pausa where asesor_id = ? and desde <= ? and coalesce(hasta, 'infinity') > ?)", Boolean.class, asesor, t, t)); }
+    /** Lo que le impide una visita en ese rato: un descanso o algo de su calendario de 21Online, si lo compartió. */
+    public boolean ocupado(long asesor, java.time.Instant inicio, java.time.Instant fin) {
+        var a = java.sql.Timestamp.from(inicio); var b = java.sql.Timestamp.from(fin);
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_pausa where asesor_id = ? and desde < ? and coalesce(hasta, 'infinity') > ?) or exists(select 1 from cita21 where asesor_id = ? and inicio < ? and fin > ?)", Boolean.class, asesor, b, a, asesor, b, a));
+    }
     /** Una sola alerta abierta por motivo y cliente. */
     public void alerta(Lead l, String tipo, String texto, boolean urgente) {
         if (alertas.existsByLeadIdAndTipoAndResueltaFalse(l.id, tipo)) return;

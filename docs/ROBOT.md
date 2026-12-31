@@ -18,6 +18,10 @@ flowchart LR
 - `Robot` dice cuándo y sobre cuáles se puede actuar. `Ejecutor` guarda la cola en `asignacion`, aparta cada caso (`for update skip locked`), ordena una sola vez y comprueba. Si no sabe qué pasó, vuelve a mirar; nunca repite.
 - `Destino21` es la única puerta a 21Online. Hoy la ocupa `SinAcceso21`, que siempre contesta que no se puede.
 
+## Otras operaciones
+
+`Operaciones` hace lo mismo para cargar guardias, transferir la conversación de Omnicanal, cambiar de etapa y crear, mover o cancelar citas: una orden por cosa, revisa antes, ordena una vez, comprueba. Cada una necesita estar en la lista de permitidas («Cambiar lo permitido»). Sin permiso, conexión o modo que escriba, queda como SIMULADA. Reasignar solo cuenta como hecho cuando 21Online lo confirma; después se pide la transferencia y se comprueba aparte.
+
 ## Modos
 
 | Modo | Compara | Anota lo que haría | Corrige |
@@ -46,7 +50,7 @@ Ver: Dirección, Administrador y Gerencia. Cambiar el modo, pausar, detener y re
 
 ## Lo que falta para corregir de verdad
 
-1. El permiso escrito de 21Online, que cubra automatizaciones, una sesión abierta y cambiar asignaciones.
+1. Permiso escrito: Dirección lo entregó el 31-dic-2026. No nombra cambios de etapa ni de configuración: siguen sin permitirse.
 2. La forma autorizada de hacerlo. Si es por API: una clase que implemente `Destino21`. Si es por navegador: un servicio aparte (Chromium no cabe en los 512 MB de la API) con una cuenta de servicio.
 3. Probarlo con prospectos de prueba autorizados antes de encender APROBACION, y después AUTOMATICO.
 

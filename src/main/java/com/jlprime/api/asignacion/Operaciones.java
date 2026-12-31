@@ -1,0 +1,106 @@
+package com.jlprime.api.asignacion;
+
+import com.jlprime.api.piloto.Destino21;
+import com.jlprime.api.reparto.*;
+import java.sql.Timestamp;
+import java.time.*;
+import java.util.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Lo que el robot hace en 21Online además de reasignar: turnos, conversaciones, etapas y citas. Mismas garantías que Ejecutor: mira antes, ordena una sola vez y comprueba después.
+ * Lo que no cubre el permiso escrito queda como simulación: se anota qué haría y no se toca nada.
+ */
+@Component
+public class Operaciones {
+    public enum Tipo { TURNO, TRANSFERIR, ETAPA, CITA_CREAR, CITA_MOVER, CITA_CANCELAR }
+    static final String LEER_GUARDIAS = "LEER_GUARDIAS";
+    private static final List<String> ETAPAS = List.of("Nuevo", "Contactado", "Calificado", "Visita", "Propuesta", "Negociación", "Cerrado Ganado", "Cerrado Perdido", "Otro");
+    private static final Duration APARTADO = Duration.ofMinutes(2), PLAZO = Duration.ofMinutes(15), CADUCA = Duration.ofHours(24);
+    private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Control control; private final Destino21 destino; private final Datos d; private final ObjectMapper json = new ObjectMapper();
+    public Operaciones(JdbcTemplate jdbc, TransactionTemplate tx, Control control, Destino21 destino, Datos d) { this.jdbc = jdbc; this.tx = tx; this.control = control; this.destino = destino; this.d = d; }
+    private record Orden(long id, Tipo tipo, String objeto, Map<String, Object> x, String estado, Instant en) { String s(String k) { return x.get(k) == null ? null : x.get(k).toString(); } Instant t(String k) { return Instant.parse(s(k)); } }
+
+    /** Por qué no se puede hacer de verdad; null si se puede. */
+    String falta(String operacion) { return destino.falta() != null ? destino.falta() : control.detenido() ? "Está puesto el paro de emergencia" : control.activo("pausa") ? "El robot está en pausa" : !control.ejecuta() ? "El robot no está en un modo que escriba" : !control.autoriza(operacion) ? "El permiso escrito no cubre esta operación" : null; }
+
+    /** Repetir el pedido no lo duplica. Devuelve si quedó como SIMULADA o PENDIENTE. */
+    public String pedir(Tipo tipo, String objeto, Map<String, ?> datos, String quien) {
+        if (objeto == null || objeto.isBlank()) throw new IllegalArgumentException("Falta decir de qué prospecto, cita o fecha se trata"); var x = new TreeMap<String, Object>(datos); String que = describe(new Orden(0, tipo, objeto, x, "", null)), falta = falta(tipo.name()), estado = falta == null ? "PENDIENTE" : "SIMULADA";
+        jdbc.update("insert into robot_operacion(tipo, objeto, datos, huella, estado, detalle, quien, en) values (?, ?, ?::jsonb, ?, ?, ?, ?, ?) on conflict do nothing", tipo.name(), objeto, json.writeValueAsString(x), tipo + "|" + objeto + "|" + json.writeValueAsString(x), estado, falta == null ? que : que + ". No se cambió nada: " + falta, quien, ts(d.reloj.ahora())); return estado;
+    }
+    /** Valida y dice en palabras qué se haría. */
+    private String describe(Orden o) {
+        try { return switch (o.tipo) {
+            case TURNO -> { var t = turno(o); if (!t.inicio().isBefore(t.fin()) || Horario.cerrado(t.fecha())) throw new IllegalArgumentException("Ese turno no es válido"); yield "Capturar en 21Online la guardia del " + t.fecha() + ", " + t.inicio() + " a " + t.fin(); }
+            case TRANSFERIR -> { pide(o, "a"); yield "Pasar la conversación de Omnicanal a quien ya tiene al prospecto"; }
+            case ETAPA -> {
+                int i = ETAPAS.indexOf(o.s("a")); if (i < 0 || !ETAPAS.contains(o.s("de"))) throw new IllegalArgumentException("Esa etapa no existe en 21Online"); String e = o.s("evidencia");
+                if (i >= 3 && (e == null || e.isBlank())) throw new IllegalArgumentException(o.s("a").equals("Visita") ? "La etapa Visita solo la acredita el Reporte de visita del asesor" : "Para pasar a " + o.s("a") + " hace falta el documento o motivo que lo acredita");
+                yield "Pasar de " + o.s("de") + " a " + o.s("a");
+            }
+            case CITA_CREAR, CITA_MOVER -> { pide(o, "miembro"); if (!o.t("inicio").isBefore(o.t("fin")) || !o.t("inicio").isAfter(d.reloj.ahora())) throw new IllegalArgumentException("La hora de la cita no es válida"); yield (o.tipo == Tipo.CITA_CREAR ? "Agendar" : "Mover") + " la cita al " + o.t("inicio").atZone(Horario.ZONA).toLocalDateTime(); }
+            case CITA_CANCELAR -> { pide(o, "miembro"); o.t("inicio"); yield "Cancelar la cita"; }
+        }; } catch (java.time.format.DateTimeParseException | NullPointerException e) { throw new IllegalArgumentException("Faltan datos o una fecha está mal escrita"); }
+    }
+    private static void pide(Orden o, String k) { if (o.s(k) == null || o.s(k).isBlank()) throw new IllegalArgumentException("Falta el asesor en 21Online"); }
+    static Destino21.Turno turno(Orden o) { return new Destino21.Turno(o.s("miembro"), LocalDate.parse(o.objeto), LocalTime.parse(o.s("inicio")), LocalTime.parse(o.s("fin")), true); }
+
+    void vuelta() { for (int i = 0; i < 20 && uno(); i++) { } }
+    /** Al salir de un modo que escribe: lo que no se pidió se cancela; lo que se pidió sin confirmar lo revisa una persona. */
+    void suelta() { jdbc.update("update robot_operacion set estado = case when ejecuciones = 0 then 'CANCELADA' else 'ERROR' end, detalle = case when ejecuciones = 0 then 'Se detuvo antes de hacerlo' else 'Se detuvo sin confirmarlo: revísenlo en 21Online' end, resuelto_en = ? where estado in ('PENDIENTE','EJECUTANDO','VERIFICANDO') and (apartado_hasta is null or apartado_hasta <= ?)", ts(d.reloj.ahora()), ts(d.reloj.ahora())); }
+
+    private boolean uno() {
+        Instant ya = d.reloj.ahora(); var puede = Arrays.stream(Tipo.values()).map(Enum::name).filter(t -> falta(t) == null).toArray(String[]::new); if (puede.length == 0) return false;
+        Orden o = tx.execute(t -> jdbc.query("update robot_operacion set estado = case when ejecuciones = 0 then 'EJECUTANDO' else 'VERIFICANDO' end, apartado_hasta = ? where id = (select id from robot_operacion where estado in ('PENDIENTE','EJECUTANDO','VERIFICANDO') and tipo = any(?) and (apartado_hasta is null or apartado_hasta <= ?) order by id limit 1 for update skip locked) returning id, tipo, objeto, datos::text, estado, en",
+            (r, i) -> new Orden(r.getLong(1), Tipo.valueOf(r.getString(2)), r.getString(3), mapa(r.getString(4)), r.getString(5), r.getTimestamp(6).toInstant()), ts(ya.plus(APARTADO)), puede, ts(ya)).stream().findFirst().orElse(null));
+        if (o == null) return false; boolean pedida = o.estado.equals("VERIFICANDO");
+        try {
+            if (cumple(o)) { fin(o, "CONFIRMADA", pedida ? "21Online lo confirma" : "En 21Online ya estaba así"); return true; }
+            if (pedida) { if (jdbc.queryForObject("select coalesce(resuelto_en, en) < ? from robot_operacion where id = ?", Boolean.class, ts(ya.minus(PLAZO)), o.id)) fin(o, "ERROR", "No se pudo confirmar: revísenlo en 21Online. No se vuelve a intentar"); else espera(o, "Todavía no se confirma"); return true; }
+            String no = o.en.isBefore(ya.minus(CADUCA)) ? "Pasó demasiado tiempo: hay que volver a decidir" : impide(o); if (no != null) { fin(o, "CANCELADA", no); return true; }
+        } catch (Destino21.Error e) { espera(o, e.getMessage()); return true; }
+        // Se cuenta antes de pedir: si se corta a la mitad, al volver solo comprueba. resuelto_en guarda desde cuándo se espera.
+        if (falta(o.tipo.name()) != null || jdbc.update("update robot_operacion set ejecuciones = 1, resuelto_en = ? where id = ? and ejecuciones = 0 and estado = 'EJECUTANDO'", ts(ya), o.id) == 0) return true;
+        try { hace(o); if (cumple(o)) { fin(o, "CONFIRMADA", "21Online lo confirma"); return true; } espera(o, "Se pidió; falta que 21Online lo confirme"); } catch (RuntimeException e) { espera(o, "No se sabe si 21Online lo cambió: se va a comprobar"); } return true;
+    }
+    private boolean cumple(Orden o) {
+        return switch (o.tipo) {
+            case TURNO -> destino.turnos(turno(o).fecha(), turno(o).fecha()).contains(turno(o));
+            case TRANSFERIR -> o.s("a").equals(destino.conversacion(o.objeto));
+            case ETAPA -> o.s("a").equals(destino.etapa(o.objeto));
+            case CITA_CREAR -> suyas(o).stream().anyMatch(c -> o.objeto.equals(c.prospecto()) && c.inicio().equals(o.t("inicio")));
+            case CITA_MOVER -> suyas(o).stream().anyMatch(c -> o.objeto.equals(c.id()) && c.inicio().equals(o.t("inicio")));
+            case CITA_CANCELAR -> suyas(o).stream().noneMatch(c -> o.objeto.equals(c.id()));
+        };
+    }
+    /** Lo que cambió mientras tanto se respeta. */
+    private String impide(Orden o) {
+        return switch (o.tipo) {
+            case TURNO -> destino.turnos(turno(o).fecha(), turno(o).fecha()).stream().anyMatch(t -> t.miembro().equals(o.s("miembro"))) ? "Ya tiene otro turno ese día en 21Online: revisen cuál vale" : null;
+            case TRANSFERIR -> { String tiene = destino.conversacion(o.objeto); yield tiene == null || tiene.equals(o.s("de")) ? null : "La conversación la atiende otra persona: no se toca"; }
+            case ETAPA -> o.s("de").equals(destino.etapa(o.objeto)) ? null : "La etapa cambió antes: se respeta";
+            case CITA_CREAR, CITA_MOVER -> !o.t("inicio").isAfter(d.reloj.ahora()) ? "Esa hora ya pasó" : suyas(o).stream().anyMatch(c -> !o.objeto.equals(c.id()) && c.inicio().isBefore(o.t("fin")) && c.fin().isAfter(o.t("inicio"))) ? "El asesor ya tiene algo a esa hora" : null;
+            case CITA_CANCELAR -> null;
+        };
+    }
+    private void hace(Orden o) {
+        switch (o.tipo) {
+            case TURNO -> destino.turno(turno(o)); case TRANSFERIR -> destino.transferir(o.objeto, o.s("a")); case ETAPA -> destino.etapa(o.objeto, o.s("a")); case CITA_CANCELAR -> destino.cancelar(o.objeto);
+            case CITA_CREAR -> destino.agendar(new Destino21.CitaAlla(null, o.s("miembro"), o.objeto, o.t("inicio"), o.t("fin"), false)); case CITA_MOVER -> destino.agendar(new Destino21.CitaAlla(o.objeto, o.s("miembro"), null, o.t("inicio"), o.t("fin"), false));
+        }
+    }
+    private List<Destino21.CitaAlla> suyas(Orden o) { return destino.citas(o.s("miembro"), o.t("inicio").atZone(Horario.ZONA).toLocalDate()).stream().filter(c -> !c.cancelada()).toList(); }
+    private void espera(Orden o, String detalle) { jdbc.update("update robot_operacion set estado = case when ejecuciones = 0 then 'PENDIENTE' else 'VERIFICANDO' end, detalle = ?, apartado_hasta = ? where id = ?", detalle, ts(d.reloj.ahora().plus(APARTADO)), o.id); }
+    private void fin(Orden o, String estado, String detalle) { jdbc.update("update robot_operacion set estado = ?, detalle = ?, apartado_hasta = null, resuelto_en = ? where id = ?", estado, detalle, ts(d.reloj.ahora()), o.id); }
+
+    Map<String, Object> ver() {
+        var m = new LinkedHashMap<String, Object>(); m.put("autorizadas", control.valor("operaciones").equals("-") ? List.of() : List.of(control.valor("operaciones").split(","))); m.put("cuentas", jdbc.queryForList("select tipo, estado, count(*) total from robot_operacion where en > ? group by 1, 2 order by 1, 2", ts(d.reloj.ahora().minus(Duration.ofDays(30)))));
+        m.put("ultimas", jdbc.queryForList("select id, tipo, estado, detalle, quien, en from robot_operacion order by id desc limit 30")); return m;
+    }
+    @SuppressWarnings("unchecked") private Map<String, Object> mapa(String s) { return json.readValue(s, Map.class); }
+    private static Timestamp ts(Instant t) { return Timestamp.from(t); }
+}

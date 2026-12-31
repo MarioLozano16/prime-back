@@ -16,7 +16,8 @@ public final class Horario {
     public static LocalTime cierre(LocalDate d) {
         return d.getMonthValue() == 12 && (d.getDayOfMonth() == 24 || d.getDayOfMonth() == 31) ? LocalTime.of(15, 0) : CIERRA;
     }
-    public static LocalTime finGuardia(LocalDate d) { return cierre(d).isBefore(FIN_GUARDIA) ? cierre(d) : FIN_GUARDIA; }
+    /** El domingo la guardia cubre hasta que cierra: ese día nadie más de la oficina asigna. */
+    public static LocalTime finGuardia(LocalDate d) { LocalTime c = cierre(d); return d.getDayOfWeek() == DayOfWeek.SUNDAY || c.isBefore(FIN_GUARDIA) ? c : FIN_GUARDIA; }
     public static boolean abierto(ZonedDateTime t) {
         return !cerrado(t.toLocalDate()) && !t.toLocalTime().isBefore(ABRE) && t.toLocalTime().isBefore(cierre(t.toLocalDate()));
     }
