@@ -42,7 +42,7 @@ public class Avisos {
     private static final String TOCA = "select k.caso_id, k.prueba, k.asesor_id, k.estado, k.motivo, cardinality(k.relevados) relevos from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id and c.prueba = k.prueba where ";
     private static Toca toca(java.sql.ResultSet r, int i) throws java.sql.SQLException { return new Toca(r.getLong("caso_id"), r.getInt("prueba"), (Long) r.getObject("asesor_id"), r.getString("estado"), r.getString("motivo"), r.getInt("relevos")); }
     public void vuelta() {
-        Instant desde = desde(); if (desde == null || falta() != null || piloto.paro()) return;
+        Instant desde = desde(); if (desde == null || falta() != null || piloto.paro() || !Horario.abierto(d.reloj.mx())) return;        // de noche espera: a las 9:00 sale si todavía le toca
         for (Toca t : jdbc.query(TOCA + "not c.simulado and c.estado = 'ENTREGADO' and k.asesor_id is not null and k.asignado_en >= ? and k.estado = any(?) order by k.asignado_en limit 50", Avisos::toca, Piloto.ts(desde), SUYO.toArray(String[]::new)))
             try { uno(t); } catch (RuntimeException e) { org.slf4j.LoggerFactory.getLogger(Avisos.class).error("Ficha a asesor: falló un caso: {}", e.getClass().getSimpleName()); }
     }
@@ -123,7 +123,7 @@ public class Avisos {
         Long pide = !boton.matches("ficha:\\d{1,18}") ? null : jdbc.queryForList("select id from aviso_asesor where id = ? and telefono = ?", Long.class, Long.valueOf(boton.substring(6)), tel).stream().findFirst().orElse(null);
         boolean suya = pide != null || Boolean.TRUE.equals(jdbc.queryForObject("select coalesce((select uso = 'FICHA' from salida where wa_id = ? and telefono = ?), (select uso = 'FICHA' and creada_en > ? from salida where telefono = ? and para = 'ASESOR' order by id desc limit 1), false)", Boolean.class, citado, tel, Piloto.ts(d.reloj.ahora().minus(Duration.ofDays(30))), tel));
         boolean equipo = Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor where whatsapp = ? and telefono is distinct from ?)", Boolean.class, tel, tel));
-        if (!suya && !equipo) return false; if (List.of("reaction", "system").contains(tipo)) return true;
+        if (!suya && !equipo) return desde() != null && ajeno(tel, tipo); if (List.of("reaction", "system").contains(tipo)) return true;
         jdbc.update("insert into aviso_contacto(telefono, escribio_en) values (?, ?) on conflict (telefono) do update set escribio_en = excluded.escribio_en", tel, ya);
         if (pide != null) { completar(pide, tel); return true; }
         if (desde() != null && jdbc.update("update aviso_contacto set contestado_en = ? where telefono = ? and (contestado_en is null or contestado_en < ?)", ya, tel, Piloto.ts(d.reloj.ahora().minus(Duration.ofHours(12)))) > 0) {
@@ -131,6 +131,13 @@ public class Avisos {
             s.cuerpo = "Este número solo envía avisos de Salvia: lo que escribas aquí no le llega al cliente. Atiéndelo desde la Bandeja Omnicanal de 21Online."; salidas.save(s);
         }
         return true;
+    }
+    /** El número ya es interno: quien no es del equipo no crea un cliente ni habla con el bot. Una respuesta al día, sin datos, para que un cliente perdido sepa a dónde escribir. */
+    private boolean ajeno(String tel, String tipo) {
+        if (asesores.findByTelefono(tel).isPresent() || d.guardia().filter(tel::equals).isPresent() || List.of(d.ajuste("telefonos_equipo").split("[,\\s]+")).contains(tel)) return false; if (List.of("reaction", "system").contains(tipo)) return true; Instant ya = d.reloj.ahora();
+        if (jdbc.update("insert into aviso_contacto(telefono, escribio_en, contestado_en) values (?, ?, ?) on conflict (telefono) do update set escribio_en = excluded.escribio_en, contestado_en = excluded.contestado_en where aviso_contacto.contestado_en is null or aviso_contacto.contestado_en < ?", tel, Piloto.ts(ya), Piloto.ts(ya), Piloto.ts(ya.minus(ABIERTA))) == 0) return true;
+        String i = d.ajuste("whatsapp_institucional"); Salida s = new Salida(); s.para = "ASESOR"; s.telefono = tel; s.tipo = "TEXTO"; s.uso = USO; s.automatica = true; s.creadaEn = s.noAntes = ya; s.venceEn = ya.plusSeconds(1800);
+        s.cuerpo = "Este número es de uso interno de CENTURY 21 JL Prime y no atiende solicitudes." + (i.matches("\\d{12}") ? " Con gusto le atendemos por WhatsApp en el +" + i + "." : ""); salidas.save(s); return true;
     }
     private void completar(long id, String tel) {
         if (jdbc.update("update aviso_asesor set completa_en = ? where id = ? and completa_en is null", Piloto.ts(d.reloj.ahora()), id) == 0) return;       // ya la tiene

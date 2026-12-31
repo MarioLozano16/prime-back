@@ -37,6 +37,7 @@ public class Buzon {
             if (x == null) return null;
             String no = impedimento(x);
             if (no != null) { x.estado = "CANCELADA"; x.error = no; if (ficha(x) && !no.startsWith("Ya no")) avisos.noSalio(x, no); }
+            else if (ficha(x) && x.extra != null && x.extra.containsKey("aviso") && !Horario.abierto(d.reloj.mx()) && Horario.abierto(x.creadaEn.atZone(Horario.ZONA))) { x.noAntes = Horario.abre(d.reloj.mx()).toInstant(); x.venceEn = x.noAntes.plus(Duration.ofHours(2)); }       // se atoró y ya cerró la oficina; lo creado de noche lo pidió una persona
             else if (prueba(x)) { x.estado = "SIMULADA"; aviso(x, true); }
             else if (x.para.equals("ASESOR") && x.telefono.isBlank()) { x.estado = "SIN_CANAL"; x.error = "No hay WhatsApp al que avisarle"; aviso(x, false); }
             else if (!x.canal.equals("WHATSAPP") && !redes.listo()) { x.estado = "SIN_CANAL"; x.error = "La página de Facebook e Instagram no está conectada"; }

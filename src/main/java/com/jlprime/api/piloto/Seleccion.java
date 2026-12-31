@@ -19,8 +19,8 @@ import tools.jackson.databind.ObjectMapper;
 @RestController @RequestMapping("/api/v1/seleccion")
 public class Seleccion {
     static final Duration VIGENCIA = Duration.ofDays(15); private static final int ENVIOS = 10; private static final SecureRandom AZAR = new SecureRandom();
-    private final JdbcTemplate jdbc; private final Repos.Propiedades propiedades; private final Cloudinary fotos; private final Ficha ficha; private final Reloj reloj; private final Permiso permiso; private final String sitio; private final ObjectMapper json = new ObjectMapper();
-    public Seleccion(JdbcTemplate jdbc, Repos.Propiedades propiedades, Cloudinary fotos, Ficha ficha, Reloj reloj, Permiso permiso, Config cfg) { this.jdbc = jdbc; this.propiedades = propiedades; this.fotos = fotos; this.ficha = ficha; this.reloj = reloj; this.permiso = permiso; this.sitio = cfg.frontendUrl().replaceAll("/+$", ""); }
+    private final JdbcTemplate jdbc; private final Repos.Propiedades propiedades; private final Cloudinary fotos; private final Ficha ficha; private final Reloj reloj; private final String sitio; private final ObjectMapper json = new ObjectMapper();
+    public Seleccion(JdbcTemplate jdbc, Repos.Propiedades propiedades, Cloudinary fotos, Ficha ficha, Reloj reloj, Config cfg) { this.jdbc = jdbc; this.propiedades = propiedades; this.fotos = fotos; this.ficha = ficha; this.reloj = reloj; this.sitio = cfg.frontendUrl().replaceAll("/+$", ""); }
     public record Respuesta(@Size(max = 3) List<Integer> favoritas, @Size(max = 3) List<Integer> descartadas, Boolean ninguna, @Size(max = 500) String comentario) { boolean nada() { return Boolean.TRUE.equals(ninguna); } }
     private record Fila(long id, long caso, int prueba, int ronda, String respuesta, int envios, boolean abierta) { }
     private record Opcion(int numero, String estado, Propiedad p) { }
@@ -39,7 +39,7 @@ public class Seleccion {
 
     private Fila fila(String llave) {
         if (!llave.matches("[A-Za-z0-9_-]{32}")) throw new NoSuchElementException();
-        return jdbc.query("select s.*, c.prueba = s.prueba and c.estado <> 'BAJA' abierta from piloto_seleccion s join piloto_caso c on c.id = s.caso_id where s.llave = ? and s.vence_en > ? and (c.simulado or c.telefono = ?)", (r, i) -> new Fila(r.getLong("id"), r.getLong("caso_id"), r.getInt("prueba"), r.getInt("ronda"), r.getString("respuesta"), r.getInt("envios"), r.getBoolean("abierta")), llave, Piloto.ts(reloj.ahora()), permiso.telefono()).stream().findFirst().orElseThrow();
+        return jdbc.query("select s.*, c.prueba = s.prueba and c.estado <> 'BAJA' abierta from piloto_seleccion s join piloto_caso c on c.id = s.caso_id where s.llave = ? and s.vence_en > ?", (r, i) -> new Fila(r.getLong("id"), r.getLong("caso_id"), r.getInt("prueba"), r.getInt("ronda"), r.getString("respuesta"), r.getInt("envios"), r.getBoolean("abierta")), llave, Piloto.ts(reloj.ahora())).stream().findFirst().orElseThrow();
     }
     private List<Opcion> opciones(Fila f) { return jdbc.query("select numero, estado, propiedad_id from piloto_opcion where caso_id = ? and prueba = ? and ronda = ? order by numero", (r, i) -> new Opcion(r.getInt(1), r.getString(2), propiedades.findById(r.getLong(3)).orElseThrow()), f.caso, f.prueba, f.ronda); }
 

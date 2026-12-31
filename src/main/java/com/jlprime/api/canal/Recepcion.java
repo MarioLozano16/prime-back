@@ -50,7 +50,7 @@ public class Recepcion {
         return tel == null ? null : asesores.findByTelefono(tel).orElse(null);
     }
     private boolean deGuardia(JsonNode n) { String tel = Coordinador.telefono(n.at("/m/from").asString("")); return tel != null && d.guardia().filter(tel::equals).isPresent(); }
-    private boolean interno(JsonNode n) { return deGuardia(n) || asesor(n) != null; }
+    private boolean interno(JsonNode n) { return avisos.desde() != null || deGuardia(n) || asesor(n) != null; }
     private boolean permitido(JsonNode n) { return solo.isEmpty() || solo.contains(Coordinador.telefono(n.at("/m/from").asString(""))); }
 
     /** Una nota de voz se transcribe; si no se puede, queda registrada como nota de voz. */
