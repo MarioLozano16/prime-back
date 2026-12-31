@@ -28,7 +28,7 @@ public class Canalizador {
     boolean visto(long caso, int prueba, long asesor) { return jdbc.update("update piloto_canalizacion set visto_en = ? where caso_id = ? and prueba = ? and asesor_id = ? and visto_en is null", Piloto.ts(reloj.ahora()), caso, prueba, asesor) > 0; }
     /** Aviso a Dirección en Salvia mientras el asistente no pueda atender; null lo quita. */
     void detenido(String m) {
-        if (m == null) d.resolver("ASISTENTE_DETENIDO"); else if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = 'ASISTENTE_DETENIDO' and not resuelta)", Boolean.class))) d.aviso("ASISTENTE_DETENIDO", "Centurionsito lleva más de cinco minutos sin poder atender WhatsApp: " + m + ". Sigue intentando solo; mientras tanto, contesten desde 21Online.");
+        if (m == null) d.resolver("ASISTENTE_DETENIDO"); else if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = 'ASISTENTE_DETENIDO' and not resuelta)", Boolean.class))) d.urgente("ASISTENTE_DETENIDO", "Centurionsito lleva más de cinco minutos sin poder atender WhatsApp: " + m + ". Sigue intentando solo; mientras tanto, contesten desde 21Online.");
     }
 
     public Optional<Entrega> de(Piloto.Caso c) {
@@ -65,10 +65,12 @@ public class Canalizador {
         if (e != null && (fijo || !e.relevados.isEmpty() || e.quien.equals(r.quien()))) { jdbc.update("update piloto_canalizacion set nota = ? where id = ? and nota <> ?", nota, e.id, nota); return; }
         if (e != null) resuelta(e.id);
         jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en) values (?,?,?,?,?,?,?,?,?) on conflict (caso_id, prueba) do update set asesor_id = excluded.asesor_id, quien = excluded.quien, motivo = excluded.motivo, nota = excluded.nota, estado = 'PENDIENTE_ASIGNACION', comprobo = null, asignado_en = null, turno_en = null, avisos = 0, visto_en = null, aceptado_en = null, no_puede_en = null, recordatorios = 0, cambiado_en = excluded.cambiado_en where piloto_canalizacion.estado <> 'ATENCION_HUMANA'", c.id(), c.prueba(), r.asesorId(), r.quien(), r.motivo(), nota, ya, ya, ya);
-        if (!c.telefono().equals(permiso.telefono())) d.aviso("ASISTENTE_ENTREGA", "Centurionsito perfiló un prospecto (" + fin(c) + "). Le toca a " + r.quien() + persona(r.quien(), c) + ": " + r.motivo() + ". Salvia comprueba que 21Online se lo haya dado.");
+        if (c.telefono().equals(permiso.telefono())) return; String m = "Centurionsito perfiló un prospecto (" + fin(c) + "). Le toca a " + r.quien() + persona(r.quien(), c) + ": " + r.motivo() + ". Salvia comprueba que 21Online se lo haya dado.";
+        if (r.quien().equals("Dirección") && inversion(c)) d.urgente("INVERSIONISTA", m); else d.aviso("ASISTENTE_ENTREGA", m);       // urgente: también le llega a Dirección por WhatsApp
     }
     /** Quién de Dirección, si lo escribieron en Ajustes: inversionistas y quejas no van con la misma persona. */
-    private String persona(String quien, Piloto.Caso c) { String x = !quien.equals("Dirección") ? "-" : d.ajuste("INVERTIR".equalsIgnoreCase(String.valueOf(c.perfil().get("motivo_contacto"))) ? "direccion_inversion" : "direccion_quejas"); return x.equals("-") ? "" : " (" + x + ")"; }
+    private String persona(String quien, Piloto.Caso c) { String x = !quien.equals("Dirección") ? "-" : d.ajuste(inversion(c) ? "direccion_inversion" : "direccion_quejas"); return x.equals("-") ? "" : " (" + x + ")"; }
+    private static boolean inversion(Piloto.Caso c) { return "INVERTIR".equalsIgnoreCase(String.valueOf(c.perfil().get("motivo_contacto"))); }
     private static String fin(Piloto.Caso c) { return "termina en " + c.telefono().substring(Math.max(0, c.telefono().length() - 4)); }
     /** Un paso. Devuelve lo que Dirección debe saber, o null. */
     String avanzar(Piloto.Caso c, String telefono) {

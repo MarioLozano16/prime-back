@@ -73,6 +73,7 @@ public class Reportes {
     public void alertas() {
         tx.executeWithoutResult(s -> {
             d.cerrojo(); if (ia.ahorro()) d.alertaDelDia("IA_POR_TOPAR", "OpenAI ya lleva 80 % de su gasto autorizado (hoy " + ia.gastoHoy().setScale(2, java.math.RoundingMode.HALF_UP) + " de " + ia.topeDia() + " USD; en el mes " + ia.gastoMes().setScale(2, java.math.RoundingMode.HALF_UP) + " de " + ia.topeMes() + "). Al llegar al tope el asistente deja de contestar y pasa a una persona.");
+            if (!Horario.abierto(d.reloj.mx())) return;        // de noche esperan en el CRM; a las 9:00 salen juntas las que sigan abiertas
             Timestamp ahora = Timestamp.from(d.reloj.ahora());
             List<Map<String, Object>> nuevas = jdbc.queryForList("select a.id, a.texto, c.nombre from alerta a left join lead l on l.id = a.lead_id left join cliente c on c.id = l.cliente_id where a.urgente and not a.resuelta and a.avisada_en is null and a.tipo <> 'ALERTA_NO_SALIO' and not coalesce(c.prueba, false) order by a.id");
             if (nuevas.isEmpty()) return;

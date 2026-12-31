@@ -116,6 +116,11 @@ class ReportesTest extends Base {
     @Test void sinTelefonoDeDireccionLoViejoNoSeMandaDespues() {
         Lead l = llega("7771110001", "Hola", null); envia(); enviados.clear(); dAlerta(l, "UNA", "Vieja", true); reportes.alertas(); destino(); pasan(10); reportes.alertas(); envia(); assertThat(enviados).isEmpty();
     }
+    @Test void deNocheLasAlertasEsperanALasNueveYLoResueltoNoSale() {
+        a("2026-12-16T11:00"); Lead l = llega("7771110001", "Hola", null), m = llega("7771110002", "Hola", null); envia(); jdbc.update("update alerta set avisada_en = now()"); enviados.clear(); destino();
+        a("2026-12-16T20:01"); dAlerta(l, "UNA", "Sigue abierta", true); dAlerta(m, "DOS", "Ya se arregló", true); reportes.alertas(); envia(); assertThat(enviados).isEmpty();
+        jdbc.update("update alerta set resuelta = true where tipo = 'DOS'"); a("2026-12-17T09:00"); reportes.alertas(); envia(); assertThat(enviados.stream().filter(s -> s.uso.equals("ALERTA"))).singleElement().satisfies(s -> assertThat(s.cuerpo).contains("Sigue abierta").doesNotContain("Ya se arregló"));
+    }
     private void dAlerta(Lead l, String tipo, String texto, boolean urgente) { Alerta x = new Alerta(); x.leadId = l.id; x.tipo = tipo; x.texto = texto; x.urgente = urgente; x.en = reloj.ahora(); alertas.save(x); }
     @Test void laCarteraDe21OnlineSeImportaSinCrearClientes() {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("x", "x", AuthorityUtils.createAuthorityList("ROLE_ADMIN")));

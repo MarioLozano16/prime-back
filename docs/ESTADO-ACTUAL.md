@@ -12,7 +12,7 @@
 - WhatsApp: número propio del bot, abierto a todos desde el 23-dic-2026 (`WHATSAPP_SOLO_NUMEROS` vacía). Con un número ahí vuelve el piloto: solo se habla con ese teléfono y no sale nada a asesores ni a dirección.
 - Token de Meta permanente (sin vencimiento). En la cuenta del bot hay 13 plantillas aprobadas; `alerta_direccion` está en revisión de Meta. Prueba real de ida y vuelta con el número nuevo: bien, 3.3 s.
 - El bot se llama Centurionsito y atiende los 365 días a toda hora. El reparto a personas espera a la siguiente apertura; 25 de diciembre y 1 de enero no se reparte.
-- Cada minuto revisa que nadie quede sin respuesta. Las alertas urgentes van por WhatsApp a dirección en cuanto se ponga `reportes_telefonos`.
+- Cada minuto revisa que nadie quede sin respuesta. Las alertas urgentes van por WhatsApp a dirección a los números de `reportes_telefonos` (Ajustes), de 9:00 a 20:00.
 - Clientes que 21Online ya asignó: el sistema los respeta si se importa la lista (teléfono y asesor). 21Online no la exporta; mientras tanto no hay forma automática de saberlo.
 - Los reportes de las 9:00 y 20:30 se guardan siempre y, en el piloto, van al número autorizado con la marca «piloto».
 - El inventario, el directorio y las guardias reales se importaron desde el CRM con cuenta de administrador.
