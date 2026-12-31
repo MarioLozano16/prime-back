@@ -22,6 +22,8 @@ public class Permiso {
     /** Con lada de país siempre: diez dígitos sueltos no identifican a nadie. */
     static String completo(String s) { String n = s == null || !s.matches("[+\\d ()-]*") ? "" : s.replaceAll("\\D", ""); return n.matches("521?\\d{10}") ? "52" + n.substring(n.length() - 10) : n.matches("(?!52)\\d{11,14}") ? n : null; }
     public String telefono() { return completo(c.testPhone()); }
+    /** ¿Ese es el número que atiende a los clientes? */
+    public boolean institucional(String n) { String x = completo(c.numero()); return x != null && n != null && n.endsWith(x.substring(x.length() - 10)); }
     public String cuenta() { return c.accountId().strip(); }
     public boolean envia() { return c.sendEnabled(); }
     public boolean paroFijo() { return c.emergencyStop(); }

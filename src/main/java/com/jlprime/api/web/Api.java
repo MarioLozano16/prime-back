@@ -32,10 +32,11 @@ public class Api {
     private final Repos.Ajustes ajustes; private final Repos.Prompts prompts; private final Repos.Auditorias auditorias; private final Repos.Usuarios usuarios; private final Repos.Sesiones sesiones; private final Repos.Salidas salidas;
     private final Motor motor; private final Citas citas; private final Coordinador bot; private final Datos d; private final Whatsapp wa; private final com.jlprime.api.canal.Redes redes; private final PasswordEncoder claves; private final Config cfg; private final com.jlprime.api.c21.Sincronizador c21;
 
-    private final com.jlprime.api.c21.Cloudinary fotos; private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.jlprime.api.piloto.Avisos avisos; private final com.jlprime.api.c21.Cloudinary fotos; private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     public Api(Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Mensajes mensajes, Repos.Eventos eventos,
                Repos.Faltas faltas, Repos.Citas citasRepo, Repos.Alertas alertas, Repos.Ajustes ajustes, Repos.Prompts prompts, Repos.Auditorias auditorias, Repos.Usuarios usuarios, Repos.Sesiones sesiones,
-               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21, com.jlprime.api.c21.Cloudinary fotos, com.jlprime.api.canal.Redes redes, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+               Repos.Salidas salidas, Motor motor, Citas citas, Coordinador bot, Datos d, Whatsapp wa, PasswordEncoder claves, Config cfg, com.jlprime.api.c21.Sincronizador c21, com.jlprime.api.c21.Cloudinary fotos, com.jlprime.api.canal.Redes redes, org.springframework.jdbc.core.JdbcTemplate jdbc, com.jlprime.api.piloto.Avisos avisos) {
+        this.avisos = avisos;
         this.redes = redes; this.jdbc = jdbc;
         this.fotos = fotos;
         this.c21 = c21;
@@ -191,15 +192,25 @@ public class Api {
     @PreAuthorize(MANDA) @PostMapping("/alertas/{id}/resolver") public void resolver(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { alertas.findById(id).ifPresent(a -> { if (a.leadId != null) mio(a.leadId, u); a.resuelta = true; d.auditar(u, "ALERTA_RESUELTA", "alerta " + id, a.tipo); }); }
 
     // ---------- Asesores, faltas y guardias ----------
-    public record AsesorVista(Long id, String nombre, String telefono, String correo, String estado, boolean recibe, long recibidosHoy, long abiertos, List<Falta> faltas, String puesto, String foto) { }
+    public record AsesorVista(Long id, String nombre, String telefono, String correo, String estado, boolean recibe, long recibidosHoy, long abiertos, List<Falta> faltas, String puesto, String foto, Gestion gestion) { }
+    /** Solo Administración y Dirección lo ven. */
+    public record Gestion(String whatsapp, Instant validado, boolean avisos, boolean haceGuardia, String observaciones, String externoId, String en21, Instant leido, Instant ultimaFicha) { }
     @GetMapping("/asesores") public List<AsesorVista> asesores(@AuthenticationPrincipal Usuario u) {
         LocalDate hoy = d.reloj.mx().toLocalDate(); Map<Long, List<Falta>> van = faltas.findByFechaAndQuitadaFalseOrderByIdAsc(hoy).stream().collect(Collectors.groupingBy(f -> f.asesorId)); Map<Long, long[]> n = new HashMap<>(); Map<String, String> fotos = new HashMap<>();
         jdbc.query("select a.id, (select count(*) from lead_evento e where e.asesor_id = a.id and e.tipo = 'ASIGNADO' and e.en >= ?), (select count(*) from lead l where l.asesor_id = a.id and l.etapa not in ('GANADO','PERDIDO')) from asesor a", r -> { n.put(r.getLong(1), new long[]{r.getLong(2), r.getLong(3)}); }, java.sql.Timestamp.from(d.reloj.hoy()));
         jdbc.query("select llave, datos->>'MemberPhotoURL' from espejo21 where tipo = 'Member' and retirado_en is null and datos->>'MemberPhotoURL' like 'https://%'", r -> { fotos.put(r.getString(1), r.getString(2)); });
+        Map<String, String> miembros = new HashMap<>(); Map<Long, Instant> fichas = new HashMap<>(); boolean dirige = List.of("ADMIN", "DIRECCION").contains(u.rol);
+        if (dirige) { miembros21().forEach(m -> miembros.put(m.get("clave"), m.get("nombre"))); jdbc.query("select asesor_id, max(en) from aviso_asesor where salida_id is not null and asesor_id is not null group by 1", r -> { fichas.put(r.getLong(1), r.getTimestamp(2).toInstant()); }); }
         return asesores.findAll().stream().filter(a -> a.prueba == u.prueba && (!esAsesor(u) || a.id.equals(u.asesorId))).sorted(Comparator.comparing(a -> a.nombre)).map(a -> new AsesorVista(a.id, a.nombre, a.telefono, a.correo, a.estado, a.recibe,
-                n.get(a.id)[0], n.get(a.id)[1], van.getOrDefault(a.id, List.of()), a.puesto, a.externoId == null ? null : fotos.get(a.externoId))).toList();
+                n.get(a.id)[0], n.get(a.id)[1], van.getOrDefault(a.id, List.of()), a.puesto, a.externoId == null ? null : fotos.get(a.externoId), !dirige ? null : new Gestion(a.whatsapp, a.whatsappValidadoEn, a.avisos, a.haceGuardia, a.observaciones, a.externoId, a.externoId == null ? null : miembros.get(a.externoId), a.leidoEn, fichas.get(a.id)))).toList();
     }
-    public record AsesorDatos(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @NotNull @Pattern(regexp = "ACTIVO|PAUSA|APAGADO") String estado, boolean recibe) { }
+    /** Las personas activas en 21Online, para ligar a cada asesor con la suya. */
+    @PreAuthorize(DIRIGE) @GetMapping("/asesores/miembros21") public List<Map<String, String>> miembros21() { return jdbc.query("select llave, datos->>'MemberFullName' nombre from espejo21 where tipo = 'Member' and retirado_en is null and datos->>'MemberStatus' = 'Active' order by 2", (r, i) -> Map.of("clave", r.getString(1), "nombre", String.valueOf(r.getString(2)))); }
+    @PreAuthorize(DIRIGE) @GetMapping("/asesores/{id}/asignaciones") public List<Map<String, Object>> asignaciones(@PathVariable Long id) {
+        return jdbc.queryForList("select k.caso_id, coalesce(c.perfil->>'nombre', c.contacto, 'Termina en ' || right(c.telefono, 4)) cliente, case when k.asesor_id = ? then k.motivo else 'Pasó a otra persona' end motivo, k.estado, k.asignado_en, k.creado_en from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id where not c.simulado and (k.asesor_id = ? or ? = any(k.relevados)) order by k.creado_en desc limit 30", id, id, id);
+    }
+    public record AsesorDatos(@NotBlank @Size(max = 120) String nombre, @Size(max = 30) String telefono, @Size(max = 200) String correo, @NotNull @Pattern(regexp = "ACTIVO|PAUSA|APAGADO") String estado, boolean recibe,
+        @Size(max = 30) String whatsapp, Boolean validado, Boolean avisos, Boolean haceGuardia, @Size(max = 1000) String observaciones, @Size(max = 100) String externoId) { }
     @PreAuthorize(DIRIGE) @PostMapping("/asesores") public Map<String, Long> crearAsesor(@Valid @RequestBody AsesorDatos x, @AuthenticationPrincipal Usuario u) { return Map.of("id", poner(new Asesor(), x, u)); }
     @PreAuthorize(DIRIGE) @PutMapping("/asesores/{id}") public void cambiarAsesor(@PathVariable Long id, @Valid @RequestBody AsesorDatos x, @AuthenticationPrincipal Usuario u) { d.cerrojo(); poner(asesores.findById(id).orElseThrow(), x, u); }
     private Long poner(Asesor a, AsesorDatos x, Usuario u) {
@@ -209,7 +220,19 @@ public class Api {
         a.nombre = x.nombre.strip(); a.telefono = tel; a.correo = vacio(x.correo); a.recibe = x.recibe;
         if (!x.estado.equals(a.estado)) a.pausadoEl = x.estado.equals("PAUSA") ? d.reloj.mx().toLocalDate() : null;
         a.estado = x.estado;
-        asesores.save(a); d.auditar(u, "ASESOR", a.nombre, x.estado);
+        if (x.whatsapp != null) {
+            String wa = x.whatsapp.isBlank() ? null : Coordinador.telefono(x.whatsapp); if (!x.whatsapp.isBlank() && wa == null) throw new IllegalArgumentException("Ese WhatsApp no es válido");
+            if (wa != null && asesores.findAll().stream().anyMatch(o -> !o.id.equals(a.id) && (wa.equals(o.whatsapp) || wa.equals(o.telefono)))) throw new IllegalArgumentException("Otro asesor ya tiene ese WhatsApp");
+            if (!Objects.equals(wa, a.whatsapp)) { a.whatsapp = wa; a.whatsappValidadoEn = null; d.auditar(u, "ASESOR_WHATSAPP", a.nombre, wa == null ? "Quitado" : "Termina en " + wa.substring(6)); }
+        }
+        if (x.validado != null) { if (x.validado && a.whatsapp == null) throw new IllegalArgumentException("Falta el WhatsApp de notificaciones"); if (x.validado != (a.whatsappValidadoEn != null)) a.whatsappValidadoEn = x.validado ? d.reloj.ahora() : null; }
+        if (x.haceGuardia != null) a.haceGuardia = x.haceGuardia; if (x.observaciones != null) a.observaciones = x.observaciones.strip(); if (x.avisos != null) a.avisos = x.avisos;
+        if (a.avisos && a.whatsappValidadoEn == null) throw new IllegalArgumentException("Para mandarle fichas, primero valide su WhatsApp");
+        if (x.externoId != null && !Objects.equals(vacio(x.externoId), a.externoId)) {
+            String k = vacio(x.externoId); if (k != null && miembros21().stream().noneMatch(m -> m.get("clave").equals(k))) throw new IllegalArgumentException("Esa persona no está activa en 21Online"); if (k != null && asesores.findAll().stream().anyMatch(o -> !o.id.equals(a.id) && k.equals(o.externoId))) throw new IllegalArgumentException("Otro asesor ya está ligado a esa persona de 21Online");
+            d.auditar(u, "ASESOR_21ONLINE", a.nombre, (a.externoId == null ? "sin ligar" : a.externoId) + " → " + (k == null ? "sin ligar" : k)); a.externoId = k;
+        }
+        asesores.save(a); avisos.captadores(); d.auditar(u, "ASESOR", a.nombre, x.estado);
         return a.id;
     }
     @PreAuthorize(DIRIGE) @DeleteMapping("/faltas/{id}") public void quitarFalta(@PathVariable Long id, @AuthenticationPrincipal Usuario u) { motor.quitarFalta(id, u.nombre); d.auditar(u, "QUITAR_FALTA", "falta " + id, ""); }
@@ -229,6 +252,7 @@ public class Api {
         if (!x.inicio.isBefore(x.fin)) throw new IllegalArgumentException("La hora de fin debe ser posterior");
         if (Horario.cerrado(x.fecha)) throw new IllegalArgumentException("Ese día la oficina está cerrada");
         if (!Horario.cuenta(x.fecha, x.inicio, x.fin)) throw new IllegalArgumentException("Ese día la guardia es de 9:00 a " + Horario.finGuardia(x.fecha) + ": ese turno no recibiría a nadie");
+        if (asesores.findById(x.asesorId).filter(a -> a.recibe && a.haceGuardia).isEmpty()) throw new IllegalArgumentException("Esa persona no está activa o no hace guardias");
         if (guardias.findByFechaOrderByInicioAscIdAsc(x.fecha).stream().anyMatch(g -> g.asesorId.equals(x.asesorId))) throw new IllegalArgumentException("Ese asesor ya tiene guardia ese día");
         Guardia g = new Guardia(); g.asesorId = asesores.findById(x.asesorId).orElseThrow().id; g.fecha = x.fecha; g.inicio = x.inicio; g.fin = x.fin;
         guardias.save(g); d.auditar(u, "GUARDIA", x.fecha.toString(), "asesor " + x.asesorId);

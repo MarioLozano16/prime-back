@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.*;
 /** Solo Dirección, y nunca la cuenta de demostración. Un asesor lee nada más sus prospectos. */
 @RestController @RequestMapping("/api/v1/piloto") @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
 public class PilotoApi {
-    private final Piloto piloto; private final Canalizador canalizador; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Simulador simulador; private final Notas21 notas; private final Repos.Asesores asesores;
-    public PilotoApi(Piloto piloto, Canalizador canalizador, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha, Simulador simulador, Notas21 notas, Repos.Asesores asesores) { this.notas = notas; this.simulador = simulador; this.asesores = asesores; this.piloto = piloto; this.canalizador = canalizador; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
+    private final Piloto piloto; private final Canalizador canalizador; private final Permiso permiso; private final Zernio zernio; private final JdbcTemplate jdbc; private final Datos d; private final Repos.Propiedades propiedades; private final Ficha ficha; private final Simulador simulador; private final Notas21 notas; private final Repos.Asesores asesores; private final Avisos avisos;
+    public PilotoApi(Piloto piloto, Canalizador canalizador, Permiso permiso, Zernio zernio, JdbcTemplate jdbc, Datos d, Repos.Propiedades propiedades, Ficha ficha, Simulador simulador, Notas21 notas, Repos.Asesores asesores, Avisos avisos) { this.avisos = avisos; this.notas = notas; this.simulador = simulador; this.asesores = asesores; this.piloto = piloto; this.canalizador = canalizador; this.permiso = permiso; this.zernio = zernio; this.jdbc = jdbc; this.d = d; this.propiedades = propiedades; this.ficha = ficha; }
     public record Modo(@NotBlank String modo) { }
     public record Alcance(@NotBlank String alcance) { }
     public record Paro(boolean paro) { }
@@ -80,6 +80,10 @@ public class PilotoApi {
     }
     public record Solas(boolean solas) { }
     @PostMapping("/notas") public void notas(@RequestBody Solas x, @AuthenticationPrincipal Usuario u) { notas.solas(x.solas); piloto.evento(null, "NOTAS", u.nombre + (x.solas ? " encendió" : " apagó") + " el envío del resumen a 21Online"); d.auditar(u, "PILOTO_NOTAS", String.valueOf(x.solas), ""); }
+    /** Las fichas que recibieron los asesores por el número interno. */
+    @GetMapping("/avisos") public Map<String, Object> avisos() { return avisos.ver(); }
+    @PostMapping("/avisos") public void avisos(@RequestBody Solas x, @AuthenticationPrincipal Usuario u) { avisos.encender(x.solas); piloto.evento(null, "FICHAS", u.nombre + (x.solas ? " encendió" : " apagó") + " las fichas a asesores"); d.auditar(u, "PILOTO_FICHAS", String.valueOf(x.solas), ""); }
+    @PostMapping("/casos/{id}/ficha") public void mandarFicha(@PathVariable long id, @AuthenticationPrincipal Usuario u) { avisos.aMano(id, u.nombre); piloto.evento(id, "FICHA", u.nombre + " mandó la ficha al WhatsApp del asesor"); d.auditar(u, "PILOTO_FICHA", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/reanudar") public void reanudar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.reanudar(id, u.nombre); d.auditar(u, "PILOTO_REANUDA", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/mensajes/{mensaje}/automatico") public void automatico(@PathVariable long id, @PathVariable long mensaje, @AuthenticationPrincipal Usuario u) { piloto.automatico(id, mensaje, u.nombre); d.auditar(u, "PILOTO_AUTOMATICO", String.valueOf(id), ""); }
     @PostMapping("/casos/{id}/pausar") public void pausar(@PathVariable long id, @AuthenticationPrincipal Usuario u) { piloto.pausar(id, u.nombre); d.auditar(u, "PILOTO_PAUSA", String.valueOf(id), ""); }

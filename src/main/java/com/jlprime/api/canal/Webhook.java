@@ -18,8 +18,8 @@ import tools.jackson.databind.*;
 @RequestMapping({"/api/webhooks/whatsapp", "/api/v1/webhooks/whatsapp"})
 public class Webhook {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Webhook.class);
-    private final Config.Whatsapp cfg; private final ObjectMapper json; private final JdbcTemplate jdbc; private final Reloj reloj; private final Redes redes; private final com.jlprime.api.asistente.Linea interno;
-    public Webhook(Config cfg, ObjectMapper json, JdbcTemplate jdbc, Reloj reloj, Redes redes, com.jlprime.api.asistente.Linea interno) { this.interno = interno; this.redes = redes; this.cfg = cfg.whatsapp(); this.json = json; this.jdbc = jdbc; this.reloj = reloj; }
+    private final Config.Whatsapp cfg; private final ObjectMapper json; private final JdbcTemplate jdbc; private final Reloj reloj; private final Redes redes; private final com.jlprime.api.asistente.Linea interno; private final Runnable plantillas;
+    public Webhook(Config cfg, ObjectMapper json, JdbcTemplate jdbc, Reloj reloj, Redes redes, com.jlprime.api.asistente.Linea interno, Whatsapp wa) { this.plantillas = () -> Thread.startVirtualThread(wa::plantillas); this.interno = interno; this.redes = redes; this.cfg = cfg.whatsapp(); this.json = json; this.jdbc = jdbc; this.reloj = reloj; }
 
     @GetMapping
     public ResponseEntity<String> verificar(@RequestParam(name = "hub.mode", defaultValue = "") String modo, @RequestParam(name = "hub.verify_token", defaultValue = "") String token,
@@ -38,7 +38,7 @@ public class Webhook {
         if (List.of("page", "instagram").contains(objeto)) { for (JsonNode e : raiz.path("entry")) redes(objeto, e); return ResponseEntity.ok().build(); }
         for (JsonNode e : raiz.path("entry")) for (JsonNode ch : e.path("changes")) {
             JsonNode v = ch.path("value");
-            if (ch.path("field").asString("").equals("message_template_status_update")) { LOG.info("WhatsApp, plantilla {}: {}", v.path("message_template_name").asString("").replaceAll("\\W", ""), v.path("event").asString("").replaceAll("\\W", "")); continue; }
+            if (ch.path("field").asString("").equals("message_template_status_update")) { LOG.info("WhatsApp, plantilla {}: {}", v.path("message_template_name").asString("").replaceAll("\\W", ""), v.path("event").asString("").replaceAll("\\W", "")); plantillas.run(); continue; }
             String numero = v.at("/metadata/phone_number_id").asString(""); boolean mensajes = ch.path("field").asString("").equals("messages"), equipo = mensajes && interno.esSuyo(numero);       // el asistente del equipo se separa aquí, antes de todo lo de clientes
             if (equipo && !numero.equals(cfg.phoneId())) { v.path("messages").forEach(interno::recibe); v.path("statuses").forEach(interno::estado); continue; }
             if (!mensajes || !numero.equals(cfg.phoneId())) { LOG.warn("Webhook de otro número o campo ({}): no se procesa", ch.path("field").asString("").replaceAll("\\W", "")); continue; }

@@ -89,6 +89,7 @@ public class Directorio {
         if (!v(f, "estado").isEmpty() && !v(f, "estado").equalsIgnoreCase("activo")) return new Renglon(que, "OMITIDA", "No está activa");
         List<Asesor> son = gente.stream().filter(a -> llano(a.nombre).equals(llano(nombre))).toList();
         if (son.size() != 1) return new Renglon(que, "ERROR", son.isEmpty() ? "Esa persona no está dada de alta" : "Hay dos personas con ese nombre");
+        if (!son.getFirst().haceGuardia) return new Renglon(que, "OMITIDA", "No hace guardias");
         if (!vistos.add(son.getFirst().id + "|" + fecha)) return new Renglon(que, "ERROR", "Se repite en el archivo");
         if (!fin.isAfter(ini)) return new Renglon(que, "ERROR", "Termina antes de empezar"); if (!Horario.cuenta(fecha, ini, fin)) return new Renglon(que, "ERROR", "Queda fuera del horario de guardia, 9:00 a " + Horario.finGuardia(fecha));
         String nota = ini.isBefore(Horario.ABRE) || fin.isAfter(Horario.finGuardia(fecha)) ? "Solo cuenta de 9:00 a " + Horario.finGuardia(fecha) : null;

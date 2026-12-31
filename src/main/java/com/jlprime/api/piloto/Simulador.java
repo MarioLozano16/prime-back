@@ -62,26 +62,32 @@ public class Simulador {
         return new Persona(a.id, a.externoId, a.nombre, puede(a), a.recibe, a.estado.equals("PAUSA") ? "Está en pausa hoy" : "No recibe clientes ahora", DISPONIBLE, eventos.comoCaptador(a.id, d.reloj.hoy()), eventos.recibidos(a.id, d.reloj.hoy()), leads.abiertosDe(a.id), a.ultimoEn);
     }
     private List<Persona> turno(ZonedDateTime t) {
-        return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba).map(this::persona).toList();
+        return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba && a.haceGuardia).map(this::persona).toList();
     }
 
     /** Quien está de guardia ahora y ha recibido menos hoy, sin los que ya no contestaron. */
     Optional<Asesor> deGuardia(Set<Long> sinEstos) {
         ZonedDateTime t = d.reloj.mx(); if (!d.calendarioCargado(false) || !Horario.guardias(t)) return Optional.empty(); Instant hoy = d.reloj.hoy();
         return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().filter(x -> !sinEstos.contains(x)).map(asesores::findById).flatMap(Optional::stream)
-            .filter(a -> !a.prueba && puede(a)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
+            .filter(a -> !a.prueba && a.haceGuardia && puede(a)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
     }
     /** La nota para el expediente: lo que la asesora necesita para no volver a preguntar. Nada de reparto ni de sistemas. */
     public String nota(Piloto.Caso c, List<Map<String, Object>> opciones) { return (c.telefono().equals(permiso.telefono()) ? "PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n\n" : "") + "Nuevo prospecto atendido por Centurionsito\n\n" + datos(c, opciones); }
     private String datos(Piloto.Caso c, List<Map<String, Object>> opciones) {
-        Map<String, Object> p = c.perfil(); List<Propiedad> si = confirmadas(c); var x = new ArrayList<String>(); boolean cita = c.cita() != null && !"CANCELADA".equals(c.cita().get("estado"));
+        Map<String, Object> p = c.perfil(); List<Propiedad> si = confirmadas(c); var x = new ArrayList<String>();
         x.add("Cliente: " + (p.get("nombre") != null ? p.get("nombre") : c.contacto() != null ? c.contacto() + " (así aparece en WhatsApp)" : "Sin nombre todavía")); if (!c.simulado()) x.add("Teléfono: +" + c.telefono());
         x.add("Origen: WhatsApp institucional" + (c.origen() != null && c.origen().get("headline") != null ? ", anuncio «" + c.origen().get("headline") + "»" : "")); x.add("Operación: " + operacion(p));
         if (si.isEmpty()) x.add("Propiedades que le interesaron: ninguna confirmada"); else { x.add("Propiedades que le interesaron:"); for (Propiedad q : si) x.add("• ID: " + Recomendador.clave(q) + ", " + q.tipo + " en " + q.zona + ", " + (q.precioOculto ? "precio no público" : Recomendador.precio(q))); }
         x.add(Conversador.resumen(c, c.motivo(), opciones));
-        x.add("Nivel de interés: " + (cita ? "Alto" : si.isEmpty() ? "Inicial" : "Medio")); x.add("Siguiente acción: " + (cita ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"));
-        var falta = new ArrayList<String>(); if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo"))) falta.add("presupuesto"); if (Recomendador.lista(p.get("zonas")).isEmpty()) falta.add("zona"); if (p.get("forma_pago") == null) falta.add("forma de pago"); if (p.get("plazo") == null) falta.add("plazo"); if (!falta.isEmpty()) x.add("Falta preguntarle: " + String.join(", ", falta));
+        x.add("Nivel de interés: " + interes(c, si)); x.add("Siguiente acción: " + siguiente(c, si));
+        String falta = falta(p); if (falta != null) x.add("Falta preguntarle: " + falta);
         return String.join("\n", x);
+    }
+    private static boolean cita(Piloto.Caso c) { return c.cita() != null && !"CANCELADA".equals(c.cita().get("estado")); }
+    static String interes(Piloto.Caso c, List<Propiedad> si) { return cita(c) ? "Alto" : si.isEmpty() ? "Inicial" : "Medio"; }
+    static String siguiente(Piloto.Caso c, List<Propiedad> si) { return cita(c) ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"; }
+    static String falta(Map<String, Object> p) {
+        var f = new ArrayList<String>(); if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo"))) f.add("presupuesto"); if (Recomendador.lista(p.get("zonas")).isEmpty()) f.add("zona"); if (p.get("forma_pago") == null) f.add("forma de pago"); if (p.get("plazo") == null) f.add("plazo"); return f.isEmpty() ? null : String.join(", ", f);
     }
     /** Solo para el teléfono autorizado o el ensayo. Jamás para un cliente. */
     public String diagnostico(Piloto.Caso c, List<Map<String, Object>> opciones, String situacion) {

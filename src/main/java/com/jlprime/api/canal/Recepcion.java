@@ -15,11 +15,12 @@ import tools.jackson.databind.*;
 public class Recepcion {
     private static final Set<String> TIPOS = Set.of("audio", "image", "document", "video", "location", "contacts", "sticker");
     private final Repos.Entradas entradas; private final Repos.Asesores asesores; private final Repos.Salidas salidas; private final Repos.Leads leads;
-    private final Coordinador bot; private final Motor motor; private final Citas citas; private final OpenAi ia; private final Whatsapp wa; private final Redes redes; private final Repos.Clientes clientes; private final Datos d;
+    private final Coordinador bot; private final Motor motor; private final Citas citas; private final OpenAi ia; private final Whatsapp wa; private final Redes redes; private final Repos.Clientes clientes; private final Datos d; private final com.jlprime.api.piloto.Avisos avisos;
     private final TransactionTemplate tx; private final ObjectMapper json; private final Set<String> solo = new HashSet<>(); private final String front;
 
     public Recepcion(Repos.Entradas entradas, Repos.Asesores asesores, Repos.Salidas salidas, Repos.Leads leads, Coordinador bot, Motor motor, Citas citas,
-                     OpenAi ia, Whatsapp wa, Datos d, TransactionTemplate tx, ObjectMapper json, Config cfg, Redes redes, Repos.Clientes clientes) {
+                     OpenAi ia, Whatsapp wa, Datos d, TransactionTemplate tx, ObjectMapper json, Config cfg, Redes redes, Repos.Clientes clientes, com.jlprime.api.piloto.Avisos avisos) {
+        this.avisos = avisos;
         this.redes = redes; this.clientes = clientes;
         this.entradas = entradas; this.asesores = asesores; this.salidas = salidas; this.leads = leads; this.bot = bot; this.motor = motor;
         this.citas = citas; this.ia = ia; this.wa = wa; this.d = d; this.tx = tx; this.json = json; this.front = Config.vacio(cfg.frontendUrl()) ? "" : cfg.frontendUrl().replaceAll("/+$", "");
@@ -77,6 +78,7 @@ public class Recepcion {
     private void mensaje(JsonNode n, String t) {
         JsonNode m = n.path("m");
         String id = boton(m);
+        if (avisos.recibe(Coordinador.telefono(m.path("from").asString("")), id, m.at("/context/id").asString(""), m.path("type").asString(""))) return;       // contestan una ficha: ni cliente, ni reparto, ni bot
         boolean guardia = deGuardia(n); Asesor a = guardia ? null : asesor(n);
         if (guardia) {
             asesores.findAll().stream().filter(x -> !x.prueba).forEach(x -> x.entranteEn = d.reloj.ahora());      // comparten dispositivo: las 24 horas se abren para todos
@@ -175,6 +177,7 @@ public class Recepcion {
             if (e.equals("failed")) {
                 x.estado = "FALLIDA"; x.error = "Meta no lo entregó (" + s.at("/errors/0/code").asString("") + ")"; LoggerFactory.getLogger(Recepcion.class).warn("Envío {}: {}", x.id, x.error);
                 if (x.leadId != null) d.alerta(leads.findById(x.leadId).orElseThrow(), "ENVIO_FALLIDO", "Un mensaje de WhatsApp no se entregó", true);
+                if (x.uso.equals(com.jlprime.api.piloto.Avisos.USO)) avisos.noSalio(x, x.error);
                 if (x.para.equals("DIRECCION")) d.alertaDelDia(x.uso.equals("ALERTA") ? "ALERTA_NO_SALIO" : "REPORTE_NO_SALIO", (x.uso.equals("ALERTA") ? "Una alerta" : "El reporte") + " a dirección no se entregó por WhatsApp. " + x.error);
             } else if (e.equals("delivered") && x.estado.equals("ENVIADA")) x.estado = "ENTREGADA";
             else if (e.equals("read") && !x.estado.equals("FALLIDA")) x.estado = "LEIDA";

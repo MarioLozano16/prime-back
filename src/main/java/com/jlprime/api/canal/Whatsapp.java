@@ -45,7 +45,7 @@ public class Whatsapp {
         Map<String, Object> x = s.extra == null ? Map.of() : s.extra;
         switch (s.tipo) {
             case "TEXTO" -> { m.put("type", "text"); m.put("text", Map.of("body", s.cuerpo, "preview_url", false)); }
-            case "DOCUMENTO" -> { m.put("type", "document"); m.put("document", Map.of("link", x.get("url"), "caption", s.cuerpo, "filename", x.getOrDefault("nombre", "ficha.pdf"))); }
+            case "DOCUMENTO" -> { m.put("type", "document"); m.put("document", Map.of(x.containsKey("media") ? "id" : "link", x.getOrDefault("media", x.getOrDefault("url", "")), "caption", s.cuerpo, "filename", x.getOrDefault("nombre", "ficha.pdf"))); }
             case "IMAGEN" -> { m.put("type", "image"); m.put("image", s.cuerpo.isBlank() ? Map.of("link", x.get("url")) : Map.of("link", x.get("url"), "caption", s.cuerpo)); }
             case "BOTONES" -> {
                 m.put("type", "interactive");
@@ -94,7 +94,7 @@ public class Whatsapp {
         if (!listo()) { LOG.warn("WhatsApp sin configurar"); return; }
         String paso = "token y número";
         try {
-            JsonNode num = ver(cfg.phoneId() + "?fields=platform_type,name_status,quality_rating", cfg.token()); sinLlave = false; LOG.info("WhatsApp, {}: bien; plataforma={} nombre={} calidad={}", paso, num.path("platform_type").asString("?"), num.path("name_status").asString("?"), num.path("quality_rating").asString("?"));
+            JsonNode num = ver(cfg.phoneId() + "?fields=platform_type,name_status,quality_rating,display_phone_number", cfg.token()); sinLlave = false; String suyo = num.path("display_phone_number").asString("").replaceAll("\\D", ""); if (suyo.length() >= 10) numero = suyo; LOG.info("WhatsApp, {}: bien; plataforma={} nombre={} calidad={}", paso, num.path("platform_type").asString("?"), num.path("name_status").asString("?"), num.path("quality_rating").asString("?"));
             if (num.path("platform_type").asString("").equals("NOT_APPLICABLE")) activar();
             paso = "app del token"; JsonNode app = ver("app", cfg.token()); String id = app.path("id").asString(""); LOG.info("WhatsApp, {}: {} ({})", paso, app.path("name").asString("?"), id);
             paso = "webhook de esa app";       // Solo contesta si META_APP_SECRET es de la misma app que el token.
@@ -138,9 +138,22 @@ public class Whatsapp {
                 try {
                     hay.put(p.nombre(), json(http.post().uri("/{v}/{id}/message_templates", cfg.version(), cfg.wabaId()).header("Authorization", "Bearer " + cfg.token()).body(p.alta()).retrieve()).path("status").asString("ENVIADA"));
                 } catch (RestClientResponseException e) { hay.put(p.nombre(), "Meta respondió " + e.getStatusCode().value() + codigo(e)); }
-            LOG.info("WhatsApp, plantillas: {}", hay);
+            aprobadas.putAll(hay); LOG.info("WhatsApp, plantillas: {}", hay);
         } catch (RestClientResponseException e) { LOG.warn("WhatsApp, plantillas: Meta respondió {}{}", e.getStatusCode().value(), codigo(e));
         } catch (RuntimeException e) { LOG.warn("WhatsApp, plantillas: {}", e.getClass().getSimpleName()); }
+    }
+    private volatile String numero; private final Map<String, String> aprobadas = new java.util.concurrent.ConcurrentHashMap<>();
+    /** El número desde el que sale todo esto, según Meta; null mientras no lo confirme. */
+    public String numero() { return numero; }
+    public String estadoPlantilla(String nombre) { return aprobadas.getOrDefault(nombre, "SIN_DATO"); }
+    public boolean aprobada(String nombre) { return estadoPlantilla(nombre).equals("APPROVED"); }
+    /** Sube un PDF a Meta y devuelve su identificador: así no hace falta una liga pública. */
+    public String subir(byte[] pdf, String nombre) {
+        var m = new org.springframework.util.LinkedMultiValueMap<String, Object>(); m.add("messaging_product", "whatsapp"); m.add("type", "application/pdf"); var h = new org.springframework.http.HttpHeaders(); h.setContentType(org.springframework.http.MediaType.APPLICATION_PDF);
+        m.add("file", new org.springframework.http.HttpEntity<>(new org.springframework.core.io.ByteArrayResource(pdf) { @Override public String getFilename() { return nombre; } }, h));
+        try { String id = json(http.post().uri("/{v}/{id}/media", cfg.version(), cfg.phoneId()).header("Authorization", "Bearer " + cfg.token()).contentType(org.springframework.http.MediaType.MULTIPART_FORM_DATA).body(m).retrieve()).path("id").asString(""); if (id.isEmpty()) throw new Error("Meta no guardó el PDF", true, true); return id; }
+        catch (RestClientResponseException e) { anotar(e); int c = e.getStatusCode().value(); throw new Error("Meta no aceptó el PDF, respondió " + c + codigo(e), true, c == 429 || c >= 500, codigo(e).contains("código 190")); }
+        catch (ResourceAccessException e) { throw new Error("Meta no contestó al subir el PDF", true, true); }
     }
     private JsonNode ver(String ruta, String token) { return json(http.get().uri("/" + cfg.version() + "/" + ruta).header("Authorization", "Bearer " + token).retrieve()); }
     public String enviar(Salida s) {

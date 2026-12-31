@@ -6,7 +6,7 @@
 - Número de prueba: +1 555 147 9047. Phone Number ID `1427571930439366`. Cuenta `1446893724087996`. API `v25.0`.
 - Webhook: `https://<api>/api/webhooks/whatsapp`, campo `messages`.
 - Secretos, solo en Render: `WHATSAPP_ACCESS_TOKEN`, `META_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`.
-- Plantillas que usa el sistema, por crear en `es_MX`: `nuevo_lead_asesor`, `lista_leads_asesor`, `recordatorio_lead`, `advertencia_faltas`, `resumen_cliente`, `aviso_segunda_propiedad`, `cita_propuesta`, `cita_confirmada`, `cita_recordatorio`, `cita_reagendar`, `seguimiento_visita`. Contestar a un cliente que acaba de escribir no necesita plantilla.
+- Plantillas que usa el sistema, por crear en `es_MX`: `nuevo_lead_asesor`, `ficha_prospecto_asignado`, `ficha_prospecto_guardia`, `ficha_prospecto_cambio`, `lista_leads_asesor`, `recordatorio_lead`, `advertencia_faltas`, `resumen_cliente`, `aviso_segunda_propiedad`, `cita_propuesta`, `cita_confirmada`, `cita_recordatorio`, `cita_reagendar`, `seguimiento_visita`. Contestar a un cliente que acaba de escribir no necesita plantilla.
 - Meta avisa que una app sin publicar solo recibe webhooks de prueba enviados desde su panel.
 - Para producción: publicar la app, token permanente de usuario del sistema, plantillas aprobadas, método de pago y verificación del negocio.
 - **No tocar** el número institucional ni su proveedor actual sin autorización escrita de Mario.

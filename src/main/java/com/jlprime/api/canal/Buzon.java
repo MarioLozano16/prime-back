@@ -13,10 +13,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class Buzon {
     private final Repos.Salidas salidas; private final Repos.Leads leads; private final Repos.Clientes clientes; private final Repos.Asesores asesores;
-    private final Repos.Mensajes mensajes; private final Whatsapp wa; private final Redes redes; private final Datos d; private final Motor motor; private final TransactionTemplate tx; private final com.jlprime.api.Config.Whatsapp cfg;
+    private final Repos.Mensajes mensajes; private final Whatsapp wa; private final Redes redes; private final Datos d; private final Motor motor; private final TransactionTemplate tx; private final com.jlprime.api.Config.Whatsapp cfg; private final com.jlprime.api.piloto.Avisos avisos;
 
     public Buzon(Repos.Salidas salidas, Repos.Leads leads, Repos.Clientes clientes, Repos.Asesores asesores, Repos.Mensajes mensajes,
-                 Whatsapp wa, Datos d, Motor motor, TransactionTemplate tx, com.jlprime.api.Config cfg, Redes redes) {
+                 Whatsapp wa, Datos d, Motor motor, TransactionTemplate tx, com.jlprime.api.Config cfg, Redes redes, com.jlprime.api.piloto.Avisos avisos) {
+        this.avisos = avisos;
         this.redes = redes;
         this.cfg = cfg.whatsapp();
         this.salidas = salidas; this.leads = leads; this.clientes = clientes; this.asesores = asesores; this.mensajes = mensajes;
@@ -35,7 +36,7 @@ public class Buzon {
             Salida x = salidas.siguiente(d.reloj.ahora()).orElse(null);
             if (x == null) return null;
             String no = impedimento(x);
-            if (no != null) { x.estado = "CANCELADA"; x.error = no; }
+            if (no != null) { x.estado = "CANCELADA"; x.error = no; if (ficha(x) && !no.startsWith("Ya no")) avisos.noSalio(x, no); }
             else if (prueba(x)) { x.estado = "SIMULADA"; aviso(x, true); }
             else if (x.para.equals("ASESOR") && x.telefono.isBlank()) { x.estado = "SIN_CANAL"; x.error = "No hay WhatsApp al que avisarle"; aviso(x, false); }
             else if (!x.canal.equals("WHATSAPP") && !redes.listo()) { x.estado = "SIN_CANAL"; x.error = "La página de Facebook e Instagram no está conectada"; }
@@ -47,7 +48,7 @@ public class Buzon {
         if (s == null) return false;
         if (!s.estado.equals("ENVIANDO")) return true;
         String id = null; Whatsapp.Error error = null;
-        try { id = s.canal.equals("WHATSAPP") ? wa.enviar(s) : redes.enviar(s); } catch (Whatsapp.Error e) { error = e; } catch (RuntimeException e) { error = new Whatsapp.Error("Falló el envío", false, false); }
+        try { if (s.extra != null && s.extra.containsKey("propiedad")) { s.extra = new HashMap<>(s.extra); s.extra.put("media", avisos.archivo(s)); } id = s.canal.equals("WHATSAPP") ? wa.enviar(s) : redes.enviar(s); } catch (Whatsapp.Error e) { error = e; } catch (RuntimeException e) { error = new Whatsapp.Error("Falló el envío", false, false); }
         final String waId = id; final Whatsapp.Error err = error;
         tx.executeWithoutResult(t -> {
             Salida x = salidas.findById(s.id).orElseThrow();
@@ -78,13 +79,15 @@ public class Buzon {
         });
     }
     /** Las personas ficticias nunca reciben nada por WhatsApp. */
-    private boolean prueba(Salida s) { return s.para.equals("DIRECCION") ? false : s.para.equals("ASESOR") ? asesores.findById(s.asesorId).orElseThrow().prueba : clientes.findById(s.clienteId).orElseThrow().prueba; }
+    private boolean prueba(Salida s) { return s.para.equals("DIRECCION") || s.asesorId == null && ficha(s) ? false : s.para.equals("ASESOR") ? asesores.findById(s.asesorId).orElseThrow().prueba : clientes.findById(s.clienteId).orElseThrow().prueba; }
+    private static boolean ficha(Salida s) { return s.uso.equals(com.jlprime.api.piloto.Avisos.USO); }
     private void aviso(Salida s, boolean porWhatsapp) {
         if (s.para.equals("ASESOR") && s.uso.startsWith("AVISO") && s.leadId != null) motor.avisoSalio(s.leadId, s.asesorId, porWhatsapp);
     }
     private void fallo(Salida s, String error) {
         s.estado = "FALLIDA"; s.error = error; org.slf4j.LoggerFactory.getLogger(Buzon.class).warn("El envío {} falló: {}", s.id, error);
         if (s.leadId != null) leads.findById(s.leadId).ifPresent(l -> d.alerta(l, "ENVIO_FALLIDO", "Un mensaje de WhatsApp no salió: " + error, true));
+        if (ficha(s)) avisos.noSalio(s, error);
         if (s.para.equals("DIRECCION")) if (s.uso.equals("ALERTA")) d.alertaDelDia("ALERTA_NO_SALIO", "Una alerta a dirección no salió por WhatsApp: " + error); else d.alertaDelDia("REPORTE_NO_SALIO", "El reporte a dirección no salió por WhatsApp: " + error);
     }
 
@@ -92,6 +95,7 @@ public class Buzon {
         Instant ahora = d.reloj.ahora();
         if (s.venceEn != null && ahora.isAfter(s.venceEn)) return "Venció antes de salir";
         if (s.para.equals("DIRECCION")) return null;
+        if (ficha(s)) return avisos.impedimento(s);
         Lead l = s.leadId == null ? null : leads.findById(s.leadId).orElse(null);
         if (s.para.equals("ASESOR")) {
             Asesor a = asesores.findById(s.asesorId).orElseThrow();

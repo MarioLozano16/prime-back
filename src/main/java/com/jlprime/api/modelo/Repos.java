@@ -7,7 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.*;
 
 public interface Repos {
-    interface Asesores extends JpaRepository<Asesor, Long> { Optional<Asesor> findByTelefono(String t); }
+    interface Asesores extends JpaRepository<Asesor, Long> { @Query("select a from Asesor a where a.telefono = ?1 or a.whatsapp = ?1 order by a.id limit 1") Optional<Asesor> findByTelefono(String t); }
     interface Usuarios extends JpaRepository<Usuario, Long> { Optional<Usuario> findByCorreo(String c); long countByPruebaFalse(); }
     interface Sesiones extends JpaRepository<Sesion, UUID> {
         Optional<Sesion> findByHuella(String h);

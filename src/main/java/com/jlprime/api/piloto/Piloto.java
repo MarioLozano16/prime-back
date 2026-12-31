@@ -234,7 +234,7 @@ public class Piloto {
     }
     private void conocer(JsonNode x) {
         String id = x.path("id").asString(""), t = permiso.participante(x), visto = x.path("updatedAt").asString("") + "|" + x.path("updatedTime").asString(""); if (id.isEmpty() || t == null || x.path("contactBlocked").asBoolean(false)) return;
-        if (Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor where right(regexp_replace(telefono, '\\D', '', 'g'), 10) = right(?, 10))", Boolean.class, t)) && !t.equals(permiso.telefono())) return;       // el equipo no es cliente
+        if (Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor where right(regexp_replace(telefono, '\\D', '', 'g'), 10) = right(?, 10) or whatsapp = right(?, 10))", Boolean.class, t, t)) && !t.equals(permiso.telefono())) return;       // el equipo no es cliente
         jdbc.update("insert into piloto_caso(conversacion_id, telefono, estado, origen, desde, creado_en, por_leer, visto) select ?, ?, 'IA', ?::jsonb, abierto_desde, ?, true, ? from piloto_control on conflict (conversacion_id) do update set por_leer = piloto_caso.por_leer or piloto_caso.visto is distinct from excluded.visto, visto = excluded.visto", id, t, json.writeValueAsString(origen(x)), ts(reloj.ahora()), visto);
         contacto(jdbc.query("select * from piloto_caso where conversacion_id = ?", this::fila, id).getFirst(), x);
     }

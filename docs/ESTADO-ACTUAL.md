@@ -1,6 +1,6 @@
 # Estado actual
 
-30 de diciembre de 2026.
+31 de diciembre de 2026.
 
 - La API oficial es la única fuente de 21Online. La anterior solo corre si alguien enciende `C21_LEGACY_ENABLED`.
 - Robot de asignaciones: publicado sin poder escribir en 21Online. Ver `ROBOT.md`.
@@ -16,7 +16,7 @@
 - Clientes que 21Online ya asignó: el sistema los respeta si se importa la lista (teléfono y asesor). 21Online no la exporta; mientras tanto no hay forma automática de saberlo.
 - Los reportes de las 9:00 y 20:30 se guardan siempre y, en el piloto, van al número autorizado con la marca «piloto».
 - El inventario, el directorio y las guardias reales se importaron desde el CRM con cuenta de administrador.
-- El número institucional sigue en su servicio actual. El piloto está encendido solo para el teléfono autorizado de Dirección y contestó por primera vez en real el 24-dic-2026: `PILOTO-ZERNIO.md`.
+- Centurionsito atiende en el número institucional. El modo y a quién atiende se ven y se cambian en Inteligencia › Asistente comercial. Al confirmarse la asignación en 21Online, el asesor recibe la ficha en su WhatsApp por el número propio de Meta: `PILOTO-ZERNIO.md`.
 - Asistente interno del equipo por WhatsApp: publicado y apagado, sin número conectado: `asistente-interno/00-RESUMEN.md`.
 - Messenger, Instagram, formularios y comentarios: publicados y apagados (`REDES_ENABLED=false`) hasta conectar la página.
 - Cloudinary conectado. Las fotos se copian después de importar el inventario.

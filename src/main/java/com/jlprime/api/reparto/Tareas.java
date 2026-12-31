@@ -17,7 +17,10 @@ public class Tareas {
     private final com.jlprime.api.calidad.Calidad calidad; private final com.jlprime.api.tv.Pantalla tv; private final com.jlprime.api.asignacion.Campana campana; private final Datos datos;
     public Tareas(Motor motor, Citas citas, Buzon buzon, Recepcion recepcion, Repos.Sesiones sesiones, Reloj reloj, Agente agente, Reportes reportes, Whatsapp wa, Portal portal, Cloudinary fotos, Anterior anterior, com.jlprime.api.piloto.Piloto piloto, Espejo21 espejo, Aplicador21 aplicador, com.jlprime.api.asignacion.Supervision supervision, com.jlprime.api.calidad.Calidad calidad, com.jlprime.api.tv.Pantalla tv, com.jlprime.api.asignacion.Campana campana, Datos datos) { this.datos = datos; this.campana = campana; this.tv = tv; this.calidad = calidad; this.supervision = supervision; this.aplicador = aplicador; this.espejo = espejo; this.piloto = piloto; this.anterior = anterior; this.portal = portal; this.fotos = fotos; this.wa = wa; this.agente = agente; this.reportes = reportes; this.motor = motor; this.citas = citas; this.buzon = buzon; this.recepcion = recepcion; this.sesiones = sesiones; this.reloj = reloj; }
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class) public void alArrancar() { Thread.startVirtualThread(() -> { buzon.llave(); wa.plantillas(); }); }
-    @Scheduled(fixedDelay = 3_600_000, initialDelay = 3_600_000) public void llave() { buzon.llave(); }
+    @Scheduled(fixedDelay = 3_600_000, initialDelay = 3_600_000) public void llave() { buzon.llave(); wa.plantillas(); avisos.captadores(); }
+    /** Fichas del asistente comercial al WhatsApp de los asesores. */
+    @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.piloto.Avisos avisos;
+    @Scheduled(fixedDelay = 15_000, initialDelay = 40_000) public void fichas() { avisos.vuelta(); }
     @Scheduled(fixedDelay = 20_000, initialDelay = 5_000) public void reparto() { motor.vuelta(); latido = reloj.ahora(); }
     private volatile java.time.Instant latido;
     /** La última vuelta completa del reparto: si se detiene, las tareas dejaron de correr. */
