@@ -48,4 +48,11 @@ class SeguimientoTest extends Base {
         a("2026-12-16T20:31"); reportes.vuelta();
         assertThat(jdbc.queryForObject("select texto from reporte where tipo = 'NOCHE'", String.class)).contains("De la visita al cierre\nDetenidos en Visita (más de 7 días): 1.").doesNotContain("Negociación");
     }
+    @Test void propuestaSeEstancaALosQuinceYNegociacionALosTreinta() {
+        Lead l = caso(); String sql = "update lead set etapa = ?, etapa_en = ? where id = ?", ver = "select texto from reporte where tipo = 'NOCHE' order by id desc limit 1"; int dia = 16;
+        for (Object[] x : new Object[][] {{"PROPUESTA", 14, false}, {"PROPUESTA", 16, true}, {"NEGOCIACION", 29, false}, {"NEGOCIACION", 31, true}}) {
+            a("2026-12-" + dia++ + "T20:31"); jdbc.update(sql, x[0], java.sql.Timestamp.from(reloj.t.minusSeconds((Integer) x[1] * 86400L)), l.id); reportes.vuelta(); String t = jdbc.queryForObject(ver, String.class);
+            if ((Boolean) x[2]) assertThat(t).contains(x[0].equals("PROPUESTA") ? "Detenidos en Propuesta (más de 15 días): 1" : "Detenidos en Negociación (más de 30 días): 1"); else assertThat(t).doesNotContain("Detenidos en");
+        }
+    }
 }

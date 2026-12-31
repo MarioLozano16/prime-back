@@ -771,4 +771,25 @@ import tools.jackson.databind.*;
         jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (?, 'w1', 'CLIENTE', 'Me interesa la 700001', ?), (?, 'w2', 'CLIENTE', '[Mensaje sin texto]', ?), (?, 'w3', 'BOT', 'La 700002', ?)", id, en, id, en, id, en); piloto.anotarPendientes(); piloto.anotarPendientes();
         assertThat(jdbc.queryForList("select id, telefono, clave from zernio_evento where id like 'wa:w%' order by id")).hasSize(2).first().satisfies(x -> assertThat(x).containsEntry("clave", "700001").containsEntry("telefono", "7770009991"));
     }
+    // ---------- Reglas del documento que solo estaban probadas en el camino propio ----------
+    @Test void aLaGuardiaSeLeRecuerdaALosCincoMinutosYSeRelevaALosDiez() {
+        Asesor g = deGuardia("Guardia Dos", "7779990002"); deGuardia("Guardia Tres", "7778880003"); a("2026-12-16T11:00"); loTiene(g, "Nuevo"); abre(); interno(); entregaDe(UNA); jdbc.update("update piloto_canalizacion set asesor_id = ?, quien = ?", g.id, g.nombre);
+        minutos(2); manda(); entregadas(); assertThat(plantillas()).containsExactly("ficha_prospecto_asignado_v2"); minutos(1); manda(); assertThat(plantillas()).as("aún no van cinco").hasSize(1); minutos(4); manda(); manda(); assertThat(plantillas()).containsExactly("ficha_prospecto_asignado_v2", "recordatorio_lead"); assertThat(toca()).isEqualTo("Guardia Dos"); minutos(7); assertThat(toca()).isEqualTo("Guardia Tres");
+    }
+    @Test void variasFaltasJuntasCuentanUnaTambienEnElInstitucional() {
+        ajuste("faltas_institucionales", "si"); Asesor g = deGuardia("Guardia Dos", "7779990002"); a("2026-12-16T11:00"); abre(); interno(); entregaDe(UNA); entregaDe(DOS);
+        doReturn(json.valueToTree(Map.of("value", List.of(Map.of("LeadKey", "l1", "Phones", List.of(Map.of("number", UNA), Map.of("number", DOS)), "OriginalEntryTimestamp", "2026-12-16", "AssignedMemberKey", g.externoId, "Stage", "Nuevo"))))).when(lat).leer(any());
+        for (int i = 0; i < 25; i++) { minutos(1); manda(); entregadas(); } assertThat(faltas()).isEqualTo(2); assertThat(jdbc.queryForObject("select count(*) from falta where cuenta", Long.class)).isEqualTo(1); assertThat(jdbc.queryForList("select detalle from piloto_evento where tipo = 'FALTA'", String.class)).anyMatch(x -> x.contains("junto con la anterior"));
+    }
+    @Test void siLaPropiedadYaSeVendioLaFichaSeLoAdvierteASuCaptadora() {
+        asignado(); jdbc.update("update propiedad set estado = 'CERRADA' where clave = '700003'"); minutos(3); manda(); assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.telefono).isEqualTo("7779990001"); assertThat(s.extra.get("parametros").toString()).contains("ya no aparece disponible", "700003"); });
+    }
+    @Test void aQuienVendeORentaLaFichaDiceQueFaltaPreguntar() {
+        java.util.function.Function<Map<String, Object>, String> f = p -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(Simulador.class, "falta", p);
+        assertThat(f.apply(Map.of("motivo_contacto", "VENDER"))).isEqualTo("qué inmueble es, ubicación, precio esperado, plazo"); assertThat(f.apply(Map.of("motivo_contacto", "DAR_EN_RENTA", "tipo_inmueble", "Casa", "plazo", "ya", "propietario", Map.of("ubicacion", "Reforma")))).isEqualTo("precio esperado"); assertThat(f.apply(Map.of("motivo_contacto", "RENTAR", "operacion", "RENTA", "presupuesto", 15000, "zonas", List.of("Centro")))).isEqualTo("forma de pago, plazo");
+    }
+    @Test void siElInventarioTieneMasDeUnDiaLoConfirmaUnAsesor() {
+        jdbc.update("update propiedad set origen_id = 'x' where clave = '700003'"); prende(); jdbc.update("insert into sincronizacion(inicio, fin, bien, fuente, modulo) values (?, ?, true, 'API', 'propiedades')", java.sql.Timestamp.from(reloj.t.minusSeconds(3600)), java.sql.Timestamp.from(reloj.t)); ia(usa("consultar_propiedad", Map.of("clave", "700003")), di("Uno.")); dice("la 700003"); assertThat(vistos.toString()).doesNotContain("Dato de hace más de un día");
+        jdbc.update("update sincronizacion set inicio = ?", java.sql.Timestamp.from(reloj.t.minusSeconds(26 * 3600))); ia(usa("consultar_propiedad", Map.of("clave", "700003")), di("Dos.")); dice("¿sigue disponible?"); assertThat(vistos.getLast()).contains("Dato de hace más de un día");
+    }
 }
