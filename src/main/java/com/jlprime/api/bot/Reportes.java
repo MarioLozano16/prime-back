@@ -82,7 +82,7 @@ public class Reportes {
         for (String tel : van) aDireccion(tel, "REPORTE", r.id, e.plantilla, datos, cuerpo);
     }
     /** Fallas que dejan sin servicio a los clientes. No esperan a que abra la oficina. */
-    private static final Set<String> TECNICAS = Set.of("ASISTENTE_DETENIDO", "IA_POR_TOPAR", "MENSAJE_SIN_PROCESAR", "RED_SIN_PROCESAR", "REDES_SIN_LLAVE", "ROBOT_DETENIDO", "ROBOT_EN_PAUSA", "WHATSAPP_SIN_LLAVE");
+    private static final Set<String> TECNICAS = Set.of("ASISTENTE_DETENIDO", "IA_POR_TOPAR", "MENSAJE_SIN_PROCESAR", "RED_SIN_PROCESAR", "REDES_SIN_LLAVE", "ROBOT_DETENIDO", "ROBOT_EN_PAUSA", "ROBOT_SIN_CONEXION", "ROBOT_SIN_SESION", "WHATSAPP_SIN_LLAVE");
     private Collection<String> destinos(boolean tecnica) { return tecnica && !d.ajuste("alertas_tecnicas_telefonos").equals("-") ? destinos("alertas_tecnicas_telefonos") : destinos("reportes_telefonos"); }
     private Collection<String> destinos(String ajuste) { return !wa.solo().isEmpty() ? wa.solo() : new LinkedHashSet<>(Arrays.stream(d.ajuste(ajuste).split("[,\\s]+")).filter(x -> x.matches("\\d{10}")).toList()); }
     /** Cada minuto: las alertas urgentes nuevas, juntas en un solo mensaje y como mucho uno cada cinco minutos. Siguen en el CRM hasta que alguien las resuelva. */

@@ -19,8 +19,8 @@ public class Enlace21 {
     private static final Duration ESCUCHA = Duration.ofSeconds(25), VIVO = Duration.ofSeconds(70);
     public record Trabajo(String id, String ruta, String cuerpo) { }
     public record Respuesta(String id, int codigo, String cuerpo) { }
-    private final String secreto; private final BlockingQueue<Trabajo> cola = new LinkedBlockingQueue<>(50); private final Map<String, CompletableFuture<Respuesta>> esperan = new ConcurrentHashMap<>(); private volatile Instant visto;
-    public Enlace21(@Value("${jlprime.robot.secreto:}") String secreto) { this.secreto = secreto.strip(); }
+    private final String secreto; private final BlockingQueue<Trabajo> cola = new LinkedBlockingQueue<>(50); private final Map<String, CompletableFuture<Respuesta>> esperan = new ConcurrentHashMap<>(); private volatile Instant visto; private final com.jlprime.api.asignacion.Control control;
+    public Enlace21(@Value("${jlprime.robot.secreto:}") String secreto, com.jlprime.api.asignacion.Control control) { this.secreto = secreto.strip(); this.control = control; }
 
     boolean configurado() { return secreto.length() >= 32; }
     Instant visto() { return visto; }
@@ -28,7 +28,8 @@ public class Enlace21 {
     private boolean pasa(String h) { return configurado() && h != null && MessageDigest.isEqual(("Bearer " + secreto).getBytes(StandardCharsets.UTF_8), h.getBytes(StandardCharsets.UTF_8)); }
 
     @PostMapping("/trabajo") public ResponseEntity<Trabajo> trabajo(@RequestHeader(value = "Authorization", required = false) String h) throws InterruptedException {
-        if (!pasa(h)) return ResponseEntity.status(401).build(); visto = Instant.now(); Trabajo t = cola.poll(ESCUCHA.toSeconds(), TimeUnit.SECONDS); visto = Instant.now(); return t == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(t);
+        if (!pasa(h)) return ResponseEntity.status(401).build(); visto = Instant.now(); Trabajo t = cola.poll(ESCUCHA.toSeconds(), TimeUnit.SECONDS); visto = Instant.now();
+        String paro = control.detenido() ? "si" : "no"; return t == null ? ResponseEntity.noContent().header("X-Robot-Paro", paro).build() : ResponseEntity.ok().header("X-Robot-Paro", paro).body(t);
     }
     @PostMapping("/respuesta") public ResponseEntity<Void> respuesta(@RequestHeader(value = "Authorization", required = false) String h, @RequestBody Respuesta r) {
         if (!pasa(h)) return ResponseEntity.status(401).build(); var f = r.id == null ? null : esperan.remove(r.id); if (f != null) f.complete(r); return f == null ? ResponseEntity.notFound().build() : ResponseEntity.noContent().build();

@@ -114,6 +114,16 @@ class OperacionesTest extends Base {
         assertThat(releva("1")).as("desactivado").isFalse(); jdbc.update("update asignacion_control set valor = 'SUPERVISION' where clave = 'modo'"); assertThat(releva("1")).isFalse(); releva("1"); assertThat(estados()).containsExactly("SIMULADA");
         escribe(); when(destino.falta()).thenReturn("El robot no está conectado"); assertThat(releva("2")).isFalse(); vueltas(2); verify(destino, never()).reasignar(any(), any(), any());
     }
+    @Test void sinConexionGuardaLoPendienteYLoHaceAlVolverSiSigueVigente() {
+        autoriza("TURNO", "CITA_CREAR"); when(destino.falta()).thenReturn("El robot no está conectado"); Instant t = reloj.t.plus(Duration.ofHours(30));
+        assertThat(pide(Operaciones.Tipo.TURNO, "2027-01-04", "miembro", "m1", "inicio", "09:00", "fin", "18:00")).isEqualTo("PENDIENTE"); assertThat(pide(Operaciones.Tipo.CITA_CREAR, "l1", "miembro", "m1", "inicio", "" + t, "fin", "" + t.plusSeconds(2700))).isEqualTo("PENDIENTE");
+        vueltas(2); assertThat(estados()).containsOnly("PENDIENTE"); pasan(48 * 60); when(destino.falta()).thenReturn(null); vueltas(1); assertThat(estados()).containsExactly("CONFIRMADA", "CANCELADA"); verify(destino, never()).agendar(any()); verify(destino, times(1)).turno(any());
+    }
+    @Test void avisaSiElServidorDelRobotDejaDeResponderYQuitaElAvisoAlVolver() {
+        when(destino.estado()).thenReturn(Map.of("configurado", true, "conectado", false)); vueltas(4); assertThat(alertas.findAll()).noneMatch(a -> a.tipo.equals("ROBOT_SIN_CONEXION")); vueltas(2);
+        assertThat(alertas.findAll()).filteredOn(a -> a.tipo.equals("ROBOT_SIN_CONEXION")).hasSize(1).allMatch(a -> !a.resuelta); when(destino.estado()).thenReturn(Map.of("configurado", true, "conectado", true, "falta", "La sesión se cerró", "ultimaBuena", "x")); vueltas(1);
+        assertThat(alertas.findAll()).filteredOn(a -> a.tipo.equals("ROBOT_SIN_CONEXION")).allMatch(a -> a.resuelta); assertThat(alertas.findAll()).anyMatch(a -> a.tipo.equals("ROBOT_SIN_SESION") && !a.resuelta);
+    }
     @Test void siLaPaginaCambioEsperaAvisaYCaducaSinRepetir() {
         escribe(); doThrow(new Destino21.Error("21Online no mostró su lista de asesores", true, true)).when(destino).reasignar(any(), any(), any()); releva("1"); vueltas(1); assertThat(estados()).containsExactly("PENDIENTE"); assertThat(alertas.findAll()).anySatisfy(a -> assertThat(a.tipo).isEqualTo("ROBOT_PANTALLA"));
         vueltas(12); assertThat(estados()).containsExactly("CANCELADA"); assertThat(releva("1")).isFalse(); assertThat(alertas.findAll()).anySatisfy(a -> assertThat(a.tipo).isEqualTo("ROBOT_SIN_HACER"));

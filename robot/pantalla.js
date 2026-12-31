@@ -5,6 +5,8 @@ export class Falla extends Error {
   constructor(mensaje, { tipo = "PANTALLA", reintentar = false } = {}) { super(mensaje); this.tipo = tipo; this.reintentar = reintentar; this.pedido = false; }
 }
 export const norma = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** Solo se busca cuando la pantalla esperada no apareció: un cliente puede escribir algo parecido. */
+const BLOQUEO = /(cuenta|usuario|acceso).{0,40}(bloquead|suspendid|restringid|deshabilitad)|viaje imposible|actividad (inusual|sospechosa)|demasiados intentos/;
 const casa = (t, q) => (q instanceof RegExp ? q.test(t) : t === q);
 
 /** Lee y toca 21Online por las etiquetas de accesibilidad que publica la propia página, no por posiciones. */
@@ -34,6 +36,7 @@ export class Pantalla {
     for (const hasta = Date.now() + ms; ;) {
       const xs = await this.leer(), r = cumple(xs); if (r) return r;
       if (/#\/login/.test(this.page.url())) throw new Falla("La sesión de 21Online se cerró: hay que volver a entrar", { tipo: "SESION" });
+      if (Date.now() > hasta && xs.some((n) => BLOQUEO.test(norma(n.t)))) throw new Falla("21Online bloqueó o limitó la cuenta: el robot se detiene hasta que Dirección la recupere", { tipo: "SESION" });
       if (Date.now() > hasta) throw new Falla(`21Online no mostró ${que}`, { reintentar: true }); await esp(250);
     }
   }

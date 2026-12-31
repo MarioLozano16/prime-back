@@ -26,7 +26,7 @@ public class Robot {
         + "and not exists (select 1 from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id and c.prueba = k.prueba where not c.simulado and right(c.telefono, 10) = any(telefonos21(e.datos)) and k.creado_en > a.entro_en - interval '2 days') and not exists (select 1 from asignacion_revision v where v.asignacion_id = a.id and v.que <> 'INCIDENCIA') and a.detectado_en >= ? and a.entro_en >= ? ";
     private static final String CUENTA = "select count(evaluado_en) analizados, count(*) filter (where acerto) correctas, count(*) filter (where not acerto) incorrectas, count(*) filter (where estado = 'RESPONSABLE_CONFIRMADO' and ejecuciones > 0) por_robot, count(*) filter (where not acerto and ejecuciones = 0 and estado in ('RESPONSABLE_CONFIRMADO','CAMBIO_RESPONSABLE_DETECTADO','CAMBIO_MANUAL_CONFIRMADO')) por_otros, count(*) filter (where estado = 'REQUIERE_REVISION') a_revision, count(*) filter (where estado = 'INFORMACION_INSUFICIENTE') sin_evidencia, "
         + "count(*) filter (where estado = 'ERROR_DEFINITIVO') fallas, count(*) filter (where estado = 'EJECUCION_NO_DISPONIBLE') pendientes, count(*) filter (where estado in ('PENDIENTE_EJECUCION','ASIGNANDO','VERIFICANDO')) en_curso, count(*) filter (where exists (select 1 from asignacion_evento v where v.asignacion_id = a.id and v.tipo = 'SIMULACION')) simuladas, round(avg(extract(epoch from resuelto_en - ordenada_en) / 60) filter (where estado = 'RESPONSABLE_CONFIRMADO' and ejecuciones > 0), 1) minutos from asignacion a where entro_en >= ? and entro_en < ?";
-    private final JdbcTemplate jdbc; private final Control control; private final Ejecutor ejecutor; private final Datos d; private final Operaciones mas; private volatile Instant ultima;
+    private final JdbcTemplate jdbc; private final Control control; private final Ejecutor ejecutor; private final Datos d; private final Operaciones mas; private volatile Instant ultima; private int ausente;
     public Robot(JdbcTemplate jdbc, Control control, Ejecutor ejecutor, Datos d, Operaciones mas) { this.mas = mas; this.jdbc = jdbc; this.control = control; this.ejecutor = ejecutor; this.d = d; }
 
     private record Requisito(String que, boolean listo) { }
@@ -45,9 +45,15 @@ public class Robot {
     }
     @Transactional public void autorizar(String documento, Usuario u) { control.anota("autorizacion", control.valor("autorizacion"), documento, "Cubre automatizaciones, sesión abierta y cambio de asignaciones", u.nombre); d.auditar(u, "ROBOT_AUTORIZACION", "21Online", documento); }
 
-    /** Cada dos minutos. Repetirla no repite nada: la orden es única por prospecto y la guarda Ejecutor. */
+    /** En cualquier modo: cinco vueltas seguidas sin su servidor, o la sesión que ya servía y se cerró. */
+    private void conexion() {
+        var s = mas.servicio(); if (!Boolean.TRUE.equals(s.get("configurado"))) return; boolean conectado = Boolean.TRUE.equals(s.get("conectado")), sesion = conectado && s.get("falta") != null && s.get("ultimaBuena") != null; ausente = conectado ? 0 : ausente + 1;
+        if (ausente >= 5) d.alertaDelDia("ROBOT_SIN_CONEXION", "El servidor del robot de 21Online no responde. Lo pendiente se conserva; mientras tanto los cambios se hacen a mano"); else if (conectado) d.resolver("ROBOT_SIN_CONEXION");
+        if (sesion && !control.detenido()) d.alertaDelDia("ROBOT_SIN_SESION", "El robot dejó de entrar a 21Online: " + s.get("falta") + ". Lo pendiente se conserva"); else if (conectado && s.get("falta") == null) d.resolver("ROBOT_SIN_SESION");
+    }
+    /** Cada minuto. Repetirla no repite nada: la orden es única por prospecto y la guarda Ejecutor. */
     public void vuelta() {
-        ultima = d.reloj.ahora(); String m = control.valor("modo"); if (control.activo("pausa")) return;
+        conexion(); ultima = d.reloj.ahora(); String m = control.valor("modo"); if (control.activo("pausa")) return;
         if (!Control.ESCRIBE.contains(m)) { ejecutor.suelta(); mas.suelta(); if (m.equals("SIMULACION")) for (var x : claros(200)) if (jdbc.queryForObject("select count(*) from asignacion_evento where asignacion_id = ? and tipo = 'SIMULACION'", Integer.class, x.get("id")) == 0) Supervision.evento(jdbc, d, (long) x.get("id"), "SIMULACION", "Se lo habría pasado a " + x.get("nombre") + ". No se cambió nada", QUIEN); return; }
         String falta = ejecutor.falta(); if (falta != null) { d.alertaDelDia("ROBOT_DETENIDO", "El robot de asignaciones no puede trabajar: " + falta); return; }
         if (m.equals("AUTOMATICO")) for (var x : claros(POR_VUELTA)) ejecutor.ordenar((long) x.get("id"), QUIEN);

@@ -31,7 +31,6 @@ public class Robot21 implements Destino21 {
         }
     }
     @SuppressWarnings("unchecked") @Override public Map<String, Object> estado() { String f = falta(); var m = new LinkedHashMap<String, Object>(); m.put("falta", f); m.put("configurado", enlace.configurado()); m.put("conectado", enlace.conectado()); m.put("ultimaConexion", enlace.visto()); if (estado != null) m.putAll(json.convertValue(estado, Map.class)); return m; }
-    @Override public void sesion(String archivo, String clave) { if (!enlace.configurado()) throw new Error(APAGADO, false, true); try { manda("/sesion", Map.of("archivo", archivo, "clave", clave), ESPERA); } finally { hasta = Instant.EPOCH; leido.clear(); } }
     private JsonNode manda(String ruta, Object cuerpo, Duration plazo) {
         var r = enlace.manda(ruta, cuerpo == null ? null : json.writeValueAsString(cuerpo), plazo); JsonNode x; try { x = json.readTree(r.cuerpo() == null ? "" : r.cuerpo()); } catch (tools.jackson.core.JacksonException e) { x = json.createObjectNode(); } int c = r.codigo(); if (c == 200) return x;
         if (c != 409) throw new Error("El servicio del robot respondió " + c, true); if (x.path("tipo").asString("").equals("SESION")) hasta = Instant.EPOCH;

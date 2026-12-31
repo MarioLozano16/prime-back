@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,6 +60,8 @@ test("el servicio: llave, sesión cifrada, vencimiento, reinicio, paro y límite
     pide = await abreUno({ porHora: 1 }); assert.equal((await pide("/op", { tipo: "RESPONSABLE", lead: LEAD })).responsable, dos.find((r) => r.c === 200).despues === "Beto Dos" ? "Beto Dós" : "Carla Cuatro", "tras reiniciar sigue con su sesión"); assert.equal((await pide("/op", { tipo: "RESPONSABLE", lead: LEAD })).tipo, "LIMITE");
     pide = await abreUno({ paro: true }); assert.equal((await pide("/op", { tipo: "RESPONSABLE", lead: LEAD })).tipo, "PARO");
     await pon({}, "LOGIN"); const pide2 = await abreUno(); const x = await pide2("/sesion", { archivo: cierra(JSON.stringify(await ctx.storageState()), "k"), clave: "k" }); assert.equal(x.tipo, "SESION"); assert.equal((await pide2("/estado")).falta, null, "una sesión mala no quita la buena");
+    pide = await abreUno(); nuevos.at(-1).detiene(true); assert.equal((await pide("/op", { tipo: "RESPONSABLE", lead: LEAD })).tipo, "PARO", "el paro de SALVIA"); nuevos.at(-1).detiene(false);
+    const mala = cierra(JSON.stringify(await ctx.storageState()), S); await writeFile(join(datos, "sesion.cifrada"), mala); pide = await abreUno(); assert.equal((await pide("/op", { tipo: "RESPONSABLE", lead: LEAD })).tipo, "SESION"); pide = await abreUno(); assert.match((await pide("/estado")).falta, /Falta iniciar/, "ni reiniciando insiste con la que ya no sirve");
   } finally { for (const r of nuevos) { r.servidor.closeAllConnections(); r.servidor.close(); await r.apaga(); } }
 });
 });

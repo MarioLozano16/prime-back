@@ -117,9 +117,6 @@ public class AsignacionesApi {
         Timestamp ya = Timestamp.from(d.reloj.ahora()); if (jdbc.update("delete from asesor_pausa where id = ? and desde >= ?", id, ya) + jdbc.update("update asesor_pausa set hasta = ? where id = ? and desde < ? and coalesce(hasta, 'infinity') > ?", ya, id, ya, ya) == 0) throw new IllegalArgumentException("Ese descanso ya terminó"); d.auditar(u, "DESCANSO_TERMINA", "descanso " + id, "");
     }
 
-    public record Sesion(@NotBlank @Size(max = 3_000_000) String archivo, @NotBlank @Size(max = 200) String clave) { }
-    /** La sesión que una persona abrió en 21Online va cifrada al servicio del robot. Aquí no se guarda. */
-    @PreAuthorize(DIRIGE) @PostMapping("/robot/sesion") public void sesion(@Valid @RequestBody Sesion x, @AuthenticationPrincipal Usuario u) { try { operaciones.sesion(x.archivo.strip(), x.clave.strip()); } catch (com.jlprime.api.piloto.Destino21.Error e) { throw new IllegalArgumentException(e.getMessage()); } d.auditar(u, "ROBOT_SESION", "21Online", "Se renovó la sesión"); }
     @org.springframework.beans.factory.annotation.Autowired private Canales canales;
     /** Qué se ve de cada canal y qué pasó con lo que llegó por ahí. */
     @GetMapping("/canales") public Map<String, Object> canales(@RequestParam(defaultValue = "30") @Min(1) @Max(90) int dias) { return canales.ver(dias); }

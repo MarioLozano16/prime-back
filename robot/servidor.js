@@ -10,12 +10,14 @@ import { abre, cierra } from "./cofre.js";
 import { enlaza } from "./enlace.js";
 import { Falla, Pantalla } from "./pantalla.js";
 
-const sinSesion = "Falta iniciar la sesión de 21Online en el robot", MAX_CUERPO = 5_000_000, MAX_FILA = 20;
+const sinSesion = "Falta iniciar la sesión de 21Online en el robot", PARO = "El robot está detenido", MAX_CUERPO = 5_000_000, MAX_FILA = 20;
 
 /** Un solo navegador y una operación a la vez. No decide nada: SALVIA manda la orden y vuelve a comprobar el resultado. */
 export function robot({ secreto, datos, base = "https://app.21online.lat", oficina = "JL Prime", paro = false, citas = false, porHora = 200, pausaMs = 3_000, vivoMs = 20 * 60_000, plazoMs = 280_000, salida = async () => null, acciones = ACCIONES }) {
   if (!secreto || secreto.length < 32) throw new Error("ROBOT_SECRETO debe tener al menos 32 caracteres");
-  const archivo = join(datos, "sesion.cifrada"), hechas = []; let navegador, contexto, sesion = null, falta = sinSesion, fila = Promise.resolve(), enFila = 0, ultima = 0, guardada = "", version = 0; const cuenta = { bien: 0, mal: 0, desde: new Date().toISOString(), ultimaBuena: null };
+  const archivo = join(datos, "sesion.cifrada"), hechas = [], fijo = paro; let navegador, contexto, sesion = null, falta = sinSesion, fila = Promise.resolve(), enFila = 0, ultima = 0, guardada = "", version = 0; const cuenta = { bien: 0, mal: 0, desde: new Date().toISOString(), ultimaBuena: null };
+  /** El paro de emergencia de SALVIA también detiene lo que el robot hace por su cuenta. */
+  function detiene(si) { if (paro !== (fijo || si)) { paro = fijo || si; log({ que: "PARO", hecho: paro }); } }
   const log = (o) => console.log(JSON.stringify({ en: new Date().toISOString(), ...o }));
 
   async function guarda(texto) { if (texto === guardada) return; await mkdir(datos, { recursive: true }); await writeFile(`${archivo}.nueva`, cierra(texto, secreto), { mode: 0o600 }); await rename(`${archivo}.nueva`, archivo); guardada = texto; }
@@ -41,12 +43,13 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   function enOrden(hace) { if (enFila >= MAX_FILA) return Promise.reject(new Falla("El robot tiene demasiado pendiente", { reintentar: true, tipo: "LIMITE" })); enFila++; const r = fila.then(hace).finally(() => { enFila--; }); fila = r.catch(() => {}); return r; }
 
   async function opera({ tipo, vence, ...x }) {
-    if (!Object.hasOwn(acciones, tipo)) throw new Falla("Esa operación no existe", { tipo: "NEGOCIO" }); if (paro) throw new Falla("El robot está detenido desde su servidor", { tipo: "PARO" }); if (CITAS.has(tipo) && !citas) throw new Falla("Las citas en 21Online siguen sin comprobarse", { tipo: "NEGOCIO" });
+    if (!Object.hasOwn(acciones, tipo)) throw new Falla("Esa operación no existe", { tipo: "NEGOCIO" }); if (paro) throw new Falla(PARO, { tipo: "PARO" }); if (CITAS.has(tipo) && !citas) throw new Falla("Las citas en 21Online siguen sin comprobarse", { tipo: "NEGOCIO" });
     return enOrden(async () => {
-      if (falta) throw new Falla(falta, { tipo: "SESION" }); if (vence && Date.now() > vence) throw new Falla("Esperó demasiado: no se hizo", { reintentar: true, tipo: "LIMITE" }); cupo();
+      if (paro) throw new Falla(PARO, { tipo: "PARO" }); if (falta) throw new Falla(falta, { tipo: "SESION" }); if (vence && Date.now() > vence) throw new Falla("Esperó demasiado: no se hizo", { reintentar: true, tipo: "LIMITE" }); cupo();
       await new Promise((r) => setTimeout(r, Math.max(0, ultima + pausaMs - Date.now()))); const a = Date.now(), quien = typeof x.lead === "string" ? x.lead.slice(-6) : undefined;
       try { const r = await conPagina((p) => acciones[tipo](p, x, { oficina })); cuenta.bien++; cuenta.ultimaBuena = new Date().toISOString(); log({ que: tipo, prospecto: quien, ms: Date.now() - a, hecho: r.hecho }); return r; }
-      catch (e) { cuenta.mal++; log({ que: tipo, prospecto: quien, ms: Date.now() - a, mal: e.tipo ?? "error", detalle: LEEN.has(tipo) || e.tipo !== "NEGOCIO" ? e.message.replace(/ a .+ en la lista/, " al asesor en la lista") : undefined, pedido: e.pedido }); throw e; } finally { ultima = Date.now(); }
+      catch (e) { cuenta.mal++; if (e.tipo === "SESION") await rename(archivo, `${archivo}.rechazada`).catch(() => {}).then(() => { guardada = ""; });       // ni reiniciando se insiste con una sesión que 21Online ya no quiso
+        log({ que: tipo, prospecto: quien, ms: Date.now() - a, mal: e.tipo ?? "error", detalle: LEEN.has(tipo) || e.tipo !== "NEGOCIO" ? e.message.replace(/ a .+ en la lista/, " al asesor en la lista") : undefined, pedido: e.pedido }); throw e; } finally { ultima = Date.now(); }
     });
   }
   /** Entra una persona en su computadora y sube el archivo; aquí se vuelve a cifrar con el secreto del servicio. */
@@ -58,7 +61,7 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   }
   /** Lo que gasta el servidor completo, no solo este proceso. */
   async function recursos() { const d = await statfs(datos).catch(() => null), pct = (x) => Math.round(x * 100); return { cpuPct: pct(loadavg()[0] / availableParallelism()), memoriaPct: pct(1 - freemem() / totalmem()), discoPct: d ? pct(1 - d.bavail / d.blocks) : null, encendidoHoras: Math.round(uptime() / 3600) }; }
-  const vivo = setInterval(() => { if (!falta && !paro && !enFila && Date.now() - ultima > vivoMs) opera({ tipo: "VIVO" }).catch(() => {}); }, Math.min(60_000, vivoMs)); vivo.unref();
+  const vivo = setInterval(async () => { if (!falta && !paro && !enFila && Date.now() - ultima > vivoMs && !(await salida())) opera({ tipo: "VIVO" }).catch(() => {}); }, Math.min(60_000, vivoMs)); vivo.unref();
   acciones = { ...acciones, VIVO: (p) => p.abrir("/agenda/duty-schedule", p.busca("Calendario de Guardias"), "su página de guardias").then(() => ({})) };
 
   const clave = Buffer.from(`Bearer ${secreto}`), pasa = (h) => { const b = Buffer.from(h ?? ""); return b.length === clave.length && timingSafeEqual(b, clave); };
@@ -66,7 +69,7 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
     const di = (c, o) => { r.writeHead(c, { "content-type": "application/json", "cache-control": "no-store" }); r.end(JSON.stringify(o)); };
     try {
       if (q.url === "/salud") return di(200, { ok: true }); if (!pasa(q.headers.authorization)) return di(401, { error: "No autorizado" });
-      if (q.method === "GET" && q.url === "/estado") return di(200, { falta: paro ? "El robot está detenido desde su servidor" : ((await salida()) ?? falta), enFila, enLaHora: hechas.length, porHora, citas, navegador: !!navegador?.isConnected(), servidor: await recursos(), ...cuenta });
+      if (q.method === "GET" && q.url === "/estado") return di(200, { falta: paro ? PARO : ((await salida()) ?? falta), enFila, enLaHora: hechas.length, porHora, citas, navegador: !!navegador?.isConnected(), servidor: await recursos(), ...cuenta });
       if (q.method !== "POST" || !["/op", "/sesion"].includes(q.url)) return di(404, { error: "No existe" });
       const partes = []; let n = 0; for await (const b of q) { n += b.length; if (n > MAX_CUERPO) return di(413, { error: "Demasiado grande" }); partes.push(b); }
       let x; try { x = JSON.parse(Buffer.concat(partes).toString("utf8")); } catch { return di(400, { error: "No se entiende" }); } if (!x || typeof x !== "object") return di(400, { error: "No se entiende" });
@@ -74,19 +77,19 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
     } catch (e) { if (!(e instanceof Falla)) log({ que: "SERVIDOR", mal: String(e?.message).slice(0, 120) }); return di(e instanceof Falla ? 409 : 500, { error: e instanceof Falla ? e.message : "El robot falló", tipo: e.tipo ?? "ERROR", reintentar: !!e.reintentar, pedido: e instanceof Falla ? e.pedido : true }); }
   });
   servidor.requestTimeout = 0; servidor.on("close", () => { clearInterval(vivo); void apaga(); });
-  return { servidor, arranca, apaga };
+  return { servidor, arranca, apaga, detiene };
 }
 
 /** 21Online solo se abre desde la IP que Dirección autorizó. La dice la red de SALVIA, sin servicios de terceros. */
 export function salidaDe({ salvia, ip, pide = fetch }) {
   return async () => {
-    if (!ip) return "Falta la IP de salida autorizada para 21Online"; let hay; try { hay = /^ip=(.+)$/m.exec(await (await pide(new URL("/cdn-cgi/trace", salvia), { signal: AbortSignal.timeout(10_000) })).text())?.[1]; } catch { /* sin túnel no hay respuesta */ }
+    if (!ip) return "Falta la IP de salida autorizada para 21Online"; let hay; try { hay = /^ip=(.+)$/m.exec(await (await pide(new URL("/cdn-cgi/trace", salvia), { signal: AbortSignal.timeout(10_000) })).text())?.[1]; } catch { /* sin red no hay respuesta */ }
     return hay === ip ? null : hay ? "El robot no está saliendo por la IP autorizada: no abre 21Online" : "No se pudo comprobar la IP de salida: el robot no abre 21Online";
   };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const e = process.env, { servidor, arranca, apaga } = robot({ secreto: e.ROBOT_SECRETO, datos: e.ROBOT_DATOS || "/datos", oficina: e.ROBOT_OFICINA || undefined, paro: e.ROBOT_PARO === "si", citas: e.ROBOT_CITAS === "si", porHora: +(e.ROBOT_POR_HORA || 200), salida: salidaDe({ salvia: e.SALVIA_URL, ip: e.IP_AUTORIZADA }) });
-  const puerto = +(e.PORT || 10000), corta = new AbortController(); await arranca(); servidor.listen(puerto, "127.0.0.1"); if (e.SALVIA_URL) void enlaza({ salvia: e.SALVIA_URL, secreto: e.ROBOT_SECRETO, robot: `http://127.0.0.1:${puerto}`, corta: corta.signal });
+  const e = process.env, { servidor, arranca, apaga, detiene } = robot({ secreto: e.ROBOT_SECRETO, datos: e.ROBOT_DATOS || "/datos", oficina: e.ROBOT_OFICINA || undefined, paro: e.ROBOT_PARO === "si", citas: e.ROBOT_CITAS === "si", porHora: +(e.ROBOT_POR_HORA || 200), salida: salidaDe({ salvia: e.SALVIA_URL, ip: e.IP_AUTORIZADA }) });
+  const puerto = +(e.PORT || 10000), corta = new AbortController(); await arranca(); servidor.listen(puerto, "127.0.0.1"); if (e.SALVIA_URL) void enlaza({ salvia: e.SALVIA_URL, secreto: e.ROBOT_SECRETO, robot: `http://127.0.0.1:${puerto}`, detiene, corta: corta.signal });
   for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => { corta.abort(); servidor.close(); void apaga().finally(() => process.exit(0)); });
 }

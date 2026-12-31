@@ -14,4 +14,4 @@
 9. `/leads?todos=true` entrega hasta 5,000; falta paginar.
 10. Lo marcado Pendiente o Parcial en `REGLAS-NEGOCIO.md`.
 
-- **Robot detenido (31-dic-2026):** 21Online bloqueó la cuenta. Falta que Dirección apruebe la puerta en México, confirme su IP y desbloquee la cuenta. Después, ROBOT.md › Salida fija en México.
+- **Robot sin entrar a 21Online (31-dic-2026):** está encendido y conectado a Salvia. Falta que Dirección recupere la cuenta, designe una solo para el robot y confirme la IP fija de Contabo. Después, ROBOT.md › Salida fija.

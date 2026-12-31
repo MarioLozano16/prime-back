@@ -38,8 +38,6 @@ public interface Destino21 {
     /** Con id, la mueve; sin id, la crea. */
     default void agendar(CitaAlla c) { throw new Error(falta(), false); }
     default void cancelar(String cita, String miembro) { throw new Error(falta(), false); }
-    /** La sesión que una persona abrió en su computadora, cifrada. No se guarda en Salvia. */
-    default void sesion(String archivo, String clave) { throw new Error(falta(), false); }
     /** Cómo está el servicio, sin datos de nadie. */
     default java.util.Map<String, Object> estado() { return java.util.Map.of(); }
     /** Lo que 21Online diga del aviso a la asesora. Pedirlo no es haberlo recibido. */

@@ -2,7 +2,7 @@ package com.jlprime.api;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.jlprime.api.piloto.*;
 import java.util.*;
@@ -40,7 +40,12 @@ class EnlaceRobotTest extends Base {
         contesta.put("ASIGNAR", "409{\"error\":\"Cambió de asesor\",\"tipo\":\"NEGOCIO\",\"reintentar\":false,\"pedido\":false}"); assertThatThrownBy(() -> robot.reasignar("l1", "m1", "m2")).isInstanceOfSatisfying(Destino21.Error.class, e -> { assertThat(e.nada).isTrue(); assertThat(e.reintentar).isFalse(); });
         contesta.put("ASIGNAR", "409{\"error\":\"No confirmó\",\"reintentar\":true,\"pedido\":true}"); assertThatThrownBy(() -> robot.reasignar("l1", "m1", "m2")).isInstanceOfSatisfying(Destino21.Error.class, e -> assertThat(e.nada).as("ya se había pedido: hay que comprobar").isFalse());
     }
-    @Test void unaSesionVencidaDetieneYSeRenuevaSinGuardarla() throws Exception {
-        enciende(); contesta.put("/estado", "{\"falta\":\"La sesión de 21Online venció\"}"); assertThat(robot.falta()).contains("venció"); assertThat(robot.estado()).containsEntry("configurado", true).containsKey("ultimaConexion"); contesta.put("/estado", "{\"falta\":null}"); robot.sesion("sobre", "clave"); assertThat(robot.falta()).isNull();
+    @Test void unaSesionVencidaDetieneYAlRenovarlaSigue() throws Exception {
+        enciende(); contesta.put("/estado", "{\"falta\":\"La sesión de 21Online venció\"}"); assertThat(robot.falta()).contains("venció"); assertThat(robot.estado()).containsEntry("configurado", true).containsKey("ultimaConexion"); contesta.put("/estado", "{\"falta\":null}"); ReflectionTestUtils.setField(robot, "hasta", java.time.Instant.EPOCH); assertThat(robot.falta()).isNull();
+    }
+    @Test void elParoDeSalviaLeLlegaAlRobotEnCadaVuelta() throws Exception {
+        ReflectionTestUtils.invokeMethod(ReflectionTestUtils.getField(enlace, "cola"), "add", new Enlace21.Trabajo("1", "/estado", null)); web.perform(post("/api/webhooks/robot/trabajo").header("Authorization", LLAVE)).andExpect(header().string("X-Robot-Paro", "no"));
+        jdbc.update("update asignacion_control set valor = 'si' where clave = 'emergencia'"); try { ReflectionTestUtils.invokeMethod(ReflectionTestUtils.getField(enlace, "cola"), "add", new Enlace21.Trabajo("2", "/estado", null)); web.perform(post("/api/webhooks/robot/trabajo").header("Authorization", LLAVE)).andExpect(status().isOk()).andExpect(header().string("X-Robot-Paro", "si")); }
+        finally { jdbc.update("update asignacion_control set valor = 'no' where clave = 'emergencia'"); }
     }
 }

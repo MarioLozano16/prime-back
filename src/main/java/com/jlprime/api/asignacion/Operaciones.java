@@ -25,12 +25,13 @@ public class Operaciones {
     private record Orden(long id, Tipo tipo, String objeto, Map<String, Object> x, String estado, Instant en) { String s(String k) { return x.get(k) == null ? null : x.get(k).toString(); } Instant t(String k) { return Instant.parse(s(k)); } }
 
     /** Por qué no se puede hacer de verdad; null si se puede. */
-    String falta(String operacion) { return destino.falta() != null ? destino.falta() : control.detenido() ? "Está puesto el paro de emergencia" : control.activo("pausa") ? "El robot está en pausa" : !control.ejecuta() ? "El robot no está en un modo que escriba" : !(operacion.equals("REASIGNAR") ? !control.valor("autorizacion").equals("-") : control.autoriza(operacion)) ? "El permiso escrito no cubre esta operación" : null; }
+    String falta(String operacion) { return destino.falta() != null ? destino.falta() : sinPermiso(operacion); }
+    private String sinPermiso(String operacion) { return control.detenido() ? "Está puesto el paro de emergencia" : control.activo("pausa") ? "El robot está en pausa" : !control.ejecuta() ? "El robot no está en un modo que escriba" : !(operacion.equals("REASIGNAR") ? !control.valor("autorizacion").equals("-") : control.autoriza(operacion)) ? "El permiso escrito no cubre esta operación" : null; }
 
-    /** Repetir el pedido no lo duplica. Devuelve si quedó como SIMULADA o PENDIENTE. */
+    /** Repetir el pedido no lo duplica. Devuelve si quedó como SIMULADA o PENDIENTE. Si solo falta que el robot se conecte, se guarda y espera. */
     public String pedir(Tipo tipo, String objeto, Map<String, ?> datos, String quien) {
-        if (objeto == null || objeto.isBlank()) throw new IllegalArgumentException("Falta decir de qué prospecto, cita o fecha se trata"); var x = new TreeMap<String, Object>(datos); String que = describe(new Orden(0, tipo, objeto, x, "", null)), falta = falta(tipo.name()), estado = falta == null ? "PENDIENTE" : "SIMULADA";
-        jdbc.update("insert into robot_operacion(tipo, objeto, datos, huella, estado, detalle, quien, en) values (?, ?, ?::jsonb, ?, ?, ?, ?, ?) on conflict do nothing", tipo.name(), objeto, json.writeValueAsString(x), tipo + "|" + objeto + "|" + json.writeValueAsString(x), estado, falta == null ? que : que + ". No se cambió nada: " + falta, quien, ts(d.reloj.ahora())); return estado;
+        if (objeto == null || objeto.isBlank()) throw new IllegalArgumentException("Falta decir de qué prospecto, cita o fecha se trata"); var x = new TreeMap<String, Object>(datos); String que = describe(new Orden(0, tipo, objeto, x, "", null)), falta = sinPermiso(tipo.name()), espera = destino.falta(), estado = falta == null ? "PENDIENTE" : "SIMULADA";
+        jdbc.update("insert into robot_operacion(tipo, objeto, datos, huella, estado, detalle, quien, en) values (?, ?, ?::jsonb, ?, ?, ?, ?, ?) on conflict do nothing", tipo.name(), objeto, json.writeValueAsString(x), tipo + "|" + objeto + "|" + json.writeValueAsString(x), estado, falta == null ? espera == null ? que : que + ". Espera al robot: " + espera : que + ". No se cambió nada: " + falta, quien, ts(d.reloj.ahora())); return estado;
     }
     /**
      * A quien no contestó a tiempo se le releva. vuelta distingue un relevo de otro del mismo prospecto: cada uno se pide una sola vez, aunque se pregunte cada minuto.
@@ -81,7 +82,8 @@ public class Operaciones {
         catch (Destino21.Error e) { if (!e.nada) espera(o, "No se sabe si 21Online lo cambió: se va a comprobar"); else if (e.reintentar) { cambioLaPagina(e); jdbc.update("update robot_operacion set ejecuciones = 0, resuelto_en = null where id = ?", o.id); espera(o, e.getMessage()); } else fin(o, "CANCELADA", "No se hizo: " + e.getMessage()); }
         catch (RuntimeException e) { espera(o, "No se sabe si 21Online lo cambió: se va a comprobar"); } return true;
     }
-    private static boolean viejo(Orden o, Instant ya) { return o.en.isBefore(ya.minus(o.tipo == Tipo.REASIGNAR ? CADUCA_ASESOR : CADUCA)); }
+    /** Un turno o una cita valen hasta su fecha, aunque el robot haya estado días sin conexión. */
+    private static boolean viejo(Orden o, Instant ya) { return o.tipo == Tipo.TURNO ? LocalDate.parse(o.objeto).isBefore(ya.atZone(Horario.ZONA).toLocalDate()) : o.tipo.name().startsWith("CITA") ? !o.t("inicio").isAfter(ya) : o.en.isBefore(ya.minus(o.tipo == Tipo.REASIGNAR ? CADUCA_ASESOR : CADUCA)); }
     private void sinConfirmar(Orden o, Instant ya, String detalle) { if (jdbc.queryForObject("select coalesce(resuelto_en, en) < ? from robot_operacion where id = ?", Boolean.class, ts(ya.minus(PLAZO)), o.id)) fin(o, "ERROR", "No se pudo confirmar: revísenlo en 21Online. No se vuelve a intentar"); else espera(o, detalle); }
     /** Solo esa operación espera; las demás siguen. */
     private void cambioLaPagina(Destino21.Error e) { if (e.getMessage().startsWith("21Online no mostró") || e.getMessage().startsWith("Cambió el")) d.alertaDelDia("ROBOT_PANTALLA", "La página de 21Online no se ve como la conoce el robot: " + e.getMessage() + ". Esa operación no se hizo y se vuelve a intentar"); }
@@ -125,7 +127,6 @@ public class Operaciones {
         if (o.tipo == Tipo.REASIGNAR && o.s("entrega") == null && (estado.equals("ERROR") || detalle.startsWith("No se hizo") || detalle.startsWith("Pasó"))) d.aviso("ROBOT_SIN_HACER", "El robot no pudo pasar un prospecto a quien le toca: " + detalle + ". Cámbienlo en el Pipeline de 21Online");
         jdbc.update("update robot_operacion set estado = ?, detalle = ?, apartado_hasta = null, resuelto_en = ? where id = ?", estado, detalle, ts(d.reloj.ahora()), o.id); }
 
-    void sesion(String archivo, String clave) { destino.sesion(archivo, clave); }
     Map<String, Object> servicio() { return destino.estado(); }
     Map<String, Object> ver() {
         var m = new LinkedHashMap<String, Object>(); m.put("autorizadas", control.valor("operaciones").equals("-") ? List.of() : List.of(control.valor("operaciones").split(","))); m.put("cuentas", jdbc.queryForList("select tipo, estado, count(*) total from robot_operacion where en > ? group by 1, 2 order by 1, 2", ts(d.reloj.ahora().minus(Duration.ofDays(30)))));

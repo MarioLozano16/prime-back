@@ -22,7 +22,7 @@ flowchart LR
 
 ## Otras operaciones
 
-`Operaciones` hace lo mismo para cargar guardias, transferir la conversación de Omnicanal, cambiar de etapa y crear, mover o cancelar citas: una orden por cosa, revisa antes, ordena una vez, comprueba. Cada una necesita estar en la lista de permitidas («Cambiar lo permitido»). Sin permiso, conexión o modo que escriba, queda como SIMULADA. Reasignar solo cuenta como hecho cuando 21Online lo confirma; después se pide la transferencia y se comprueba aparte.
+`Operaciones` hace lo mismo para cargar guardias, transferir la conversación de Omnicanal, cambiar de etapa y crear, mover o cancelar citas: una orden por cosa, revisa antes, ordena una vez, comprueba. Cada una necesita estar en la lista de permitidas («Cambiar lo permitido»). Sin permiso o modo que escriba, queda como SIMULADA. Si solo falta la conexión, queda PENDIENTE y se hace al volver: una reasignación espera 30 minutos, un turno o una cita hasta su fecha y lo demás 24 horas. Reasignar solo cuenta como hecho cuando 21Online lo confirma; después se pide la transferencia y se comprueba aparte.
 
 ## Modos
 
@@ -41,10 +41,10 @@ Los dos últimos exigen, todos a la vez: autorización escrita registrada, una c
 ## Detenerlo
 
 1. **Control de asignaciones › Robot › Pausar**: deja de corregir; la comparación sigue.
-2. **Paro de emergencia**: detiene todo. Al quitarlo queda en «Solo supervisión».
+2. **Paro de emergencia**: detiene todo, también lo que el robot hace solo para conservar su sesión; le llega en menos de medio minuto. Al quitarlo queda en «Solo supervisión».
 3. En el servidor: `ASIGNACION_EMERGENCY_STOP=true`.
 
-Con tres cambios sin confirmar se pausa solo y avisa. Si la conexión se cae o pide entrar otra vez, no corrige y avisa una vez al día.
+Con tres cambios sin confirmar se pausa solo y avisa. En cualquier modo, si su servidor lleva cinco minutos sin responder o 21Online cierra su sesión, sale una alerta técnica a Dirección, una al día.
 
 ## Quién puede
 
@@ -64,19 +64,19 @@ VPS de Contabo «salvia-robot-prod» (Ubuntu 24.04, 4 vCPU, 8 GB, 100 GB, EE. UU
 | Actualizar | `cd ~/prime-back && git pull && cd robot && sudo docker compose up -d --build` |
 | Ver qué hizo | `sudo docker compose logs --since 1h` (sin nombres ni teléfonos) |
 | Detenerlo del todo | `sudo docker compose stop` |
-| Sesión vencida | En una computadora con el proyecto: `cd robot && npm ci && npm run entrar`; entrar a 21Online en la ventana. Con acceso SSH, `npm run entrar -- salvia-robot` la manda directo; sin él, subir el archivo en Control de asignaciones › Robot › «Renovar la sesión». Después borrarlo |
+| Sesión vencida | En una computadora con acceso SSH: `cd robot && npm ci && npm run entrar`. Ver «Salida fija» |
 | Se perdió el servidor | Contratar otro, `vps.sh preparar` y `cerrar`, clonar, `docker compose up -d --build`, cambiar `ROBOT_SECRETO` en Render e iniciar sesión. No hay nada más que respaldar: los datos viven en la base de Salvia |
 
-## Salida fija en México
+## Salida fija
 
-21Online solo se abre desde una IP mexicana fija que Dirección confirma con el proveedor. El robot se queda **detenido** hasta que la cuenta esté desbloqueada por la vía autorizada y esa IP esté confirmada.
+El robot sale por la IP fija del propio servidor de Contabo. No hay túnel ni servidor en México: se descartó para no contratar nada.
 
-- Una «puerta» propia en México y un túnel WireGuard desde el servidor del robot (`robot/tunel.sh`). Una sola IP, siempre la misma. Nada de proxies rotativos ni de ocultar que es un robot.
-- La red del robot sale por el túnel o no sale: el bloqueo es del sistema y arranca antes que Docker. SSH y las actualizaciones siguen por la red normal.
-- Antes de cada operación se compara la IP de salida con `IP_AUTORIZADA`. Si falta, no coincide o no se puede comprobar, no se abre 21Online y se ve en Control de asignaciones › Robot. La conexión con Salvia va por el mismo túnel: si se cae, el robot aparece sin conexión y lo pendiente se conserva.
-- El túnel se reconecta solo. Probado el 31-dic-2026 en el servidor con una puerta simulada, no todavía con una en México.
+- `IP_AUTORIZADA` en `/etc/salvia-robot.env` es el permiso. Mientras falte, el robot corre y está conectado a Salvia, pero no abre 21Online; lo pendiente se conserva.
+- Antes de cada operación se compara la IP de salida con ella. Si no coincide o no se puede comprobar, tampoco abre.
+- Si 21Online cierra la sesión o muestra la cuenta bloqueada, el robot se detiene y aparta esa sesión: ni reiniciando la vuelve a usar.
+- **La cuenta del robot es solo del robot.** Entrar con ella desde un teléfono o una computadora de la oficina, con el robot trabajando en EE. UU., es un viaje imposible para 21Online y la bloquea.
 
-Encenderla: 1) contratar la puerta (Ubuntu 24.04 en México, IP reservada, puerto UDP 51820 abierto); 2) `tunel.sh robot` en el servidor del robot, da su llave pública; 3) `tunel.sh puerta "<esa llave>"` en la puerta, da la suya; 4) `tunel.sh robot "<llave de la puerta>" <IP>`; 5) `IP_AUTORIZADA=<IP>` en `/etc/salvia-robot.env`; 6) con la IP confirmada y la cuenta desbloqueada, `docker compose up -d --build` e iniciar sesión. Las llaves privadas no salen de cada servidor.
+Encenderla, en este orden: 1) Dirección recupera la cuenta y confirma por escrito la IP; 2) agregar `IP_AUTORIZADA=<IP>` en `/etc/salvia-robot.env`; 3) `cd ~/prime-back/robot && sudo docker compose up -d`; 4) en una computadora con acceso SSH: `cd robot && npm ci && npm run entrar`. La ventana sale por el servidor, así que 21Online ve siempre la misma ubicación. La contraseña la escribe una persona y no se guarda.
 
 ## Lo que falta para corregir de verdad
 
