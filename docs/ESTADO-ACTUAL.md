@@ -3,7 +3,7 @@
 31 de diciembre de 2026.
 
 - La API oficial es la única fuente de 21Online. La anterior solo corre si alguien enciende `C21_LEGACY_ENABLED`.
-- Robot de 21Online: en su propio servidor (Contabo, 9 USD al mes), conectado a Salvia sin puertos abiertos. No corrige nada mientras dure la supervisión (13-ene-2027). Ver `ROBOT.md`.
+- Robot de 21Online: en su propio servidor (Contabo, 9 USD al mes), conectado a Salvia sin puertos abiertos. Se recupera solo si se cae o si el servidor reinicia (probado el 31-dic-2026). Todavía no entra a 21Online: falta la cuenta y la IP autorizada. No corrige nada mientras dure la supervisión (13-ene-2027). Ver `ROBOT.md`.
 - Instagram, Messenger y formularios de Meta: se leen por Zernio cada 2 minutos, sin contestar. Entran al mismo reparto, plazos, relevo y fichas que WhatsApp. Se ven en Control de asignaciones › Canales.
 - Guardias de enero 2027: capturadas también en 21Online. Febrero en adelante hay que capturarlo allá.
 
@@ -12,7 +12,7 @@
 - Base `jlprime-db` en Render, plan `0.1c-256mb`, de pago. `render.yaml` fija los dos planes para que un despliegue no los cambie.
 - OpenAI conectado. `gpt-6-luna` probado de verdad con un cliente ficticio; `gpt-6.2-sol` integrado y probado solo con una IA simulada.
 - WhatsApp: número propio del bot, abierto a todos desde el 23-dic-2026 (`WHATSAPP_SOLO_NUMEROS` vacía). Con un número ahí vuelve el piloto: solo se habla con ese teléfono y no sale nada a asesores ni a dirección.
-- Token de Meta permanente (sin vencimiento). En la cuenta del bot hay 13 plantillas aprobadas; `alerta_direccion` está en revisión de Meta. Prueba real de ida y vuelta con el número nuevo: bien, 3.3 s.
+- Token de Meta permanente (sin vencimiento). En la cuenta del bot están aprobadas todas las plantillas, también las `_v2` con botones (31-dic-2026). Prueba real de ida y vuelta con el número nuevo: bien, 3.3 s.
 - El bot se llama Centurionsito y atiende los 365 días a toda hora. El reparto a personas espera a la siguiente apertura; 25 de diciembre y 1 de enero no se reparte.
 - Cada minuto revisa que nadie quede sin respuesta. Las alertas urgentes van por WhatsApp a dirección a los números de `reportes_telefonos` (Ajustes), de 9:00 a 20:00; las fallas graves del servicio, a cualquier hora.
 - Clientes que 21Online ya asignó: el sistema los respeta si se importa la lista (teléfono y asesor). 21Online no la exporta; mientras tanto no hay forma automática de saberlo.
