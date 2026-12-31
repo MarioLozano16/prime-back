@@ -14,6 +14,8 @@ record Plantilla(String nombre, String texto, List<String> ejemplo, List<String>
             new Plantilla("nuevo_lead_asesor", "Tienes un nuevo cliente: {{1}}.\nPregunta por: {{2}}.\nTienes {{3}} minutos para aceptarlo." + FIRMA, List.of("Ana Prueba", "ABC-01 · Casa en venta en Sumiya", "10"), List.of("Acepto el lead", "No disponible")),
             ficha("ficha_prospecto_asignado", "*NUEVO PROSPECTO ASIGNADO*", "Centurionsito atendió y perfiló a un cliente que ya está contigo en 21Online."),
             ficha("ficha_prospecto_guardia", "🔄 *PROSPECTO REASIGNADO — GUARDIA*", "Este prospecto ya está contigo en 21Online y necesita respuesta."),
+            ficha("ficha_prospecto_asignado_v2", "*NUEVO PROSPECTO ASIGNADO*", "Centurionsito atendió y perfiló a un cliente que ya está contigo en 21Online.", "Acepto el lead", "No disponible", "Ver ficha completa"),
+            ficha("ficha_prospecto_guardia_v2", "🔄 *PROSPECTO REASIGNADO — GUARDIA*", "Este prospecto ya está contigo en 21Online y necesita respuesta.", "Acepto el lead", "No disponible", "Ver ficha completa"),
             ficha("ficha_prospecto_cambio", "*CAMBIOS EN TU PROSPECTO*", "Tu prospecto cambió algo importante de su solicitud."),
             new Plantilla("lista_leads_asesor", "Tienes {{1}} clientes de anoche: {{2}}.\nAtiéndelos en ese orden; tienes 10 minutos para cada uno." + FIRMA, List.of("2", "Ana Prueba, Carlos Prueba"), List.of("Acepto los leads")),
             new Plantilla("recordatorio_lead", "Tu cliente {{1}} sigue esperando. Te quedan {{2}} minutos para atenderlo." + FIRMA, List.of("Ana Prueba", "5"), List.of("Acepto el lead", "No disponible")),
@@ -27,9 +29,9 @@ record Plantilla(String nombre, String texto, List<String> ejemplo, List<String>
             new Plantilla("seguimiento_visita", "Gracias por su visita. ¿Qué le pareció la propiedad?" + FIRMA, List.of(), List.of("Me interesa", "Quiero ver otras", "No me convenció")));
 
     /** Los trece datos van en el orden de piloto.Avisos.parametros. */
-    private static Plantilla ficha(String nombre, String titulo, String intro) {
+    private static Plantilla ficha(String nombre, String titulo, String intro, String... botones) {
         return new Plantilla(nombre, "🏡 *CENTURY 21 JL Prime*\n\n" + titulo + "\nFolio {{1}}\n\nHola, {{2}}. " + intro + "\n\n*Cliente:* {{3}}\n*Operación y tipo:* {{4}}\n*Presupuesto:* {{5}}\n*Zona:* {{6}}\n*Características:* {{7}}\n\n*Propiedad de interés:* {{8}}\n*Visita:* {{9}}\n*Nivel de interés:* {{10}}\n*Información pendiente:* {{11}}\n\n*Motivo de asignación:* {{12}}\n*Siguiente acción:* {{13}}\n\n_Notificación automática de SALVIA y Centurionsito._",
-                List.of("JLP-1.0", "Ana", "Carlos Prueba, +520000000000", "Compra. Casa", "hasta $5,000,000 MXN", "Cuernavaca", "mínimo 3 recámaras", "Cuernavaca, clave 000001, $4,000,000 MXN", "Sin confirmar: propiedad 000001", "Alto", "forma de pago, plazo", "Eres el asesor responsable de la propiedad seleccionada", "Confirmar la visita desde Omnicanal"), List.of("Ver ficha completa"));
+                List.of("JLP-1.0", "Ana", "Carlos Prueba, +520000000000", "Compra. Casa", "hasta $5,000,000 MXN", "Cuernavaca", "mínimo 3 recámaras", "Cuernavaca, clave 000001, $4,000,000 MXN", "Sin confirmar: propiedad 000001", "Alto", "forma de pago, plazo", "Eres el asesor responsable de la propiedad seleccionada", "Confirmar la visita desde Omnicanal"), botones.length == 0 ? List.of("Ver ficha completa") : List.of(botones));
     }
     Map<String, Object> alta() {
         List<Object> partes = new ArrayList<>(List.of(ejemplo.isEmpty() ? Map.of("type", "BODY", "text", texto) : Map.of("type", "BODY", "text", texto, "example", Map.of("body_text", List.of(ejemplo)))));

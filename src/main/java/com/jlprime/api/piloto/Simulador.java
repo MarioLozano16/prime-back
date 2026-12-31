@@ -20,11 +20,17 @@ public class Simulador {
     public Simulador(JdbcTemplate jdbc, Repos.Asesores asesores, Repos.Propiedades propiedades, Repos.Guardias guardias, Repos.Eventos eventos, Repos.Leads leads, Datos d, Permiso permiso, Relaciones relaciones) { this.relaciones = relaciones; this.jdbc = jdbc; this.asesores = asesores; this.propiedades = propiedades; this.guardias = guardias; this.eventos = eventos; this.leads = leads; this.d = d; this.permiso = permiso; }
 
     private List<Asesor> reales() { return asesores.findAll().stream().filter(a -> !a.prueba).toList(); }
-    private static boolean activo(Asesor a) { return a.recibe && a.estado.equals("ACTIVO"); }
-    /** Mientras nadie esté activado en Salvia no se reparte por carga: lo decide la oficina. */
-    private boolean sinActivar() { return reales().stream().noneMatch(Simulador::activo); }
-    /** Los asesores no tienen cuenta en Salvia: solo cuenta si reciben clientes y no están en pausa. */
-    private static boolean puede(Asesor a) { return a.recibe && !a.estado.equals("PAUSA"); }
+    /** Los asesores no tienen cuenta en Salvia: cuenta si Dirección los marcó como que reciben, no están ausentes ni en pausa por faltas. Null: puede. */
+    private String impide(Asesor a) {
+        return !a.recibe ? "No recibe clientes ahora" : a.estado.equals("PAUSA") || pausado(a.id) ? "Está en pausa hoy" : Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_reparto where asesor_id = ? and (participa is false or ausente_desde <= ? and coalesce(ausente_hasta, 'infinity'::date) >= ?))", Boolean.class, a.id, hoy(), hoy())) ? "Está ausente o no participa en el reparto" : null;
+    }
+    private java.sql.Date hoy() { return java.sql.Date.valueOf(d.reloj.mx().toLocalDate()); }
+    /** La pausa del día sale de sus faltas: termina sola al otro día y se quita si Dirección le quita una. No toca lo que ya tiene. */
+    boolean pausado(long asesor) { return d.ajuste("faltas_institucionales").equals("si") && jdbc.queryForObject("select count(*) from falta where asesor_id = ? and fecha = ? and cuenta and not quitada", Integer.class, asesor, hoy()) >= d.numero("faltas_pausa"); }
+    /** Lo que ha recibido hoy por el WhatsApp de la oficina, sin contar este mismo caso ni las pruebas; más lo del reparto propio de Salvia. */
+    private long hoy(long asesor, long caso, boolean captador) {
+        return (captador ? eventos.comoCaptador(asesor, d.reloj.hoy()) : eventos.recibidos(asesor, d.reloj.hoy())) + jdbc.queryForObject("select count(*) from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id where k.asesor_id = ? and k.caso_id <> ? and not c.simulado and c.telefono is distinct from ? and coalesce(k.turno_en, k.creado_en) >= ? and (not ? or k.motivo = ?)", Long.class, asesor, caso, permiso.telefono(), Piloto.ts(d.reloj.hoy()), captador, CAPTO);
+    }
     private static final String DISPONIBLE = "Recibe clientes; que lo tenga se comprueba en 21Online";
 
     private record Previo(Lazo lazo, Asesor quien, String evidencia) { static final Previo NADIE = new Previo(Lazo.NINGUNO, null, null); }
@@ -50,27 +56,34 @@ public class Simulador {
     public List<Propiedad> confirmadas(Piloto.Caso c) { return Recomendador.lista(c.perfil().get("confirmadas")).stream().map(propiedades::porClave).flatMap(Optional::stream).toList(); }
 
     public Resultado decidir(Piloto.Caso c) {
-        boolean sin = sinActivar(); ZonedDateTime t = d.reloj.mx(); String motivo = String.valueOf(c.perfil().get("motivo_contacto")).toUpperCase(); var antes = new ArrayList<String>(); if (!Horario.abierto(t)) antes.add("La oficina está cerrada: la entrega esperaría al " + Horario.cuandoAbre(t));
+        ZonedDateTime t = d.reloj.mx(); String motivo = String.valueOf(c.perfil().get("motivo_contacto")).toUpperCase(); var antes = new ArrayList<String>(); if (!Horario.abierto(t)) antes.add("La oficina está cerrada: la entrega esperaría al " + Horario.cuandoAbre(t));
         Previo previo = relacion(c); List<Propiedad> si = confirmadas(c); Propiedad p = si.isEmpty() ? null : si.getFirst(); Asesor cap = p == null || p.captadorId == null ? null : asesores.findById(p.captadorId).filter(a -> !a.prueba).orElse(null);
         var otros = si.stream().skip(1).map(x -> x.captadorId).filter(x -> x != null && (cap == null || !x.equals(cap.id))).distinct().map(asesores::findById).flatMap(Optional::stream).map(a -> a.nombre).toList();
         Decision x = Decisor.decidir(new Hechos(Horario.guardias(t), List.of("INVERTIR", "DIRECCION", "QUEJA").contains(motivo) ? Solicitud.DIRECCION : List.of("VENDER", "DAR_EN_RENTA").contains(motivo) ? Solicitud.OFRECE : Solicitud.NORMAL,
-                new Relacion(previo.lazo, previo.quien == null ? null : persona(previo.quien), false, previo.evidencia, List.of()), p == null ? Interes.NADA : new Interes(Casa.PROPIA, Recomendador.clave(p), p.estado, cap == null ? null : persona(cap), otros.isEmpty() ? null : "Le interesan varias: responde quien captó la primera que confirmó; se avisaría también a " + String.join(", ", otros)),
-                Set.of(), d.calendarioCargado(false), () -> turno(t), () -> sin ? null : reales().stream().map(a -> persona(a)).toList(), List.of()), new Reglas(d.numero("captador_tope_dia"), false, d.avisaTarde(t)));
+                new Relacion(previo.lazo, previo.quien == null ? null : persona(previo.quien, c.id()), false, previo.evidencia, List.of()), p == null ? Interes.NADA : new Interes(Casa.PROPIA, Recomendador.clave(p), p.estado, cap == null ? null : persona(cap, c.id()), otros.isEmpty() ? null : "Le interesan varias: responde quien captó la primera que confirmó; se avisaría también a " + String.join(", ", otros)),
+                Set.of(), d.calendarioCargado(false), () -> turno(t, c.id()), () -> reales().stream().map(a -> persona(a, c.id())).toList(), List.of()), new Reglas(d.numero("captador_tope_dia"), false, d.avisaTarde(t)));
         antes.addAll(x.pasos()); return new Resultado(x.asesorId(), x.quien(), x.motivo(), x.disponibilidad() != null ? x.disponibilidad() : x.que() == Que.DIRECCION ? "No aplica" : x.que() == Que.OFICINA ? "No disponible" : "Pendiente", antes);
     }
-    private Persona persona(Asesor a) {
-        return new Persona(a.id, a.externoId, a.nombre, puede(a), a.recibe, a.estado.equals("PAUSA") ? "Está en pausa hoy" : "No recibe clientes ahora", DISPONIBLE, eventos.comoCaptador(a.id, d.reloj.hoy()), eventos.recibidos(a.id, d.reloj.hoy()), leads.abiertosDe(a.id), a.ultimoEn);
+    private Persona persona(Asesor a, long caso) {
+        String no = impide(a);
+        return new Persona(a.id, a.externoId, a.nombre, no == null, a.recibe, no, DISPONIBLE, hoy(a.id, caso, true), hoy(a.id, caso, false), leads.abiertosDe(a.id), a.ultimoEn);
     }
-    private List<Persona> turno(ZonedDateTime t) {
-        return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba && a.haceGuardia).map(this::persona).toList();
+    private List<Persona> turno(ZonedDateTime t, long caso) {
+        return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(asesores::findById).flatMap(Optional::stream).filter(a -> !a.prueba && a.haceGuardia).map(a -> persona(a, caso)).toList();
     }
 
     /** Quien está de guardia ahora y ha recibido menos hoy, sin los que ya no contestaron. */
-    Optional<Asesor> deGuardia(Set<Long> sinEstos) {
-        ZonedDateTime t = d.reloj.mx(); if (!d.calendarioCargado(false) || !Horario.guardias(t)) return Optional.empty(); Instant hoy = d.reloj.hoy();
+    private Optional<Asesor> deGuardia(Set<Long> sinEstos, long caso) {
+        ZonedDateTime t = d.reloj.mx();
         return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().filter(x -> !sinEstos.contains(x)).map(asesores::findById).flatMap(Optional::stream)
-            .filter(a -> !a.prueba && a.haceGuardia && puede(a)).min(Comparator.comparingLong((Asesor a) -> eventos.recibidos(a.id, hoy)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
+            .filter(a -> !a.prueba && a.haceGuardia && impide(a) == null).min(Comparator.comparingLong((Asesor a) -> hoy(a.id, caso, false)).thenComparing(a -> a.ultimoEn, Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a -> a.id));
     }
+    /** Quién releva: la guardia y, si ya nadie de guardia puede, quien tiene menos clientes abiertos. Vacío: decide una persona. */
+    Optional<Asesor> releva(Set<Long> sinEstos, long caso) {
+        if (!d.calendarioCargado(false) || !Horario.guardias(d.reloj.mx())) return Optional.empty();
+        return deGuardia(sinEstos, caso).or(() -> reales().stream().filter(a -> !sinEstos.contains(a.id) && impide(a) == null).min(Comparator.comparingLong((Asesor a) -> leads.abiertosDe(a.id)).thenComparing(a -> a.id)));
+    }
+    boolean enTurno(long asesor) { ZonedDateTime t = d.reloj.mx(); return guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().anyMatch(g -> g.asesorId.equals(asesor) && !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)); }
     /** La nota para el expediente: lo que la asesora necesita para no volver a preguntar. Nada de reparto ni de sistemas. */
     public String nota(Piloto.Caso c, List<Map<String, Object>> opciones) { return (c.telefono().equals(permiso.telefono()) ? "PRUEBA INTERNA DE DIRECCIÓN\nNo es un cliente real: no generar citas ni compromisos.\n\n" : "") + "Nuevo prospecto atendido por Centurionsito\n\n" + datos(c, opciones); }
     private String datos(Piloto.Caso c, List<Map<String, Object>> opciones) {

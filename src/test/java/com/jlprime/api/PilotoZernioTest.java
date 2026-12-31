@@ -618,7 +618,7 @@ import tools.jackson.databind.*;
 
     @Test void p01_laFichaSaleUnaVezCuando21OnlineLoConfirmaYElBotonTraeTodoConElPdf() {
         Asesor cap = asignado(); minutos(3); manda(); manda();
-        assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.telefono).isEqualTo("7779990001"); assertThat(s.tipo).isEqualTo("PLANTILLA"); assertThat(s.extra.get("plantilla")).isEqualTo("ficha_prospecto_asignado"); assertThat((List<String>) s.extra.get("parametros")).hasSize(13).allMatch(x -> !x.isBlank() && !x.contains("\n")).anyMatch(x -> x.contains("700003")).anyMatch(x -> x.contains("responsable de la propiedad")); });
+        assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.telefono).isEqualTo("7779990001"); assertThat(s.tipo).isEqualTo("PLANTILLA"); assertThat(s.extra.get("plantilla")).isEqualTo("ficha_prospecto_asignado_v2"); assertThat((List<String>) s.extra.get("parametros")).hasSize(13).allMatch(x -> !x.isBlank() && !x.contains("\n")).anyMatch(x -> x.contains("700003")).anyMatch(x -> x.contains("responsable de la propiedad")); });
         assertThat(aviso("s.estado")).isEqualTo("ENVIADA"); long clientes = this.clientes.count(); String id = aviso("a.id"); enviados.clear();
         contesta("7779990001", Map.of("type", "button", "button", Map.of("payload", "ficha:" + id, "text", "Ver ficha completa"))); assertThat(enviados).extracting(s -> s.tipo).containsExactly("TEXTO", "DOCUMENTO"); assertThat(enviados.getFirst().cuerpo).contains("NUEVO PROSPECTO ASIGNADO", "+" + UNA, "700003", "Información pendiente", "Omnicanal"); assertThat(enviados.get(1).extra.get("media")).isEqualTo("media1");
         contesta("7779990001", Map.of("type", "button", "button", Map.of("payload", "ficha:" + id))); assertThat(enviados).hasSize(2);
@@ -627,7 +627,7 @@ import tools.jackson.databind.*;
     }
     @Test void p02_sinConfirmarEn21OnlineNoSaleNadaYElRelevoAvisaSoloAQuienYaLoTiene() {
         Asesor cap = asignado(), g = listo(clave(asesor("Guardia Dos", "7770000002")), "7779990002"); guardia(g, "2026-12-16"); minutos(3); manda(); enviados.clear(); minutos(26); assertThat(toca()).isEqualTo("Guardia Dos"); minutos(5); manda(); assertThat(enviados).isEmpty();
-        loTiene(g, "Nuevo"); minutos(31); manda(); assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.telefono).isEqualTo("7779990002"); assertThat(s.extra.get("plantilla")).isEqualTo("ficha_prospecto_guardia"); assertThat(s.extra.get("parametros").toString()).contains("por guardia").doesNotContain("Captadora", "no contestó"); });
+        loTiene(g, "Nuevo"); minutos(31); manda(); assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.telefono).isEqualTo("7779990002"); assertThat(s.extra.get("plantilla")).isEqualTo("ficha_prospecto_guardia_v2"); assertThat(s.extra.get("parametros").toString()).contains("por guardia").doesNotContain("Captadora", "no contestó"); });
     }
     @Test void p03_sinTelefonoSinValidarOInactivoNoSaleYSeAvisaUnaVezADireccion() {
         Asesor cap = asignado(); jdbc.update("update asesor set whatsapp_validado_en = null"); minutos(3); manda(); manda(); assertThat(enviados).isEmpty(); assertThat(avisos("ASISTENTE_FICHA")).isEqualTo(1); assertThat(aviso("a.error")).contains("Falta validar");
@@ -644,7 +644,7 @@ import tools.jackson.databind.*;
         doReturn("wamid.ok").when(wa).enviar(any()); pasa(60); envia(); assertThat(aviso("s.estado")).isEqualTo("ENVIADA"); jdbc.update("insert into entrada(externo, clase, cuerpo, recibida_en) values ('wamid.ok:delivered', 'ESTADO', '{\"id\":\"wamid.ok\",\"status\":\"delivered\"}'::jsonb, ?)", java.sql.Timestamp.from(reloj.t)); recepcion.vuelta(); assertThat(aviso("s.estado")).isEqualTo("ENTREGADA");
     }
     @Test void p06_soloUnCambioImportanteMandaOtraYSiContestaUnaPersonaYaNo() {
-        asignado(); minutos(3); manda(); jdbc.update("update piloto_caso set perfil = perfil || '{\"nombre\":\"Otro\"}'"); minutos(15); manda(); assertThat(enviados).hasSize(1);
+        asignado(); minutos(3); manda(); jdbc.update("update piloto_caso set perfil = perfil || '{\"nombre\":\"Otro\"}'"); minutos(15); manda(); assertThat(plantillas()).containsExactly("ficha_prospecto_asignado_v2", "recordatorio_lead"); enviados.removeLast();
         jdbc.update("update piloto_caso set perfil = perfil || '{\"presupuesto\":5000000}'"); minutos(1); manda(); manda(); assertThat(enviados).hasSize(2); assertThat(enviados.getLast().extra.get("plantilla")).isEqualTo("ficha_prospecto_cambio");
         llegaDe(UNA, "outgoing", "Buen día, soy su asesora"); minutos(2); jdbc.update("update piloto_caso set perfil = perfil || '{\"presupuesto\":6000000}'"); minutos(15); manda(); assertThat(enviados).hasSize(2);
     }
@@ -670,6 +670,59 @@ import tools.jackson.databind.*;
     @Test void p13_unDesconocidoEnElNumeroInternoNoEsClienteNiHablaConElBot() {
         interno(); a("2026-12-16T11:00"); long antes = clientes.count(); for (int i = 0; i < 3; i++) contesta("7776660001", Map.of("type", "text", "text", Map.of("body", "Hola, busco casa"))); assertThat(enviados).singleElement().satisfies(s -> assertThat(s.cuerpo).contains("uso interno").doesNotContain("Centurionsito"));
         contesta("7776660001", Map.of("type", "button", "button", Map.of("payload", "ficha:1"))); assertThat(enviados).hasSize(1); assertThat(clientes.count()).isEqualTo(antes); assertThat(leads.count()).isZero();
+    }
+    // ---------- Botones, faltas y relevo ----------
+    void toca(String tel, String boton) { contesta(tel, Map.of("type", "button", "button", Map.of("payload", boton))); }
+    void ajuste(String k, String v) { jdbc.update("update ajuste set valor = ? where clave = ?", v, k); }
+    void entregadas() { jdbc.update("update salida set estado = 'ENTREGADA' where estado = 'ENVIADA'"); }
+    List<String> plantillas() { return enviados.stream().filter(s -> s.tipo.equals("PLANTILLA")).map(s -> (String) s.extra.get("plantilla")).toList(); }
+    Asesor deGuardia(String nombre, String tel) { Asesor g = listo(clave(asesor(nombre, "7" + tel.substring(1, 9) + "0")), tel); guardia(g, "2026-12-16"); return g; }
+    long faltas() { return jdbc.queryForObject("select count(*) from falta where caso_id is not null", Long.class); }
+
+    @Test void b01_aceptarDaDiezMinutosParaEscribirYElBotonViejoNoMueveNada() {
+        deGuardia("Guardia Dos", "7779990002"); asignado(); minutos(3); manda(); String id = aviso("a.id"); assertThat(((Map<String, String>) enviados.getFirst().extra.get("botones")).values()).containsExactlyInAnyOrder("Acepto el lead", "No disponible", "Ver ficha completa"); enviados.clear();
+        toca("7779990001", "acepta:" + id); toca("7779990001", "acepta:" + id); assertThat(enviados).singleElement().satisfies(s -> assertThat(s.cuerpo).contains("queda contigo", "10 minutos")); toca("7779990002", "nopuede:" + id); minutos(8); assertThat(toca()).isEqualTo("Captadora Uno"); minutos(4); assertThat(toca()).isEqualTo("Guardia Dos");
+        assertThat(jdbc.queryForObject("select motivo from piloto_canalizacion", String.class)).contains("aceptó y no le escribió en 10 minutos"); enviados.clear(); toca("7779990001", "nopuede:" + id); assertThat(enviados.getFirst().cuerpo).contains("ya no está pendiente contigo"); assertThat(jdbc.queryForObject("select no_puede_en is null and aceptado_en is null from piloto_canalizacion", Boolean.class)).isTrue();
+        assertThat(eventos("FALTA_OBSERVADA")).as("de fábrica solo se anota").isEqualTo(1); assertThat(faltas()).isZero(); assertThat(aQuien).hasSize(1);
+    }
+    @Test void b02_noDisponiblePasaALaGuardiaSinFaltaYASuClienteNoSeLeQuita() {
+        ajuste("faltas_institucionales", "si"); deGuardia("Guardia Dos", "7779990002"); Asesor cap = asignado(); minutos(3); manda(); entregadas(); toca("7779990001", "nopuede:" + aviso("a.id")); assertThat(enviados.getLast().cuerpo).contains("No cuenta como falta"); minutos(3); assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(faltas()).isZero(); assertThat(eventos("FALTA") + eventos("SIN_FALTA")).isZero();
+        jdbc.update("update piloto_canalizacion set asesor_id = ?, quien = ?, motivo = 'Ya es su cliente', estado = 'ASIGNADO_EN_21ONLINE', comprobo = '21Online', turno_en = ?, asignado_en = ?, relevados = '{}', etapa21 = 'Nuevo'", cap.id, cap.nombre, java.sql.Timestamp.from(reloj.t), java.sql.Timestamp.from(reloj.t)); minutos(9); assertThat(eventos("PLAZO_VENCIDO")).isEqualTo(1); minutos(4);
+        assertThat(toca()).isEqualTo("Captadora Uno"); assertThat(eventos("PLAZO_VENCIDO")).as("a su asesor le tocan 10 minutos, no 25").isEqualTo(2); assertThat(faltas()).isZero();
+    }
+    @Test void b03_soloEsFaltaSiLeLlegoLaFichaYConTresYaNoSeLeProponeHoy() {
+        ajuste("faltas_institucionales", "si"); Asesor g = deGuardia("Guardia Dos", "7779990002"), cap = asignado(); minutos(3); manda(); minutos(30); assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(faltas()).isZero(); assertThat(eventos("SIN_FALTA")).isEqualTo(1);
+        loTiene(g, "Nuevo"); for (int i = 0; i < 45; i++) { minutos(1); manda(); entregadas(); } assertThat(faltas()).isEqualTo(1); assertThat(jdbc.queryForObject("select evidencia || cuenta || asesor_id from falta", String.class)).isEqualTo("WhatsApp marcó la ficha como entregadatrue" + g.id);
+        for (int i = 0; i < 2; i++) jdbc.update("insert into falta(asesor_id, caso_id, fecha, en, cuenta, motivo) values (?, 1, '2026-12-16', ?, true, 'x')", cap.id, java.sql.Timestamp.from(reloj.t.minusSeconds(3600))); llegaDe(DOS, "incoming", "Hola"); ia(usa("confirmar_interes", Map.of("clave", "700003"), "entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "x"), "responder_cliente", Map.of("mensaje", "Listo."))); vueltas();
+        String de2 = "select quien from piloto_canalizacion order by id desc limit 1"; assertThat(jdbc.queryForObject(de2, String.class)).isEqualTo("Captadora Uno"); jdbc.update("insert into falta(asesor_id, caso_id, fecha, en, cuenta, motivo) values (?, 1, '2026-12-16', ?, true, 'x')", cap.id, java.sql.Timestamp.from(reloj.t.minusSeconds(3600)));
+        loTiene(null, "Nuevo"); minutos(2); assertThat(jdbc.queryForObject(de2, String.class)).isEqualTo("Guardia Dos"); motor.quitarFalta(jdbc.queryForObject("select max(id) from falta", Long.class), "Dirección"); minutos(2); assertThat(jdbc.queryForObject(de2, String.class)).isEqualTo("Captadora Uno"); assertThat(jdbc.queryForObject("select estado from asesor where id = ?", String.class, cap.id)).isEqualTo("ACTIVO");
+    }
+    @Test void b04_loDeAnocheLlegaJuntoALasNueveYCorreDesdeLasNueveYDiez() {
+        Asesor cap = listo(clave(asesor("Captadora Uno", "7770000001")), "7779990001"); de("700003", cap); a("2026-12-16T21:00"); abre(); interno(); entregaDe(UNA); entregaDe(DOS);
+        doReturn(json.valueToTree(Map.of("value", List.of(Map.of("LeadKey", "l1", "Phones", List.of(Map.of("number", UNA), Map.of("number", DOS)), "OriginalEntryTimestamp", "2026-12-16", "AssignedMemberKey", cap.externoId, "Stage", "Nuevo"))))).when(lat).leer(any()); minutos(40); assertThat(jdbc.queryForObject("select count(*) from piloto_canalizacion where turno_en is not null", Long.class)).isEqualTo(2); manda(); assertThat(enviados).isEmpty();
+        a("2026-12-17T09:00"); manda(); manda(); assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.extra.get("plantilla")).isEqualTo("lista_leads_asesor"); assertThat(s.extra.get("parametros").toString()).startsWith("[2, "); }); minutos(33); assertThat(eventos("PLAZO_VENCIDO")).as("9:33, su plazo empezó 9:10").isZero(); enviados.clear();
+        toca("7779990001", "lista:1"); assertThat(jdbc.queryForObject("select count(*) from piloto_canalizacion where aceptado_en is not null", Long.class)).isEqualTo(2); assertThat(enviados.stream().filter(s -> s.cuerpo.contains("NUEVO PROSPECTO"))).hasSize(2); minutos(4); assertThat(eventos("PLAZO_VENCIDO")).isZero(); minutos(15); assertThat(eventos("PLAZO_VENCIDO")).as("vence el primero; el segundo conserva su turno").isEqualTo(1);
+    }
+    @Test void b05_seLeRecuerdaSoloAQuienYaRecibioLaFicha() {
+        asignado(); minutos(3); int[] m = {0}; doAnswer(i -> { throw new com.jlprime.api.canal.Whatsapp.Error("Meta respondió 400", true, false, false); }).when(wa).enviar(any()); manda(); for (; m[0] < 12; m[0]++) { minutos(1); manda(); } assertThat(eventos("RECORDATORIO")).isZero();
+        jdbc.update("update salida set estado = 'ENTREGADA'"); doAnswer(i -> { enviados.add(i.getArgument(0)); return "wamid.z" + ++n; }).when(wa).enviar(any()); manda(); manda(); assertThat(plantillas()).containsExactly("recordatorio_lead"); minutos(8); manda(); assertThat(plantillas()).hasSize(2); toca("7779990001", ((Map<String, String>) enviados.getLast().extra.get("botones")).keySet().stream().filter(k -> k.startsWith("acepta")).findFirst().orElseThrow()); assertThat(eventos("ACEPTADO")).isEqualTo(1);
+    }
+    @Test void b06_conDiezComoCaptadorPasaALaGuardiaYSinGuardiaQuePuedaAQuienTieneMenos() {
+        Asesor cap = clave(asesor("Captadora Uno", "7770000001")), g = clave(asesor("Guardia Dos", "7770000002")), libre = clave(asesor("Asesora Libre", "7770000003")); de("700003", cap); guardia(g, "2026-12-16"); a("2026-12-16T11:00"); loTiene(null, "Nuevo"); abre();
+        for (int i = 0; i < 10; i++) { jdbc.update("insert into piloto_caso(conversacion_id, telefono, desde, creado_en) values (?, ?, now(), now())", "x" + i, "52777666000" + i); jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en, estado) select max(id), 0, ?, 'Captadora Uno', 'Captó el inmueble de interés confirmado', '', now(), ?, now(), 'ATENCION_HUMANA' from piloto_caso", cap.id, java.sql.Timestamp.from(reloj.t)); }
+        entregaDe(UNA); String q = "select quien from piloto_canalizacion order by id desc limit 1"; assertThat(jdbc.queryForObject(q, String.class)).isEqualTo("Guardia Dos"); jdbc.update("update asesor set recibe = false where id = ?", g.id); Lead l = new Lead(); Cliente k = new Cliente(); k.nombre = "K"; k = clientes.save(k); l.clienteId = k.id; l.canal = "WHATSAPP"; l.asesorId = cap.id; l.reparto = "ATENDIDO"; l.llegoEn = l.etapaEn = reloj.t; leads.save(l); minutos(2); assertThat(jdbc.queryForObject(q, String.class)).isEqualTo("Asesora Libre");
+    }
+    @Test void b07_siIntervieneAntesDeTerminarElPerfilLeLlegaLoQueSeSabe() {
+        Asesor una = listo(clave(asesor("Asesora Uno", "7770000001")), "7779990001"); a("2026-12-16T11:00"); jdbc.update("insert into espejo21(tipo, llave, datos, visto_en) values ('Member', ?, '{\"MemberFullName\":\"Asesora Uno\"}', now()), ('Lead', 'l1', ?::jsonb, now()) on conflict do nothing", una.externoId, "{\"Phones\":[{\"number\":\"" + UNA + "\"}],\"AssignedMemberKey\":\"" + una.externoId + "\"}");
+        try { abre(); interno(); ia(busca(3), presenta()); llegaDe(UNA, "incoming", "Casa en Palmira"); vueltas(); llegaDe(UNA, "outgoing", "Hola, soy su asesora"); vueltas(); assertThat(estado(UNA)).isEqualTo("HUMANO"); int n = aQuien.size(); manda(); manda(); assertThat(enviados).singleElement().satisfies(s -> { assertThat(s.telefono).isEqualTo("7779990001"); assertThat(s.extra.get("parametros").toString()).contains("Palmira", "Pendiente"); }); assertThat(aQuien).hasSize(n);
+        } finally { jdbc.update("delete from espejo21 where llave in ('l1', ?)", una.externoId); }
+    }
+    @Test void b08_elSegundoCaptadorSeEnteraUnaVezSinDatosDelCliente() {
+        Asesor otro = listo(clave(asesor("Captador Otro", "7770000004")), "7779990004"); de("700004", otro); asignado(); jdbc.update("update piloto_caso set perfil = perfil || '{\"confirmadas\":[\"700003\",\"700004\"]}'"); minutos(3); manda(); manda();
+        assertThat(enviados.stream().filter(s -> s.telefono.equals("7779990004"))).singleElement().satisfies(s -> { assertThat(s.extra.get("plantilla")).isEqualTo("aviso_segunda_propiedad"); assertThat(s.cuerpo).contains("700004").doesNotContain(UNA, "Cliente 0"); }); assertThat(enviados.stream().filter(s -> s.telefono.equals("7779990001"))).hasSize(1);
+    }
+    @Test void b09_aLaOficinaSeLeRecuerdaALosQuinceYALosTreinta() {
+        a("2026-12-16T11:00"); loTiene(null, "Nuevo"); jdbc.update("update piloto_control set modo = modo"); doReturn(json.readTree("{\"value\":[]}")).when(lat).leer(any()); abre(); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "x"), "responder_cliente", Map.of("mensaje", "Listo."))); llegaDe(UNA, "incoming", "Quiero un asesor"); vueltas(); assertThat(toca()).isEqualTo("Oficina"); minutos(12); assertThat(avisos("ASISTENTE_PLAZO")).isZero(); minutos(10); assertThat(avisos("ASISTENTE_PLAZO")).isEqualTo(1); minutos(40); assertThat(avisos("ASISTENTE_PLAZO")).isEqualTo(2); assertThat(abiertas()).isEqualTo(1); minutos(30); assertThat(avisos("ASISTENTE_PLAZO")).isEqualTo(2);
     }
     @Test void p09_direccionAdministraElWhatsappSinRepetirloNiMandarSinValidar() throws Exception {
         var jefe = new com.jlprime.api.modelo.Usuario(); jefe.id = 1L; jefe.nombre = "Dirección"; jefe.rol = "DIRECCION"; Asesor una = asesor("Asesora Uno", "7770000001"), dos = asesor("Asesora Dos", "7770000002"); String ruta = "/api/v1/asesores/" + una.id;

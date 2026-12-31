@@ -32,8 +32,9 @@ public class Reportes {
     /** El mismo contenido para guardar y para la plantilla de WhatsApp. */
     private record Escrito(String plantilla, List<String> datos, String texto, Map<String, Object> cifras, List<Long> casos) { }
 
-    private final Repos.Reportes reportes; private final Repos.Salidas salidas; private final OpenAi ia; private final Datos d; private final JdbcTemplate jdbc; private final ObjectMapper json; private final TransactionTemplate tx; private final Config.Whatsapp wa;
-    public Reportes(Repos.Reportes reportes, Repos.Salidas salidas, OpenAi ia, Datos d, JdbcTemplate jdbc, ObjectMapper json, TransactionTemplate tx, Config cfg) {
+    private final Repos.Reportes reportes; private final Repos.Salidas salidas; private final OpenAi ia; private final Datos d; private final JdbcTemplate jdbc; private final ObjectMapper json; private final TransactionTemplate tx; private final Config.Whatsapp wa; private final com.jlprime.api.piloto.Permiso permiso;
+    public Reportes(Repos.Reportes reportes, Repos.Salidas salidas, OpenAi ia, Datos d, JdbcTemplate jdbc, ObjectMapper json, TransactionTemplate tx, Config cfg, com.jlprime.api.piloto.Permiso permiso) {
+        this.permiso = permiso;
         this.reportes = reportes; this.salidas = salidas; this.ia = ia; this.d = d; this.jdbc = jdbc; this.json = json; this.tx = tx; this.wa = cfg.whatsapp();
     }
 
@@ -47,6 +48,7 @@ public class Reportes {
     private void corte(String tipo, LocalDate hoy, LocalDateTime de, LocalDateTime a) {
         try { tx.executeWithoutResult(s -> {
             Escrito e = tipo.equals("MANANA") ? noche(hoy, de, a) : dia(de, a);
+            var inst = institucional(ts(de), ts(a)); if (!inst.isEmpty()) { String mas = "\n\nWhatsApp de la oficina (asistente comercial)\n" + llano(inst); var m = new LinkedHashMap<>(e.cifras); m.putAll(inst); e = new Escrito(e.plantilla, e.datos, e.texto.endsWith(FIRMA) ? e.texto.substring(0, e.texto.length() - FIRMA.length()) + mas + FIRMA : e.texto + mas, m, e.casos); }
             Reporte r = nuevo(tipo, de, a); r.texto = e.texto; r.cifras = e.cifras; r.casos = e.casos;
             long perdidos = n("select count(*) from entrada where clase = 'MENSAJE' and estado <> 'HECHA' and recibida_en >= ? and recibida_en < ?", ts(de), ts(a));
             boolean piloto = !wa.solo().isEmpty();
@@ -70,7 +72,8 @@ public class Reportes {
     /** Cada minuto: las alertas urgentes nuevas, juntas en un solo mensaje y como mucho uno cada cinco minutos. Siguen en el CRM hasta que alguien las resuelva. */
     public void alertas() {
         tx.executeWithoutResult(s -> {
-            d.cerrojo(); Timestamp ahora = Timestamp.from(d.reloj.ahora());
+            d.cerrojo(); if (ia.ahorro()) d.alertaDelDia("IA_POR_TOPAR", "OpenAI ya lleva 80 % de su gasto autorizado (hoy " + ia.gastoHoy().setScale(2, java.math.RoundingMode.HALF_UP) + " de " + ia.topeDia() + " USD; en el mes " + ia.gastoMes().setScale(2, java.math.RoundingMode.HALF_UP) + " de " + ia.topeMes() + "). Al llegar al tope el asistente deja de contestar y pasa a una persona.");
+            Timestamp ahora = Timestamp.from(d.reloj.ahora());
             List<Map<String, Object>> nuevas = jdbc.queryForList("select a.id, a.texto, c.nombre from alerta a left join lead l on l.id = a.lead_id left join cliente c on c.id = l.cliente_id where a.urgente and not a.resuelta and a.avisada_en is null and a.tipo <> 'ALERTA_NO_SALIO' and not coalesce(c.prueba, false) order by a.id");
             if (nuevas.isEmpty()) return;
             Collection<String> van = destinos();
@@ -179,7 +182,17 @@ public class Reportes {
         m.put("Esperan atención ahora", n("select count(*) from lead" + real + "where reparto <> 'ATENDIDO' and etapa not in ('GANADO','PERDIDO')"));
         m.put("Interés alto sin cerrar", n("select count(*) from lead" + real + "where temperatura = 'CALIENTE' and etapa not in ('GANADO','PERDIDO')"));
         m.put("Alertas urgentes abiertas", n("select count(*) from alerta z join lead l on l.id = z.lead_id join cliente c on c.id = l.cliente_id and not c.prueba where z.urgente and not z.resuelta"));
-        return m;
+        m.putAll(institucional(x, y)); return m;
+    }
+    /** Lo del número institucional: sin ensayos ni el teléfono de prueba, y sin nombres de clientes. Lo que solo se propuso no se cuenta como hecho. Vacío si no hubo nada. */
+    private Map<String, Object> institucional(Timestamp x, Timestamp y) {
+        String mio = " join piloto_caso c on c.id = %s.caso_id and not c.simulado where %s.%s >= ? and %s.%s < ? and c.telefono is distinct from ?", ev = "select count(distinct e.caso_id) from piloto_evento e" + mio.formatted("e", "e", "en", "e", "en") + " and e.tipo = ";
+        String yo = permiso.telefono(); Map<String, Object> m = new LinkedHashMap<>(); m.put("Clientes que escribieron a la oficina", n("select count(distinct p.caso_id) from piloto_mensaje p" + mio.formatted("p", "p", "en", "p", "en") + " and p.autor = 'CLIENTE'", x, y, yo));
+        m.put("Contestó el asistente", n("select count(distinct p.caso_id) from piloto_mensaje p" + mio.formatted("p", "p", "en", "p", "en") + " and p.autor = 'BOT'", x, y, yo)); m.put("Entregados a una persona, ya perfilados", n(ev + "'ENTREGA'", x, y, yo)); m.put("Contestó una persona", n("select count(distinct p.caso_id) from piloto_mensaje p" + mio.formatted("p", "p", "en", "p", "en") + " and p.autor = 'PERSONA'", x, y, yo));
+        m.put("21Online los dio a quien tocaba", n("select count(distinct e.caso_id) from piloto_evento e" + mio.formatted("e", "e", "en", "e", "en") + " and e.tipo in ('ASIGNACION_CONFIRMADA','REASIGNACION_CONFIRMADA')", x, y, yo)); m.put("Se venció el plazo", n(ev + "'PLAZO_VENCIDO'", x, y, yo)); m.put("Avisaron que no podían", n(ev + "'NO_DISPONIBLE'", x, y, yo)); m.put("Faltas observadas, sin contar", n(ev + "'FALTA_OBSERVADA'", x, y, yo));
+        m.put("Fichas entregadas a asesores", n("select count(*) from aviso_asesor a join salida s on s.id = a.salida_id" + mio.formatted("a", "a", "en", "a", "en") + " and s.estado in ('ENTREGADA','LEIDA')", x, y, yo)); m.put("Fichas que no salieron", n("select count(*) from aviso_asesor a left join salida s on s.id = a.salida_id" + mio.formatted("a", "a", "en", "a", "en") + " and (s.id is null or s.estado in ('FALLIDA','CANCELADA','SIN_CANAL'))", x, y, yo));
+        var min = jdbc.queryForObject("select round(avg(extract(epoch from t.resp - k.turno_en) / 60))::bigint from piloto_canalizacion k join lateral (select min(p.en) resp from piloto_mensaje p where p.caso_id = k.caso_id and p.autor = 'PERSONA' and p.en >= k.turno_en) t on t.resp is not null" + mio.formatted("k", "k", "turno_en", "k", "turno_en"), Long.class, x, y, yo); if (min != null) m.put("Minutos promedio de la asesora en contestar", min);
+        return m.values().stream().allMatch(v -> v.equals(0L)) ? Map.of() : m;
     }
     private long n(String q, Object... p) { return jdbc.queryForObject(q, Long.class, p); }
     static String llano(Map<String, Object> c) { StringBuilder s = new StringBuilder(); c.forEach((k, v) -> s.append(k).append(": ").append(v).append(".\n")); return s.toString().strip(); }

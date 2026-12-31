@@ -7,9 +7,9 @@ import java.util.UUID;
 
 @Entity public class Falta {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
-    public Long asesorId, leadId;
+    public Long asesorId, leadId, casoId;
     public LocalDate fecha;
     public Instant en;
     public boolean cuenta, quitada;
-    public String motivo;
+    public String motivo, evidencia;
 }

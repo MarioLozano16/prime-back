@@ -105,6 +105,11 @@ public class Datos {
         Salida s = salida(l, telefono(a), "TEXTO", !a.prueba && guardia().isPresent() ? "*Para " + a.nombre + "*\n" + cuerpo : cuerpo, "INFORMATIVO", null, true, 30);
         s.para = "ASESOR"; s.asesorId = a.id; salidas.save(s);
     }
+    /** Por el número interno, al WhatsApp que validó Dirección. Se vuelve a revisar antes de salir. */
+    public Salida alInterno(Asesor a, String plantilla, java.util.List<String> parametros, String cuerpo) {
+        Salida s = new Salida(); s.para = "ASESOR"; s.asesorId = a.id; s.telefono = a.whatsapp; s.tipo = "PLANTILLA"; s.cuerpo = cuerpo; s.uso = com.jlprime.api.piloto.Avisos.USO; s.extra = Map.of("plantilla", plantilla, "parametros", parametros); s.automatica = true;
+        s.creadaEn = s.noAntes = reloj.ahora(); s.venceEn = s.creadaEn.plusSeconds(3600); return salidas.saveAndFlush(s);
+    }
     /** Lo que escribió el cliente mientras lo atiende una persona, a su asesor. Fuera de sus 24 horas va como plantilla. */
     public void reenviar(Lead l, Asesor a, Cliente c, String texto) {
         String t = texto.replaceAll("\\s+", " ").strip(), dice = "«" + (t.length() <= 500 ? t : t.substring(0, 499) + "…") + "»";

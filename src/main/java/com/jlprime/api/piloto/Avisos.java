@@ -20,8 +20,10 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class Avisos {
     public static final String USO = "FICHA"; private static final Duration QUIETO = Duration.ofMinutes(2), ENTRE = Duration.ofMinutes(10), ABIERTA = Duration.ofHours(24); private static final int CAMBIOS = 3, PDFS = 3;
-    static final Map<String, String> PLANTILLAS = Map.of("ASIGNACION", "ficha_prospecto_asignado", "REASIGNACION", "ficha_prospecto_guardia", "ACTUALIZACION", "ficha_prospecto_cambio");
-    private static final Map<String, String> TITULOS = Map.of("ASIGNACION", "*NUEVO PROSPECTO ASIGNADO*", "REASIGNACION", "🔄 *PROSPECTO REASIGNADO — GUARDIA*", "ACTUALIZACION", "*CAMBIOS EN TU PROSPECTO*");
+    static final Map<String, String> PLANTILLAS = Map.of("ASIGNACION", "ficha_prospecto_asignado", "REASIGNACION", "ficha_prospecto_guardia", "ACTUALIZACION", "ficha_prospecto_cambio", "PARCIAL", "ficha_prospecto_asignado");
+    /** Con «Acepto» y «No disponible». Mientras Meta las revisa salen las de arriba, y los botones van al abrir la ficha. */
+    static final Map<String, String> CON_BOTONES = Map.of("ASIGNACION", "ficha_prospecto_asignado_v2", "REASIGNACION", "ficha_prospecto_guardia_v2");
+    private static final Map<String, String> TITULOS = Map.of("ASIGNACION", "*NUEVO PROSPECTO ASIGNADO*", "REASIGNACION", "🔄 *PROSPECTO REASIGNADO — GUARDIA*", "ACTUALIZACION", "*CAMBIOS EN TU PROSPECTO*", "PARCIAL", "*LO QUE SE SABE DE TU PROSPECTO*");
     private static final Set<String> SUYO = Set.of("ASIGNADO_EN_21ONLINE", "NOTIFICACION_ENVIADA", "NOTIFICACION_CONFIRMADA");
     private record Media(String id, Instant hasta) { }
     private final JdbcTemplate jdbc; private final Piloto piloto; private final Canalizador canalizador; private final Simulador simulador; private final Permiso permiso; private final Repos.Asesores asesores; private final Repos.Salidas salidas; private final Repos.Propiedades propiedades;
@@ -38,17 +40,53 @@ public class Avisos {
     public void encender(boolean si) { if (si && falta() != null) throw new IllegalArgumentException(falta()); jdbc.update("update piloto_control set fichas_desde = ?", si ? Piloto.ts(d.reloj.ahora()) : null); }
 
     // ---------- Lo que toca avisar ----------
-    private record Toca(long caso, int prueba, Long asesor, String estado, String motivo, int relevos) { }
-    private static final String TOCA = "select k.caso_id, k.prueba, k.asesor_id, k.estado, k.motivo, cardinality(k.relevados) relevos from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id and c.prueba = k.prueba where ";
-    private static Toca toca(java.sql.ResultSet r, int i) throws java.sql.SQLException { return new Toca(r.getLong("caso_id"), r.getInt("prueba"), (Long) r.getObject("asesor_id"), r.getString("estado"), r.getString("motivo"), r.getInt("relevos")); }
+    private record Toca(long caso, int prueba, Long asesor, String estado, String motivo, int relevos, Instant asignado) { }
+    private static final String TOCA = "select k.caso_id, k.prueba, k.asesor_id, k.estado, k.motivo, cardinality(k.relevados) relevos, k.asignado_en from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id and c.prueba = k.prueba where ";
+    private static Toca toca(java.sql.ResultSet r, int i) throws java.sql.SQLException { return new Toca(r.getLong("caso_id"), r.getInt("prueba"), (Long) r.getObject("asesor_id"), r.getString("estado"), r.getString("motivo"), r.getInt("relevos"), r.getTimestamp("asignado_en") == null ? null : r.getTimestamp("asignado_en").toInstant()); }
     public void vuelta() {
         Instant desde = desde(); if (desde == null || falta() != null || piloto.paro() || !Horario.abierto(d.reloj.mx())) return;        // de noche espera: a las 9:00 sale si todavía le toca
-        for (Toca t : jdbc.query(TOCA + "not c.simulado and c.estado = 'ENTREGADO' and k.asesor_id is not null and k.asignado_en >= ? and k.estado = any(?) order by k.asignado_en limit 50", Avisos::toca, Piloto.ts(desde), SUYO.toArray(String[]::new)))
-            try { uno(t); } catch (RuntimeException e) { org.slf4j.LoggerFactory.getLogger(Avisos.class).error("Ficha a asesor: falló un caso: {}", e.getClass().getSimpleName()); }
+        List<Toca> tocan = jdbc.query(TOCA + "not c.simulado and c.estado = 'ENTREGADO' and k.asesor_id is not null and k.asignado_en >= ? and k.estado = any(?) order by k.asignado_en limit 50", Avisos::toca, Piloto.ts(desde), SUYO.toArray(String[]::new));
+        // Lo que se juntó con la oficina cerrada llega en un solo mensaje por persona, en orden.
+        tocan.stream().filter(t -> !Horario.abierto(t.asignado.atZone(Horario.ZONA)) && !Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from aviso_asesor where caso_id = ? and prueba = ? and asesor_id = ? and tipo <> 'COORDINAR')", Boolean.class, t.caso, t.prueba, t.asesor))).collect(Collectors.groupingBy(Toca::asesor, LinkedHashMap::new, Collectors.toList())).values().stream().filter(x -> x.size() > 1).forEach(x -> bien(() -> lista(x)));
+        for (Toca t : tocan) bien(() -> uno(t)); for (var e : canalizador.esperando()) bien(() -> recuerda(e));
+        // Una persona contestó antes de que terminara el perfil: a quien 21Online lo tiene le sirve lo que ya se sabe.
+        for (Long id : jdbc.queryForList("select c.id from piloto_caso c where not c.simulado and c.estado = 'HUMANO' and c.telefono is distinct from ? and c.humano_en >= ? and (c.perfil ?? 'operacion' or c.perfil ?? 'zonas' or c.perfil ?? 'confirmadas') and not exists (select 1 from aviso_asesor a where a.caso_id = c.id and a.prueba = c.prueba and a.salida_id is not null and a.tipo <> 'COORDINAR') order by c.humano_en limit 20", Long.class, permiso.telefono(), Piloto.ts(d.reloj.ahora().minus(PARCIAL).isAfter(desde) ? d.reloj.ahora().minus(PARCIAL) : desde))) bien(() -> parcial(id));
+    }
+    private static void bien(Runnable x) { try { x.run(); } catch (RuntimeException e) { org.slf4j.LoggerFactory.getLogger(Avisos.class).error("Ficha a asesor: falló un caso: {}", e.getClass().getSimpleName()); } }
+    private static final Duration PARCIAL = Duration.ofHours(1);
+    private void parcial(long id) { Piloto.Caso c = piloto.caso(id); Asesor a = tieneEn21(c); if (a != null) crea(c, parcial(c, a.id), "PARCIAL", huella(c), 0, "sistema"); }
+    private static Toca parcial(Piloto.Caso c, Long asesor) { return new Toca(c.id(), c.prueba(), asesor, "ATENCION_HUMANA", "21Online", 0, null); }
+    private Asesor tieneEn21(Piloto.Caso c) { Object k = canalizador.en21(c.telefono()).get("clave"); return k == null ? null : asesores.findAll().stream().filter(a -> !a.prueba && k.equals(a.externoId)).findFirst().orElse(null); }
+    private void lista(List<Toca> ts) {
+        Asesor a = asesores.findById(ts.getFirst().asesor).orElseThrow(); if (impide(a) != null || !wa.aprobada("lista_leads_asesor")) return;        // va cada uno por su lado, con su error si lo hay
+        tx.executeWithoutResult(z -> {
+            var ids = new ArrayList<Long>(); var nombres = new ArrayList<String>(); Instant ya = d.reloj.ahora();
+            for (Toca t : ts) { Piloto.Caso c = piloto.caso(t.caso); if (deDireccion(c)) continue; var x = jdbc.queryForList("insert into aviso_asesor(caso_id, prueba, asesor_id, tipo, huella, quien, en) values (?,?,?,?,?,'sistema',?) on conflict do nothing returning id", Long.class, t.caso, t.prueba, t.asesor, t.relevos > 0 ? "REASIGNACION" : "ASIGNACION", huella(c), Piloto.ts(ya)); if (!x.isEmpty()) { ids.add(x.getFirst()); nombres.add(nombre(c)); } }
+            if (ids.isEmpty()) return; String n = limpio(String.join(", ", nombres), 200);
+            Salida s = pon(ids.getFirst(), a.whatsapp, a, "PLANTILLA", "Tienes " + ids.size() + " clientes de anoche: " + n + ". Atiéndelos en ese orden; tienes 10 minutos para cada uno.", Map.of("plantilla", "lista_leads_asesor", "parametros", List.of("" + ids.size(), n), "botones", Map.of("lista:" + ids.getFirst(), "Acepto los leads")), 720);
+            for (Long id : ids) jdbc.update("update aviso_asesor set salida_id = ?, telefono = ? where id = ?", s.id, a.whatsapp, id);
+        });
+    }
+    private static String nombre(Piloto.Caso c) { Object n = c.perfil().get("nombre"); return limpio(n != null ? n.toString() : c.contacto() != null ? c.contacto() : "termina en " + c.telefono().substring(c.telefono().length() - 4), 40); }
+    /** Solo a quien ya recibió la ficha y no ha contestado. Si 21Online o el cliente ya se movieron, no sale. */
+    private void recuerda(Canalizador.Entrega e) {
+        var p = canalizador.corre(e); int tocan = (int) Arrays.stream(d.numeros(e.motivo().equals(Simulador.CAPTO) ? "captador_recordatorios" : "guardia_recordatorios")).filter(m -> p.van() >= m).count(); if (tocan <= e.recordatorios() || p.van() >= p.total()) return;
+        Long id = jdbc.queryForList("select a.id from aviso_asesor a join salida s on s.id = a.salida_id where a.caso_id = ? and a.prueba = ? and a.asesor_id = ? and a.tipo in ('ASIGNACION','REASIGNACION') and s.estado in ('ENVIADA','ENTREGADA','LEIDA') order by a.id desc limit 1", Long.class, e.caso(), e.prueba(), e.asesorId()).stream().findFirst().orElse(null); Asesor a = asesores.findById(e.asesorId()).orElseThrow();
+        if (id == null || impide(a) != null || !wa.aprobada("recordatorio_lead") || jdbc.update("update piloto_canalizacion set recordatorios = ? where id = ? and recordatorios < ?", tocan, e.id(), tocan) == 0) return; String n = nombre(piloto.caso(e.caso())); long quedan = p.total() - p.van();
+        pon(id, a.whatsapp, a, "PLANTILLA", n + " sigue esperando. Quedan " + quedan + " minutos.", Map.of("plantilla", "recordatorio_lead", "parametros", List.of(n, "" + quedan), "botones", botones(id)), 5); piloto.evento(e.caso(), "RECORDATORIO", "Se le recordó a " + a.nombre + ": quedan " + quedan + " minutos");
+    }
+    private static Map<String, String> botones(long id) { return Map.of("acepta:" + id, "Acepto el lead", "nopuede:" + id, "No disponible"); }
+    /** Le interesó también una propiedad que captó otra persona: se entera, sin datos del cliente. */
+    private void coordina(Piloto.Caso c, Toca t) {
+        if (t.relevos > 0 || deDireccion(c) || !wa.aprobada("aviso_segunda_propiedad")) return;
+        for (Propiedad p : simulador.confirmadas(c)) {
+            Asesor a = p.captadorId == null || p.captadorId.equals(t.asesor) ? null : asesores.findById(p.captadorId).orElse(null); if (a == null || a.prueba || impide(a) != null) continue; String k = Recomendador.clave(p);
+            tx.executeWithoutResult(z -> { var x = jdbc.queryForList("insert into aviso_asesor(caso_id, prueba, asesor_id, tipo, huella, quien, en) values (?,?,?,'COORDINAR',?,'sistema',?) on conflict do nothing returning id", Long.class, c.id(), t.prueba, a.id, k, Piloto.ts(d.reloj.ahora())); if (!x.isEmpty()) jdbc.update("update aviso_asesor set salida_id = ?, telefono = ? where id = ?", d.alInterno(a, "aviso_segunda_propiedad", List.of(k), "Un cliente que ya tiene asesor preguntó también por tu propiedad " + k + ". Lo atiende su mismo asesor.").id, a.whatsapp, x.getFirst()); });
+        }
     }
     private void uno(Toca t) {
-        Piloto.Caso c = piloto.caso(t.caso); String huella = huella(c), tipo = t.relevos > 0 ? "REASIGNACION" : "ASIGNACION"; Instant ya = d.reloj.ahora();
-        var antes = jdbc.queryForList("select tipo, huella, en, salida_id from aviso_asesor where caso_id = ? and prueba = ? and asesor_id = ? order by id desc", t.caso, t.prueba, t.asesor);
+        Piloto.Caso c = piloto.caso(t.caso); coordina(c, t); String huella = huella(c), tipo = t.relevos > 0 ? "REASIGNACION" : "ASIGNACION"; Instant ya = d.reloj.ahora();
+        var antes = jdbc.queryForList("select tipo, huella, en, salida_id from aviso_asesor where caso_id = ? and prueba = ? and asesor_id = ? and tipo <> 'COORDINAR' order by id desc", t.caso, t.prueba, t.asesor);
         var sinSalir = antes.stream().filter(x -> x.get("salida_id") == null).findFirst().orElse(null);
         if (sinSalir != null) tipo = (String) sinSalir.get("tipo");       // faltaba algo (validarlo, la plantilla): sale en cuanto se arregla
         else if (!antes.isEmpty()) {
@@ -78,17 +116,18 @@ public class Avisos {
             jdbc.update("insert into aviso_asesor(caso_id, prueba, asesor_id, tipo, huella, reenvio, quien, en) values (?,?,?,?,?,?,?,?) on conflict do nothing", c.id(), t.prueba, t.asesor, tipo, huella, reenvio, quien, Piloto.ts(d.reloj.ahora()));
             var f = jdbc.queryForList("select id, error from aviso_asesor where caso_id = ? and prueba = ? and asesor_id is not distinct from ? and tipo = ? and huella = ? and reenvio = ? and salida_id is null for update", c.id(), t.prueba, t.asesor, tipo, huella, reenvio).stream().findFirst().orElse(null); if (f == null) return null; long id = (Long) f.get("id");
             Asesor a = t.asesor == null ? null : asesores.findById(t.asesor).orElseThrow(); String tel = deDireccion(c) ? diez(permiso.telefono()) : a == null ? null : a.whatsapp, no = deDireccion(c) ? null : impide(a);
-            boolean libre = no == null && abierta(tel); if (no == null && !libre && !wa.aprobada(PLANTILLAS.get(tipo))) no = "Meta todavía no aprueba la plantilla «" + PLANTILLAS.get(tipo) + "»";
+            boolean libre = no == null && abierta(tel), conBotones = CON_BOTONES.containsKey(tipo) && wa.aprobada(CON_BOTONES.get(tipo)); String plantilla = conBotones ? CON_BOTONES.get(tipo) : PLANTILLAS.get(tipo); if (no == null && !libre && !wa.aprobada(plantilla)) no = "Meta todavía no aprueba la plantilla «" + plantilla + "»";
             if (no != null) { if (!no.equals(f.get("error"))) { jdbc.update("update aviso_asesor set error = ? where id = ?", no, id); d.urgente("ASISTENTE_FICHA", "No salió la ficha de un prospecto para " + (a == null ? "su asesor" : a.nombre) + ": " + no + "."); } return no; }
             var x = campos(c, t, tipo); Salida s;
-            if (libre) { s = pon(id, tel, a, "TEXTO", completa(x, tipo), Map.of(), 720); adjuntos(id, tel, a, c); }
-            else s = pon(id, tel, a, "PLANTILLA", corta(x, tipo), Map.of("plantilla", PLANTILLAS.get(tipo), "parametros", parametros(x), "botones", Map.of("ficha:" + id, "Ver ficha completa")), 720);
+            if (libre) { s = pon(id, tel, a, "TEXTO", completa(x, tipo), Map.of(), 720); adjuntos(id, tel, a, c); pregunta(id, tel, a, tipo); }
+            else { var b = new HashMap<String, String>(conBotones ? botones(id) : Map.of()); b.put("ficha:" + id, "Ver ficha completa"); s = pon(id, tel, a, "PLANTILLA", corta(x, tipo), Map.of("plantilla", plantilla, "parametros", parametros(x), "botones", b), 720); }
             jdbc.update("update aviso_asesor set salida_id = ?, telefono = ?, error = null, en = ?, completa_en = ? where id = ?", s.id, tel, Piloto.ts(d.reloj.ahora()), libre ? Piloto.ts(d.reloj.ahora()) : null, id); return null;
         });
     }
     private Salida pon(long aviso, String tel, Asesor a, String tipo, String cuerpo, Map<String, Object> extra, int venceMin) {
         var s = new Salida(); var x = new HashMap<String, Object>(extra); x.put("aviso", aviso); s.para = "ASESOR"; s.telefono = tel; s.asesorId = a == null ? null : a.id; s.tipo = tipo; s.cuerpo = cuerpo; s.uso = USO; s.extra = x; s.automatica = true; s.creadaEn = d.reloj.ahora(); s.noAntes = s.creadaEn; s.venceEn = s.creadaEn.plusSeconds(venceMin * 60L); return salidas.saveAndFlush(s);
     }
+    private void pregunta(long id, String tel, Asesor a, String tipo) { if (CON_BOTONES.containsKey(tipo)) pon(id, tel, a, "BOTONES", "¿Puedes atenderlo?", Map.of("botones", botones(id)), 720); }
     /** Solo las que eligió, no lo que se le mostró. */
     private void adjuntos(long aviso, String tel, Asesor a, Piloto.Caso c) { for (Propiedad p : simulador.confirmadas(c).stream().limit(PDFS).toList()) pon(aviso, tel, a, "DOCUMENTO", p.titulo + ". Clave " + Recomendador.clave(p), Map.of("propiedad", p.id, "nombre", Ficha.nombre(p)), 720); }
 
@@ -104,9 +143,14 @@ public class Avisos {
     }
     /** Se vuelve a validar justo antes de cada envío. */
     public String impedimento(Salida s) {
-        if (desde() == null) return "Las fichas a asesores están apagadas"; if (falta() != null) return falta(); if (piloto.paro()) return "Está puesto el paro de emergencia"; if (s.extra == null || s.extra.get("aviso") == null) return null;      // el recordatorio de usar Omnicanal
-        var f = jdbc.queryForList("select caso_id, prueba, asesor_id, quien, completa_en from aviso_asesor where id = ?", ((Number) s.extra.get("aviso")).longValue()).stream().findFirst().orElse(null); if (f == null) return "Ya no existe esa ficha"; Piloto.Caso c = piloto.caso((Long) f.get("caso_id"));
+        if (desde() == null) return "Las fichas a asesores están apagadas"; if (falta() != null) return falta(); if (piloto.paro()) return "Está puesto el paro de emergencia"; if (s.extra == null || s.extra.get("aviso") == null) { Asesor a = s.asesorId == null ? null : asesores.findById(s.asesorId).orElse(null); return a == null || "TEXTO".equals(s.tipo) ? null : impide(a) != null ? impide(a) : a.whatsapp.equals(s.telefono) ? null : "Cambió el WhatsApp de " + a.nombre; }
+        var fs = jdbc.queryForList("select caso_id, prueba, asesor_id, tipo, quien, completa_en from aviso_asesor where id = ? or salida_id = ? order by id", ((Number) s.extra.get("aviso")).longValue(), s.id); if (fs.isEmpty()) return "Ya no existe esa ficha";
+        var no = fs.stream().map(f -> Optional.ofNullable(impedimento(s, f))).toList(); return no.stream().anyMatch(Optional::isEmpty) ? null : no.getFirst().get();       // la lista de la mañana sale mientras quede uno suyo
+    }
+    private String impedimento(Salida s, Map<String, Object> f) {
+        Piloto.Caso c = piloto.caso((Long) f.get("caso_id"));
         if (deDireccion(c)) return s.telefono.equals(diez(permiso.telefono())) ? null : "Cambió el teléfono de prueba"; Asesor a = asesores.findById((Long) f.get("asesor_id")).orElse(null); if (impide(a) != null) return impide(a); if (!a.whatsapp.equals(s.telefono)) return "Cambió el WhatsApp de " + a.nombre;
+        if ("PARCIAL".equals(f.get("tipo"))) return tieneEn21(c) != null && tieneEn21(c).id.equals(a.id) ? null : "Ya no está con ese asesor";
         Toca t = jdbc.query(TOCA + "c.id = ? and k.prueba = ?", Avisos::toca, c.id(), f.get("prueba")).stream().findFirst().orElse(null); return t == null || !a.id.equals(t.asesor) || !loTiene(t, c, !"sistema".equals(f.get("quien")) || f.get("completa_en") != null) ? "Ya no está pendiente con ese asesor" : null;
     }
     /** El PDF se sube una vez y se reutiliza mientras la ficha no cambie. */
@@ -120,15 +164,18 @@ public class Avisos {
     /** True: era de esto y no sigue al flujo de clientes ni al reparto. */
     public boolean recibe(String tel, String boton, String citado, String tipo) {
         if (tel == null) return false; var ya = Piloto.ts(d.reloj.ahora());
-        Long pide = !boton.matches("ficha:\\d{1,18}") ? null : jdbc.queryForList("select id from aviso_asesor where id = ? and telefono = ?", Long.class, Long.valueOf(boton.substring(6)), tel).stream().findFirst().orElse(null);
+        Long pide = !boton.matches("(ficha|acepta|nopuede|lista):\\d{1,18}") ? null : jdbc.queryForList("select id from aviso_asesor where id = ? and telefono = ?", Long.class, Long.valueOf(boton.substring(boton.indexOf(':') + 1)), tel).stream().findFirst().orElse(null);
         boolean suya = pide != null || Boolean.TRUE.equals(jdbc.queryForObject("select coalesce((select uso = 'FICHA' from salida where wa_id = ? and telefono = ?), (select uso = 'FICHA' and creada_en > ? from salida where telefono = ? and para = 'ASESOR' order by id desc limit 1), false)", Boolean.class, citado, tel, Piloto.ts(d.reloj.ahora().minus(Duration.ofDays(30))), tel));
         boolean equipo = Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor where whatsapp = ? and telefono is distinct from ?)", Boolean.class, tel, tel));
         if (!suya && !equipo) return desde() != null && ajeno(tel, tipo); if (List.of("reaction", "system").contains(tipo)) return true;
         jdbc.update("insert into aviso_contacto(telefono, escribio_en) values (?, ?) on conflict (telefono) do update set escribio_en = excluded.escribio_en", tel, ya);
-        if (pide != null) { completar(pide, tel); return true; }
+        if (pide != null) {
+            if (boton.startsWith("ficha")) completar(pide, tel); else if (boton.startsWith("nopuede")) contesta(pide, tel, false); else if (boton.startsWith("acepta")) contesta(pide, tel, true);
+            else for (Long id : jdbc.queryForList("select id from aviso_asesor where salida_id = (select salida_id from aviso_asesor where id = ?) order by id", Long.class, pide)) { contesta(id, tel, true); completar(id, tel); }
+            return true;
+        }
         if (desde() != null && jdbc.update("update aviso_contacto set contestado_en = ? where telefono = ? and (contestado_en is null or contestado_en < ?)", ya, tel, Piloto.ts(d.reloj.ahora().minus(Duration.ofHours(12)))) > 0) {
-            Salida s = new Salida(); s.para = "ASESOR"; s.telefono = tel; s.asesorId = asesores.findByTelefono(tel).map(a -> a.id).orElse(null); s.tipo = "TEXTO"; s.uso = USO; s.automatica = true; s.creadaEn = d.reloj.ahora(); s.noAntes = s.creadaEn; s.venceEn = s.creadaEn.plusSeconds(1800);
-            s.cuerpo = "Este número solo envía avisos de Salvia: lo que escribas aquí no le llega al cliente. Atiéndelo desde la Bandeja Omnicanal de 21Online."; salidas.save(s);
+            texto(tel, asesores.findByTelefono(tel).map(a -> a.id).orElse(null), "Este número solo envía avisos de Salvia: lo que escribas aquí no le llega al cliente. Atiéndelo desde la Bandeja Omnicanal de 21Online.");
         }
         return true;
     }
@@ -136,13 +183,28 @@ public class Avisos {
     private boolean ajeno(String tel, String tipo) {
         if (asesores.findByTelefono(tel).isPresent() || d.guardia().filter(tel::equals).isPresent() || List.of(d.ajuste("telefonos_equipo").split("[,\\s]+")).contains(tel)) return false; if (List.of("reaction", "system").contains(tipo)) return true; Instant ya = d.reloj.ahora();
         if (jdbc.update("insert into aviso_contacto(telefono, escribio_en, contestado_en) values (?, ?, ?) on conflict (telefono) do update set escribio_en = excluded.escribio_en, contestado_en = excluded.contestado_en where aviso_contacto.contestado_en is null or aviso_contacto.contestado_en < ?", tel, Piloto.ts(ya), Piloto.ts(ya), Piloto.ts(ya.minus(ABIERTA))) == 0) return true;
-        String i = d.ajuste("whatsapp_institucional"); Salida s = new Salida(); s.para = "ASESOR"; s.telefono = tel; s.tipo = "TEXTO"; s.uso = USO; s.automatica = true; s.creadaEn = s.noAntes = ya; s.venceEn = ya.plusSeconds(1800);
-        s.cuerpo = "Este número es de uso interno de CENTURY 21 JL Prime y no atiende solicitudes." + (i.matches("\\d{12}") ? " Con gusto le atendemos por WhatsApp en el +" + i + "." : ""); salidas.save(s); return true;
+        String i = d.ajuste("whatsapp_institucional"); texto(tel, null, "Este número es de uso interno de CENTURY 21 JL Prime y no atiende solicitudes." + (i.matches("\\d{12}") ? " Con gusto le atendemos por WhatsApp en el +" + i + "." : "")); return true;
+    }
+    /** Respuesta suelta a quien acaba de escribir; no lleva datos de ninguna ficha. */
+    private void texto(String tel, Long asesor, String cuerpo) { Salida s = new Salida(); s.para = "ASESOR"; s.telefono = tel; s.asesorId = asesor; s.tipo = "TEXTO"; s.uso = USO; s.cuerpo = cuerpo; s.automatica = true; s.creadaEn = s.noAntes = d.reloj.ahora(); s.venceEn = s.creadaEn.plusSeconds(1800); salidas.save(s); }
+    /** Vale solo para ese prospecto y mientras siga con esa persona: un botón viejo no mueve nada. */
+    private void contesta(long id, String tel, boolean acepta) {
+        var f = jdbc.queryForMap("select caso_id, prueba, asesor_id from aviso_asesor where id = ?", id); Long asesor = (Long) f.get("asesor_id"); if (asesor == null) return; Piloto.Caso c = piloto.caso((Long) f.get("caso_id")); Asesor a = asesores.findById(asesor).orElseThrow(); String n = nombre(c), dice; if (!deDireccion(c) && (impide(a) != null || !tel.equals(a.whatsapp))) return;
+        var k = jdbc.queryForList("select motivo, aceptado_en, no_puede_en, estado from piloto_canalizacion where caso_id = ? and prueba = ? and asesor_id = ? for update", c.id(), f.get("prueba"), asesor).stream().filter(x -> SUYO.contains(x.get("estado")) && ((Integer) f.get("prueba")) == c.prueba()).findFirst().orElse(null);
+        if (k == null) dice = n + " ya no está pendiente contigo: ya lo atiende alguien o le tocó a otra persona.";
+        else if (acepta ? k.get("aceptado_en") != null : k.get("no_puede_en") != null) return;       // tocó dos veces
+        else if (acepta && k.get("no_puede_en") != null) dice = "Ya habías avisado que no puedes con " + n + ": Dirección lo está pasando.";
+        else {
+            jdbc.update("update piloto_canalizacion set " + (acepta ? "aceptado_en" : "no_puede_en") + " = ? where caso_id = ? and prueba = ? and asesor_id = ?", Piloto.ts(d.reloj.ahora()), c.id(), f.get("prueba"), asesor); piloto.evento(c.id(), acepta ? "ACEPTADO" : "NO_DISPONIBLE", a.nombre + (acepta ? " aceptó al prospecto" : " avisó que no puede atenderlo; no es falta"));
+            dice = acepta ? "Listo, " + n + " queda contigo. Escríbele desde la Bandeja Omnicanal de 21Online; tienes " + d.numero("atender_minutos") + " minutos." + (Horario.abierto(d.reloj.mx()) ? "" : " Corren desde las 9:10.") : ((String) k.get("motivo")).startsWith(Simulador.SUYO) ? "Enterado. " + n + " sigue a tu nombre; Dirección decide quién te apoya." : "Enterado: " + n + " pasa a otra persona. No cuenta como falta.";
+        }
+        texto(tel, asesor, dice);
     }
     private void completar(long id, String tel) {
         if (jdbc.update("update aviso_asesor set completa_en = ? where id = ? and completa_en is null", Piloto.ts(d.reloj.ahora()), id) == 0) return;       // ya la tiene
-        var f = jdbc.queryForMap("select caso_id, prueba, asesor_id, tipo from aviso_asesor where id = ?", id); Piloto.Caso c = piloto.caso((Long) f.get("caso_id")); Toca t = jdbc.query(TOCA + "c.id = ? and k.prueba = ?", Avisos::toca, c.id(), f.get("prueba")).stream().findFirst().orElse(null); if (t == null) return;
+        var f = jdbc.queryForMap("select caso_id, prueba, asesor_id, tipo from aviso_asesor where id = ?", id); Piloto.Caso c = piloto.caso((Long) f.get("caso_id")); Toca t = "PARCIAL".equals(f.get("tipo")) ? parcial(c, (Long) f.get("asesor_id")) : jdbc.query(TOCA + "c.id = ? and k.prueba = ?", Avisos::toca, c.id(), f.get("prueba")).stream().findFirst().orElse(null); if (t == null) return;
         Asesor a = f.get("asesor_id") == null ? null : asesores.findById((Long) f.get("asesor_id")).orElse(null); String tipo = (String) f.get("tipo"); pon(id, tel, a, "TEXTO", completa(campos(c, t, tipo), tipo), Map.of(), 60); adjuntos(id, tel, a, c);
+        if (SUYO.contains(t.estado) && Boolean.TRUE.equals(jdbc.queryForObject("select not coalesce(s.extra->>'plantilla' like '%_v2' or s.extra->>'plantilla' = 'lista_leads_asesor', false) from aviso_asesor a join salida s on s.id = a.salida_id where a.id = ?", Boolean.class, id))) pregunta(id, tel, a, tipo);
     }
     private boolean abierta(String tel) { return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from aviso_contacto where telefono = ? and escribio_en > ?)", Boolean.class, tel, Piloto.ts(d.reloj.ahora().minus(ABIERTA).plusSeconds(300)))); }
 
@@ -162,7 +224,7 @@ public class Avisos {
         x.put("visita", c.cita() == null ? "No la ha pedido" : cita ? "Sin confirmar: " + renglones.getOrDefault("Visita solicitada, sin confirmar", "por acordar") : "Canceló su solicitud"); x.put("interes", Simulador.interes(c, si)); x.put("resumen", renglones.get("Resumen"));
         String falta = Simulador.falta(p), hora = cita && c.cita().get("cuando") == null ? "horario de visita" : null; x.put("falta", falta == null && hora == null ? "Ninguna" : java.util.stream.Stream.of(falta, hora).filter(Objects::nonNull).collect(Collectors.joining(", "))); x.put("siguiente", Simulador.siguiente(c, si) + " desde Omnicanal");
         // Del desempeño de otros asesores no se le dice nada.
-        x.put("motivo", t.motivo.equals(Simulador.CAPTO) ? "Eres el asesor responsable de la propiedad seleccionada" : t.motivo.startsWith("Ya es") ? "Ya era tu cliente" : t.relevos > 0 || t.motivo.contains("uardia") ? "Te corresponde por guardia" : "21Online lo muestra contigo"); return x;
+        x.put("motivo", t.motivo.equals(Simulador.CAPTO) ? "Eres el asesor responsable de la propiedad seleccionada" : t.motivo.startsWith("Ya es") ? "Ya era tu cliente" : t.motivo.startsWith("Menos") ? "Te corresponde en el reparto de la oficina" : t.relevos > 0 || t.motivo.contains("uardia") ? "Te corresponde por guardia" : "21Online lo muestra contigo"); return x;
     }
     static String limpio(String v, int max) { String s = v == null || v.isBlank() ? "Pendiente" : v.replaceAll("[\\s*_~`]+", " ").strip(); return s.length() <= max ? s : s.substring(0, max - 1).strip() + "…"; }
     /** El orden de la plantilla. Meta no acepta saltos de línea en los datos y topa el largo. */
@@ -182,7 +244,7 @@ public class Avisos {
 
     // ---------- Para Dirección ----------
     public Map<String, Object> ver() {
-        String n = wa.numero(); var plantillas = new TreeMap<String, String>(); PLANTILLAS.values().forEach(p -> plantillas.put(p, wa.estadoPlantilla(p))); var m = new LinkedHashMap<String, Object>(); m.put("desde", desde()); m.put("falta", falta()); m.put("numero", n); m.put("plantillas", plantillas);
+        String n = wa.numero(); var plantillas = new TreeMap<String, String>(); java.util.stream.Stream.of(PLANTILLAS.values(), CON_BOTONES.values(), List.of("recordatorio_lead", "lista_leads_asesor", "aviso_segunda_propiedad", "advertencia_faltas")).flatMap(Collection::stream).forEach(p -> plantillas.put(p, wa.estadoPlantilla(p))); var m = new LinkedHashMap<String, Object>(); m.put("desde", desde()); m.put("falta", falta()); m.put("numero", n); m.put("plantillas", plantillas);
         m.put("filas", jdbc.query("select a.id, a.caso_id, a.tipo, a.reenvio, a.quien, a.telefono, a.error, a.en, a.completa_en, s.estado, s.intentos, s.wa_id, s.error falla, x.nombre asesor, coalesce(c.perfil->>'nombre', c.contacto) prospecto, c.telefono cliente, c.estado seguimiento, (select min(p.en) from piloto_mensaje p where p.caso_id = c.id and p.autor = 'PERSONA' and p.en > a.en) respondio from aviso_asesor a join piloto_caso c on c.id = a.caso_id left join salida s on s.id = a.salida_id left join asesor x on x.id = a.asesor_id order by a.id desc limit 100", (r, i) -> {
             var f = new LinkedHashMap<String, Object>(); for (String k : List.of("id", "caso_id", "tipo", "reenvio", "quien", "asesor", "prospecto", "telefono", "wa_id", "intentos", "seguimiento")) f.put(k, r.getObject(k)); for (String k : List.of("en", "completa_en", "respondio")) f.put(k, r.getTimestamp(k) == null ? null : r.getTimestamp(k).toInstant());
             f.put("estado", estado(r.getString("estado"), r.getInt("intentos"))); f.put("error", r.getString("falla") != null ? r.getString("falla") : r.getString("error")); f.put("en21", canalizador.en21(r.getString("cliente")).get("nombre")); return f;

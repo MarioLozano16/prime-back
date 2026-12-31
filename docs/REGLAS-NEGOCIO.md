@@ -53,7 +53,7 @@
 | Colega: comisión 50 % | Implementada |
 | Notas de voz: se transcriben | Implementada, sin probar con audio real |
 | Piloto institucional: 3 propiedades exactas por ronda, hasta 3 rondas, y página para marcar favoritas | Probada con IA simulada |
-| Piloto institucional: recordatorios al captador a los 10 y 18, relevo a los 25 y rotación de guardia en 21Online | Probada con conexión simulada; falta la credencial |
+| Número institucional: captador 10/18/25, los demás 5/10, relevo a la guardia y luego a quien tenga menos clientes; oficina 15/30; aceptar da 10 minutos; faltas en observación | Probada; el cambio en 21Online se hace a mano |
 | Red Century 21 y EasyBroker en las opciones | Pendiente |
 | Agente de IA que conversa y usa herramientas; las reglas fijas son respaldo | Probada con IA simulada; falta OpenAI real |
 | Límite de gasto de OpenAI | Probada |

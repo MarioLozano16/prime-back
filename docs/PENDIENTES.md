@@ -8,7 +8,7 @@
 5c. Messenger, Instagram, formularios y comentarios: programados y probados con eventos ficticios (`RedesTest`). Falta conectar la página: `META_PAGINA_ID`, `META_PAGINA_TOKEN`, `META_INSTAGRAM_ID`, permisos de Meta y suscribir `messages`, `messaging_postbacks`, `leadgen` y `feed`. `REDES_RESPONDE` se queda en `false` mientras otro sistema conteste.
 5d. Escritura en 21Online; vigilancia externa que consulte `/actuator/health/operacion`.
 6. Aviso de privacidad: el piloto institucional lo manda en el primer mensaje; el número propio del bot no lo manda desde el 23-dic-2026. Dirección decide si se repone ahí. Debe decir que los mensajes se procesan con OpenAI.
-6b. Asistente comercial: ver `PILOTO-ZERNIO.md`. La API oficial de 21Online no permite cambiar al asesor: cuando no coincide con quien toca, Dirección lo mueve en el Pipeline. Falta comprobar en real que Meta apruebe las plantillas de ficha y cargar las guardias de enero.
+6b. Asistente comercial: ver `PILOTO-ZERNIO.md`. La API oficial de 21Online no permite cambiar al asesor: cuando no coincide con quien toca, Dirección lo mueve en el Pipeline. Falta: que Meta apruebe las dos plantillas con botones (`_v2`), que Dirección decida si las faltas cuentan (`faltas_institucionales`), quién sin guardia entra al reparto y cubrir los domingos de enero. Citas, seguimiento y captaciones del número institucional solo se registran como solicitud: entran con tres días hábiles sin errores y autorización de Dirección.
 7. Borrar de Render `JLPRIME_DEMO`: ya no se usa.
 8. Refresco de sesión sin margen: si se pierde esa respuesta en una red móvil, hay que volver a entrar.
 9. `/leads?todos=true` entrega hasta 5,000; falta paginar.

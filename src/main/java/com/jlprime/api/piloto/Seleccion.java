@@ -3,7 +3,7 @@ package com.jlprime.api.piloto;
 import com.jlprime.api.Config;
 import com.jlprime.api.c21.Cloudinary;
 import com.jlprime.api.modelo.*;
-import com.jlprime.api.reparto.Reloj;
+import com.jlprime.api.reparto.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.security.SecureRandom;
@@ -18,9 +18,9 @@ import tools.jackson.databind.ObjectMapper;
 /** Las opciones de una ronda, en una página sin cuenta. La llave del enlace es el único permiso: solo muestra lo público y solo guarda lo que el cliente marque; lo aplica el piloto. */
 @RestController @RequestMapping("/api/v1/seleccion")
 public class Seleccion {
-    static final Duration VIGENCIA = Duration.ofDays(15); private static final int ENVIOS = 10; private static final SecureRandom AZAR = new SecureRandom();
-    private final JdbcTemplate jdbc; private final Repos.Propiedades propiedades; private final Cloudinary fotos; private final Ficha ficha; private final Reloj reloj; private final String sitio; private final ObjectMapper json = new ObjectMapper();
-    public Seleccion(JdbcTemplate jdbc, Repos.Propiedades propiedades, Cloudinary fotos, Ficha ficha, Reloj reloj, Config cfg) { this.jdbc = jdbc; this.propiedades = propiedades; this.fotos = fotos; this.ficha = ficha; this.reloj = reloj; this.sitio = cfg.frontendUrl().replaceAll("/+$", ""); }
+    private static final int ENVIOS = 10; private static final SecureRandom AZAR = new SecureRandom();
+    private final JdbcTemplate jdbc; private final Repos.Propiedades propiedades; private final Cloudinary fotos; private final Ficha ficha; private final Reloj reloj; private final Datos d; private final String sitio; private final ObjectMapper json = new ObjectMapper();
+    public Seleccion(JdbcTemplate jdbc, Repos.Propiedades propiedades, Cloudinary fotos, Ficha ficha, Reloj reloj, Datos d, Config cfg) { this.d = d; this.jdbc = jdbc; this.propiedades = propiedades; this.fotos = fotos; this.ficha = ficha; this.reloj = reloj; this.sitio = cfg.frontendUrl().replaceAll("/+$", ""); }
     public record Respuesta(@Size(max = 3) List<Integer> favoritas, @Size(max = 3) List<Integer> descartadas, Boolean ninguna, @Size(max = 500) String comentario) { boolean nada() { return Boolean.TRUE.equals(ninguna); } }
     private record Fila(long id, long caso, int prueba, int ronda, String respuesta, int envios, boolean abierta) { }
     private record Opcion(int numero, String estado, Propiedad p) { }
@@ -28,7 +28,7 @@ public class Seleccion {
     /** Prepara la página de la ronda y devuelve su enlace. */
     String crear(Piloto.Caso c, int ronda) {
         byte[] b = new byte[24]; AZAR.nextBytes(b); String llave = Base64.getUrlEncoder().withoutPadding().encodeToString(b); Instant ya = reloj.ahora();
-        jdbc.update("insert into piloto_seleccion(caso_id, prueba, ronda, llave, vence_en, creado_en) values (?,?,?,?,?,?)", c.id(), c.prueba(), ronda, llave, Piloto.ts(ya.plus(VIGENCIA)), Piloto.ts(ya)); return sitio + "/seleccion/" + llave;
+        jdbc.update("insert into piloto_seleccion(caso_id, prueba, ronda, llave, vence_en, creado_en) values (?,?,?,?,?,?)", c.id(), c.prueba(), ronda, llave, Piloto.ts(ya.plus(Duration.ofDays(d.numero("seleccion_dias")))), Piloto.ts(ya)); return sitio + "/seleccion/" + llave;
     }
     /** El mensaje que la presenta. Lo arma el sistema con la ficha: la cantidad y los precios siempre coinciden con la página. */
     static String mensaje(String presenta, List<Propiedad> ps, List<Integer> numeros, String liga) {

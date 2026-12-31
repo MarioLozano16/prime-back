@@ -39,6 +39,8 @@ public final class Horario {
     /** Cuánto calla el bot después de que escribe una persona. Con la oficina cerrada, una hora: nadie más va a contestar. */
     public static Duration calla(ZonedDateTime t) { return abierto(t) ? Duration.ofHours(24) : Duration.ofHours(1); }
 
+    /** Desde cuándo corre un plazo: lo que cayó con la oficina cerrada empieza a las 9:10 del siguiente día que se trabaja. */
+    public static Instant reloj(Instant desde) { ZonedDateTime t = desde.atZone(ZONA); return abierto(t) ? desde : abre(t).with(RELOJ_NOCHE).toInstant(); }
     /** Minutos que corrieron con la oficina abierta: de noche los relojes se detienen. */
     public static long minutos(Instant desde, Instant hasta) {
         ZonedDateTime a = desde.atZone(ZONA), b = hasta.atZone(ZONA);

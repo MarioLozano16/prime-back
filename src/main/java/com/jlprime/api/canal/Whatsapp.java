@@ -57,13 +57,18 @@ public class Whatsapp {
                 List<?> par = (List<?>) x.getOrDefault("parametros", List.of());
                 if (!par.isEmpty()) partes.add(Map.of("type", "body", "parameters", par.stream().map(v -> Map.of("type", "text", "text", String.valueOf(v))).toList()));
                 int i = 0;
-                for (String id : botones(x).keySet())
+                for (String id : enOrden(x))
                     partes.add(Map.of("type", "button", "sub_type", "quick_reply", "index", String.valueOf(i++), "parameters", List.of(Map.of("type", "payload", "payload", id))));
                 m.put("type", "template");
                 m.put("template", Map.of("name", x.get("plantilla"), "language", Map.of("code", "es_MX"), "components", partes));
             }
         }
         return m;
+    }
+    /** La base no guarda el orden de las llaves: manda el de la plantilla, o «Acepto» llegaría con la orden de «No disponible». */
+    private static List<String> enOrden(Map<String, Object> x) {
+        List<String> orden = Plantilla.TODAS.stream().filter(p -> p.nombre().equals(x.get("plantilla"))).findFirst().map(Plantilla::botones).orElse(List.of());
+        return botones(x).entrySet().stream().sorted(Comparator.comparingInt(b -> orden.contains(b.getValue()) ? orden.indexOf(b.getValue()) : 99)).map(Map.Entry::getKey).toList();
     }
     @SuppressWarnings("unchecked") private static Map<String, String> botones(Map<String, Object> x) { return (Map<String, String>) x.getOrDefault("botones", Map.of()); }
 

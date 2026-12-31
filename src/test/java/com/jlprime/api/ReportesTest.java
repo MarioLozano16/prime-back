@@ -47,6 +47,14 @@ class ReportesTest extends Base {
         reportes.vuelta(); envia();
         assertThat(enviados.stream().filter(s -> s.para.equals("DIRECCION")).toList()).allSatisfy(s -> { assertThat(s.tipo).isEqualTo("PLANTILLA"); assertThat(s.telefono).isEqualTo("7779990001"); }).extracting(s -> s.extra.get("plantilla")).containsExactlyInAnyOrder("reporte_noche_v3", "reporte_dia_v2");
     }
+    @Test void elReporteSumaLoDelNumeroInstitucionalSinEnsayos() {
+        destino();
+        try {
+            for (boolean ensayo : new boolean[] {false, true}) { a("2026-12-21T12:00"); var en = java.sql.Timestamp.from(reloj.t); Long id = jdbc.queryForObject("insert into piloto_caso(conversacion_id, telefono, simulado, desde, creado_en) values (?, ?, ?, ?, ?) returning id", Long.class, "rep" + ensayo, ensayo ? "527770009992" : "527770009991", ensayo, en, en);
+                jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (?, 'r1', 'CLIENTE', 'Hola', ?), (?, 'r2', 'BOT', 'Buenas', ?)", id, en, id, en); jdbc.update("insert into piloto_evento(caso_id, tipo, detalle, en) values (?, 'FALTA_OBSERVADA', 'x', ?)", id, en); }
+            a("2026-12-21T20:30"); reportes.vuelta(); String t = de("NOCHE").texto; assertThat(t).contains("Clientes que escribieron a la oficina: 1.", "Contestó el asistente: 1.", "Faltas observadas, sin contar: 1.").doesNotContain("7770009991").endsWith("CENTURY 21 JL Prime · reporte automático");
+        } finally { jdbc.execute("truncate piloto_caso restart identity cascade"); }
+    }
     @Test void jornadaCompletaDel22() {
         Asesor x = asesor("Ana Uno", "7770000001"), y = asesor("Beto Dos", "7770000002"); destino();
         for (String t : List.of("2026-12-21", "2026-12-22")) { guardia(x, t); guardia(y, t); }

@@ -315,7 +315,7 @@ public class Motor {
         Asesor a = asesores.findById(f.asesorId).orElseThrow();
         long n = faltas.findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(a.id, d.reloj.mx().toLocalDate()).stream().filter(x -> x.cuenta).count();
         if (a.estado.equals("PAUSA") && n < d.numero("faltas_pausa")) { a.estado = "ACTIVO"; a.pausadoEl = null; }
-        d.evento(leads.findById(f.leadId).orElseThrow(), "ORDEN", "Se quitó una falta a " + a.nombre, autor);
+        if (f.leadId != null) d.evento(leads.findById(f.leadId).orElseThrow(), "ORDEN", "Se quitó una falta a " + a.nombre, autor);
     }
     /** Solo las de hoy: son las que cuentan para la pausa. Quedan en el historial, marcadas como quitadas. */
     public int reiniciarFaltas(Long asesorId, String autor) {
