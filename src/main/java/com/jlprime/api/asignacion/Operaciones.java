@@ -125,6 +125,7 @@ public class Operaciones {
     /** Mover al prospecto suele llevarse su conversación: se comprueba y, solo si se quedó atrás, se transfiere. */
     private void fin(Orden o, String estado, String detalle) { if (o.tipo == Tipo.REASIGNAR && estado.equals("CONFIRMADA")) pedir(Tipo.TRANSFERIR, o.objeto, Map.of("de", o.s("de"), "a", o.s("a")), Robot.QUIEN);
         if (o.tipo == Tipo.REASIGNAR && o.s("entrega") == null && (estado.equals("ERROR") || detalle.startsWith("No se hizo") || detalle.startsWith("Pasó"))) d.aviso("ROBOT_SIN_HACER", "El robot no pudo pasar un prospecto a quien le toca: " + detalle + ". Cámbienlo en el Pipeline de 21Online");
+        if (o.tipo == Tipo.TRANSFERIR && (estado.equals("ERROR") || detalle.startsWith("No se hizo") || detalle.startsWith("Pasó"))) d.aviso("ROBOT_SIN_HACER", "Un prospecto ya cambió de asesor en el Pipeline, pero su conversación no pasó con él: " + detalle + ". Transfiéranla en Omnicanal");
         jdbc.update("update robot_operacion set estado = ?, detalle = ?, apartado_hasta = null, resuelto_en = ? where id = ?", estado, detalle, ts(d.reloj.ahora()), o.id); }
 
     Map<String, Object> servicio() { return destino.estado(); }

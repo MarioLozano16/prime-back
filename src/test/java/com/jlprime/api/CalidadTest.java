@@ -142,9 +142,10 @@ class CalidadTest extends Base {
     }
     @Test void propiedadesYLoQueSoloExisteEnSalvia() {
         Propiedad x = buena("700021--656"), y = buena("700022--656"); x.captadorId = null; y.captadorId = null; propiedades.saveAll(List.of(x, y)); guarda("Property", "700021", "{'StandardStatus':'Active','ListPrice':3000000,'ListPriceCurrency':'MXN','Latitude':1,'Longitude':1,'ListAgentFullName':'Cuenta Rara'}"); guarda("Property", "700022", "{'StandardStatus':'Active','ListPrice':3000000,'ListPriceCurrency':'MXN','ListAgentKey':'m9','ListAgentFullName':'Se Fue'}");
-        guarda("Property", "700031", "{'StandardStatus':'Active','ListPrice':900000000,'ListPriceCurrency':'MXN'}"); guarda("Property", "700032", "{'StandardStatus':'Active','ListPrice':100,'ListPriceCurrency':'MXN'}"); lead("l8", "Ya Esta Alla", "7771110018", "m1", "700001", "Portal", "Nuevo");
+        guarda("Property", "700031", "{'StandardStatus':'Active','ListPrice':900000000,'ListPriceCurrency':'MXN'}"); guarda("Property", "700032", "{'StandardStatus':'Active','ListPrice':100,'ListPriceCurrency':'MXN'}"); guarda("Property", "700033", "{'StandardStatus':'Active','ListPrice':3000000,'ListPriceCurrency':'MXN'}"); lead("l8", "Ya Esta Alla", "7771110018", "m1", "700001", "Portal", "Nuevo");
         Lead copia = llega("7771110018", "Hola", null), solo = llega("7771110019", "Hola", null); jdbc.update("update lead set asesor_id = null where id in (?, ?)", copia.id, solo.id); revisa();
         assertThat(causa("PROPIEDAD_SIN_CAPTADORA", "700021--656")).isEqualTo("CAPTADORA_SIN_CLAVE"); assertThat(causa("PROPIEDAD_SIN_CAPTADORA", "700022--656")).isEqualTo("CAPTADORA_SIN_FICHA"); assertThat(causa("PROPIEDAD_SIN_UBICACION", "700022--656")).isEqualTo("DIRECCION_RESERVADA"); assertThat(causa("PROPIEDAD_FUERA_DE_SALVIA", "700031")).isEqualTo("PRECIO_SOBRE_EL_TOPE"); assertThat(causa("PROPIEDAD_FUERA_DE_SALVIA", "700032")).isEqualTo("PRECIO_DE_CAPTURA");
+        assertThat(causa("PROPIEDAD_FUERA_DE_SALVIA", "700033")).as("3 millones es un precio de venta normal").isNotIn("PRECIO_SOBRE_EL_TOPE", "PRECIO_DE_CAPTURA");
         assertThat(causa("PROSPECTO_SIN_ASESORA", "S" + copia.id)).isEqualTo("COPIA_LOCAL"); assertThat(causa("PROSPECTO_SIN_ASESORA", "S" + solo.id)).isEqualTo("SOLO_EN_SALVIA");
     }
     @Test void laReconciliacionAvisaSiSalviaSeAtrasa() {

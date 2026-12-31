@@ -7,7 +7,7 @@ services:
     volumes: ["datos:/datos"]
     restart: unless-stopped
     init: true
-    mem_limit: 4g
+    mem_limit: 3g
     pids_limit: 1000
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -27,9 +27,9 @@ public class Simulador {
     private java.sql.Date hoy() { return java.sql.Date.valueOf(d.reloj.mx().toLocalDate()); }
     /** La pausa del día sale de sus faltas: termina sola al otro día y se quita si Dirección le quita una. No toca lo que ya tiene. */
     boolean pausado(long asesor) { return d.ajuste("faltas_institucionales").equals("si") && jdbc.queryForObject("select count(*) from falta where asesor_id = ? and fecha = ? and cuenta and not quitada", Integer.class, asesor, hoy()) >= d.numero("faltas_pausa"); }
-    /** Las personas que 21Online confirmó hoy a su nombre por el WhatsApp de la oficina, sin contar este mismo caso ni las pruebas; más lo del reparto propio de Salvia. */
+    /** Las personas que 21Online confirmó hoy a su nombre por el WhatsApp de la oficina, aunque después se le haya relevado, sin contar este mismo caso ni las pruebas; más lo del reparto propio de Salvia. */
     private long hoy(long asesor, long caso, boolean captador) {
-        return (captador ? eventos.comoCaptador(asesor, d.reloj.hoy()) : eventos.recibidos(asesor, d.reloj.hoy())) + jdbc.queryForObject("select count(distinct c.telefono) from piloto_canalizacion k join piloto_caso c on c.id = k.caso_id where k.asesor_id = ? and k.caso_id <> ? and not c.simulado and c.telefono is distinct from ? and k.turno_en >= ? and (not ? or k.motivo = ?)", Long.class, asesor, caso, permiso.telefono(), Piloto.ts(d.reloj.hoy()), captador, CAPTO);
+        return (captador ? eventos.comoCaptador(asesor, d.reloj.hoy()) : eventos.recibidos(asesor, d.reloj.hoy())) + jdbc.queryForObject("select count(distinct c.telefono) from (select caso_id, asesor_id, motivo, turno_en from piloto_canalizacion union all select caso_id, asesor_id, motivo, turno_en from piloto_relevo) k join piloto_caso c on c.id = k.caso_id where k.asesor_id = ? and k.caso_id <> ? and not c.simulado and c.telefono is distinct from ? and k.turno_en >= ? and (not ? or k.motivo = ?)", Long.class, asesor, caso, permiso.telefono(), Piloto.ts(d.reloj.hoy()), captador, CAPTO);
     }
     /** Los que de verdad tiene en 21Online; los asesores no trabajan en Salvia. */
     private long abiertos(Asesor a) { return Math.max(leads.abiertosDe(a.id), a.externoId == null ? 0 : jdbc.queryForObject("select count(*) from espejo21 where tipo = 'Lead' and retirado_en is null and datos->>'AssignedMemberKey' = ? and coalesce(datos->>'Stage', '') not like 'Cerrado%'", Long.class, a.externoId)); }
@@ -57,11 +57,13 @@ public class Simulador {
     /** Lo que el cliente dijo que le interesa, en orden. Lo que solo se le mostró no cuenta. */
     public List<Propiedad> confirmadas(Piloto.Caso c) { return Recomendador.lista(c.perfil().get("confirmadas")).stream().map(propiedades::porClave).flatMap(Optional::stream).toList(); }
 
+    /** Basta con que conste en el perfil o en el motivo con que se entregó. */
+    static boolean queja(Piloto.Caso c) { return "QUEJA".equalsIgnoreCase(String.valueOf(c.perfil().get("motivo_contacto"))) || c.motivo() != null && c.motivo().startsWith("QUEJA"); }
     public Resultado decidir(Piloto.Caso c) {
-        ZonedDateTime t = d.reloj.mx(); String motivo = String.valueOf(c.perfil().get("motivo_contacto")).toUpperCase(); var antes = new ArrayList<String>(); if (!Horario.abierto(t)) antes.add("La oficina está cerrada: la entrega esperaría al " + Horario.cuandoAbre(t));
+        ZonedDateTime t = d.reloj.mx(); String motivo = queja(c) ? "QUEJA" : String.valueOf(c.perfil().get("motivo_contacto")).toUpperCase(); if (motivo.equals("NULL") && c.motivo() != null && c.motivo().startsWith("CAPTACION")) motivo = "VENDER"; String pide = motivo; var antes = new ArrayList<String>(); if (!Horario.abierto(t)) antes.add("La oficina está cerrada: la entrega esperaría al " + Horario.cuandoAbre(t));
         Previo previo = relacion(c); List<Propiedad> si = confirmadas(c); Propiedad p = si.isEmpty() ? null : si.getFirst(); Asesor cap = p == null || p.captadorId == null ? null : asesores.findById(p.captadorId).filter(a -> !a.prueba).orElse(null);
         var otros = si.stream().skip(1).map(x -> x.captadorId).filter(x -> x != null && (cap == null || !x.equals(cap.id))).distinct().map(asesores::findById).flatMap(Optional::stream).map(a -> a.nombre).toList();
-        Decision x = Decisor.decidir(new Hechos(Horario.guardias(t), List.of("INVERTIR", "DIRECCION", "QUEJA").contains(motivo) ? Solicitud.DIRECCION : List.of("VENDER", "DAR_EN_RENTA").contains(motivo) ? Solicitud.OFRECE : Solicitud.NORMAL,
+        Decision x = Decisor.decidir(new Hechos(Horario.guardias(t), List.of("INVERTIR", "DIRECCION", "QUEJA").contains(pide) ? Solicitud.DIRECCION : List.of("VENDER", "DAR_EN_RENTA").contains(pide) ? Solicitud.OFRECE : Solicitud.NORMAL,
                 new Relacion(previo.lazo, previo.quien == null ? null : persona(previo.quien, c.id()), false, previo.evidencia, List.of()), p == null ? Interes.NADA : new Interes(Casa.PROPIA, Recomendador.clave(p), p.estado, cap == null ? null : persona(cap, c.id()), otros.isEmpty() ? null : "Le interesan varias: responde quien captó la primera que confirmó; se avisaría también a " + String.join(", ", otros)),
                 Set.of(), d.calendarioCargado(false), () -> turno(t, c.id()), () -> reales().stream().map(a -> persona(a, c.id())).toList(), List.of()), new Reglas(d.numero("captador_tope_dia"), false, d.avisaTarde(t)));
         antes.addAll(x.pasos()); return new Resultado(x.asesorId(), x.quien(), x.motivo(), x.disponibilidad() != null ? x.disponibilidad() : x.que() == Que.DIRECCION ? "No aplica" : x.que() == Que.OFICINA ? "No disponible" : "Pendiente", antes);
@@ -102,6 +104,9 @@ public class Simulador {
     static String interes(Piloto.Caso c, List<Propiedad> si) { return cita(c) ? "Alto" : si.isEmpty() ? "Inicial" : "Medio"; }
     static String siguiente(Piloto.Caso c, List<Propiedad> si) { return List.of("VENDER", "DAR_EN_RENTA").contains(String.valueOf(c.perfil().get("motivo_contacto")).toUpperCase()) ? "Preparar estudio de mercado y factibilidad, y agendar visita" : cita(c) ? "Confirmar la visita" : si.isEmpty() ? "Contactar y precisar qué busca" : "Dar información y proponer visita"; }
     static String falta(Map<String, Object> p) {
+        if (List.of("VENDER", "DAR_EN_RENTA").contains(String.valueOf(p.get("motivo_contacto")).toUpperCase())) {
+            Map<?, ?> x = p.get("propietario") instanceof Map<?, ?> v ? v : Map.of(); var f = new ArrayList<String>(); if (p.get("tipo_inmueble") == null && x.get("distribucion") == null) f.add("qué inmueble es"); if (x.get("ubicacion") == null) f.add("ubicación"); if (x.get("precio_esperado") == null) f.add("precio esperado"); if (p.get("plazo") == null && x.get("urgencia") == null) f.add("plazo"); return f.isEmpty() ? null : String.join(", ", f);
+        }
         var f = new ArrayList<String>(); if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo"))) f.add("presupuesto"); if (Recomendador.lista(p.get("zonas")).isEmpty()) f.add("zona"); if (p.get("forma_pago") == null) f.add("forma de pago"); if (p.get("plazo") == null) f.add("plazo"); return f.isEmpty() ? null : String.join(", ", f);
     }
     /** Solo para el teléfono autorizado o el ensayo. Jamás para un cliente. */

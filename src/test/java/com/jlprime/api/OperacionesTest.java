@@ -166,4 +166,8 @@ class OperacionesTest extends Base {
         a("2026-12-17T09:00"); reportes.alertas(); envia(); assertThat(enviados).hasSize(2).last().satisfies(s -> { assertThat(s.telefono).isEqualTo("7779990001"); assertThat(s.cuerpo).contains("inversionista"); });
     }
     @Test void direccionPuedeApagarElAvisoNocturno() { jdbc.update("update ajuste set valor = '7779990001' where clave = 'reportes_telefonos'"); jdbc.update("update ajuste set valor = 'no' where clave = 'alertas_tecnicas'"); a("2026-12-16T23:00"); alerta("ASISTENTE_DETENIDO", "x"); reportes.alertas(); envia(); assertThat(enviados).isEmpty(); }
+    @Test void siLaConversacionNoPasaConElProspectoSeAvisa() {
+        autoriza("TRANSFERIR"); conversacion.put("l1", "m9"); doThrow(new Destino21.Error("Omnicanal no dejó transferir", false, true)).when(destino).transferir(any(), any()); pide(Operaciones.Tipo.TRANSFERIR, "l1", "de", "m9", "a", "m1"); vueltas(1);
+        assertThat(jdbc.queryForObject("select texto from alerta where tipo = 'ROBOT_SIN_HACER'", String.class)).contains("Transfiéranla en Omnicanal");
+    }
 }

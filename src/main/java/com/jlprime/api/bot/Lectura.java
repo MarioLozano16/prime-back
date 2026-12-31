@@ -44,10 +44,12 @@ public record Lectura(String tipo, String zona, BigDecimal presupuesto, String f
     static String telefono(String s) { if (s == null) return null; Matcher m = TELEFONO.matcher(LIGA.matcher(s).replaceAll(" ")); return m.find() ? Coordinador.telefono(m.group(1)) : null; }
     public static String plano(String s) { return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(); }
 
+    private static final Pattern CORTESIA = Pattern.compile("\\b(hola|buen[oa]s? (dias?|tardes|noches)|por favor|porfa(vor)?|favor|(muchas )?gracias)\\b");
     public static Lectura de(String original) {
-        String t = plano(original).strip();
-        boolean baja = t.matches("(baja|stop|cancelar suscripcion|no me escriban( mas)?|dejen de escribirme)[.! ]*")
-                || t.matches("(?s).*\\b(darme de baja|denme de baja|ya no me (envien|manden|escriban)|no me (envien|manden) mas|dejen de (enviarme|mandarme|escribirme)|no quiero recibir (mas )?mensajes)\\b.*");
+        String t = plano(original).strip(), solo = CORTESIA.matcher(t.replaceAll("[^\\p{L}\\p{N}\\s]", " ")).replaceAll(" ").replaceAll("\\s+", " ").strip();
+        // «Ya no me manden casas en Jiutepec» es un cambio de búsqueda: solo cuenta si ahí termina o si habla de mensajes.
+        boolean baja = solo.matches("(quiero (la |mi |darme de )?)?(baja|stop|cancelar suscripcion)|(ya )?no me (escriban|envien|manden|contacten|molesten)( mas| nada)*|dejen de (escribirme|enviarme|mandarme|molestarme)")
+                || t.matches("(?s).*\\b(darme de baja|denme de baja|deme de baja|ya no me escriban|dejen de escribirme|(no me (envien|manden)|dejen de (enviarme|mandarme)|no quiero recibir) (mas )?(mensajes|whatsapps?|informacion|publicidad))\\b.*");
         boolean queja = t.matches("(?s).*\\b(queja|quejarme|denuncia|denunciar|me robaron|me enganaron|demanda|profeco|fraude|estafa|pesimo servicio|mal servicio)\\b.*");
         boolean gerencia = t.matches("(?s).*\\b(gerente|el dueno de la inmobiliaria|director|encargado)\\b.*");
         boolean colega = t.matches("(?s).*\\b(soy (asesor|asesora|broker|colega|agente inmobiliari[oa])|comparten? comision|compartes comision)\\b.*");

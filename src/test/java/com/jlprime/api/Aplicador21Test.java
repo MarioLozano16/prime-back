@@ -72,4 +72,8 @@ class Aplicador21Test extends Base {
         persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656")).satisfies(p -> { assertThat(p.precioOculto).isTrue(); assertThat(p.precioOcultoDe).isEqualTo("SIN_DATO"); assertThat(p.precio).isEqualByComparingTo("3500000"); });
         jdbc.update("update propiedad set precio_oculto = false, precio_oculto_de = 'PERSONA'"); casa("700001", "m1", "Ana Uno", 3600000, 1); aplicador.aplicar(listo); assertThat(de("700001--656")).satisfies(p -> { assertThat(p.precioOculto).isFalse(); assertThat(p.precioOcultoDe).isEqualTo("PERSONA"); assertThat(p.precio).isEqualByComparingTo("3600000"); });
     }
+    @Test void siElPrecioNuevoNoSirveElAnteriorDejaDeDecirse() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); aplicador.aplicar(listo); jdbc.update("update propiedad set precio_oculto = false, precio_oculto_de = 'PERSONA'");
+        casa("700001", "m1", "Ana Uno", 100, 1); aplicador.aplicar(listo); assertThat(de("700001--656")).satisfies(p -> { assertThat(p.estado).isEqualTo("ACTIVA"); assertThat(p.precio).isEqualByComparingTo("3500000"); assertThat(p.precioOculto).isTrue(); });
+    }
 }

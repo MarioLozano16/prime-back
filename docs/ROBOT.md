@@ -52,6 +52,10 @@ Ver: Dirección, Administrador y Gerencia. Cambiar el modo, pausar, detener y re
 
 ## Su servidor
 
+**Cambio en curso (31-dic-2026): Dirección decidió pasarlo a Vultr, Ciudad de México** (2 vCPU, 4 GB, Ubuntu 24.04, respaldos, 24 USD al mes), porque 21Online no acepta la IP de Estados Unidos. Lo de Contabo sigue aquí hasta que la mudanza esté comprobada y Dirección autorice cancelarlo.
+
+Nunca dos robots a la vez: Salvia solo le da trabajo a uno (cabecera `X-Robot`) y a otro servidor le contesta 409 hasta que pasen 70 segundos sin saber del primero. Para mudarlo: detener el anterior (`sudo docker compose stop`), arrancar el nuevo y solo entonces poner ahí `IP_AUTORIZADA`.
+
 VPS de Contabo «salvia-robot-prod» (Ubuntu 24.04, 4 vCPU, 8 GB, 100 GB, EE. UU. Central), solo para el robot. Costo: 9.00 USD al mes; el primer pago fue de 11.40 por el cargo inicial. La dirección y la llave SSH las tiene Dirección; no van aquí.
 
 - Entra solo el usuario `salvia` con llave. Root y contraseñas están cerrados. El único puerto abierto es SSH.
@@ -69,12 +73,12 @@ VPS de Contabo «salvia-robot-prod» (Ubuntu 24.04, 4 vCPU, 8 GB, 100 GB, EE. UU
 
 ## Salida fija
 
-El robot sale por la IP fija del propio servidor de Contabo. No hay túnel ni servidor en México: se descartó para no contratar nada.
+El robot sale por la IP fija del propio servidor de Contabo. No hay túnel, VPN ni proxy. Al pasar a Vultr saldrá por la IP fija de ese servidor.
 
 - `IP_AUTORIZADA` en `/etc/salvia-robot.env` es el permiso. Mientras falte, el robot corre y está conectado a Salvia, pero no abre 21Online; lo pendiente se conserva.
 - Antes de cada operación se compara la IP de salida con ella. Si no coincide o no se puede comprobar, tampoco abre.
 - Si 21Online cierra la sesión o muestra la cuenta bloqueada, el robot se detiene y aparta esa sesión: ni reiniciando la vuelve a usar.
-- **La cuenta del robot es solo del robot.** Entrar con ella desde un teléfono o una computadora de la oficina, con el robot trabajando en EE. UU., es un viaje imposible para 21Online y la bloquea.
+- **La cuenta del robot es solo del robot.** Entrar con ella desde un teléfono o una computadora de la oficina, mientras el robot la usa, puede parecerle un viaje imposible a 21Online, que la bloquea.
 
 Encenderla, en este orden: 1) Dirección recupera la cuenta y confirma por escrito la IP; 2) agregar `IP_AUTORIZADA=<IP>` en `/etc/salvia-robot.env`; 3) `cd ~/prime-back/robot && sudo docker compose up -d`; 4) en una computadora con acceso SSH: `cd robot && npm ci && npm run entrar`. La ventana sale por el servidor, así que 21Online ve siempre la misma ubicación. La contraseña la escribe una persona y no se guarda.
 

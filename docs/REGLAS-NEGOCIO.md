@@ -10,6 +10,8 @@
 | Captador: 25 min, avisos a los 10 y 18, máximo 10 al día. En el número institucional solo cuentan clientes distintos que sí le llegaron: ni propuestas, ni pruebas, ni repetidos | Probada | `Motor.asignar` |
 | Guardia 9:00–17:45 (los domingos, hasta las 20:00) por quien recibió menos hoy; aviso a los 5; pasa a los 10 | Probada | `Motor.asignar` |
 | Entre las 17:45 y las 20:00 (lun–sáb) lo nuevo espera a la guardia siguiente. Con el ajuste `oficina_tarde` en sí, además se avisa a la oficina por si quiere asignarlo; no cambia a quién le toca. De fábrica está en no | Probada | `Decisor`, `Motor.asignar` |
+| En el número institucional, Instagram y Messenger, un plazo que vence después de la guardia se avisa a Dirección y el relevo pasa a la guardia siguiente. Lo que alguien recibe cuando la guardia ya terminó no le cuenta como falta | Probada con 21Online simulado | `Canalizador.plazo`, `Canales.vence` |
+| A quien se relevó también se le cuenta ese cliente en su tope y en la rotación del día | Probada | `piloto_relevo`, `Simulador.hoy` |
 | Asesor con menos clientes abiertos | Probada | `Motor.asignar` |
 | Descansos, comidas y ausencias por horas: mientras duran no recibe nuevos por ningún camino; conserva su guardia y sus clientes, y regresa solo a la hora marcada o cuando lo avisan. Quien lo sustituye se agrega como turno de ese día | Probada | `Datos.descansa`, `AsignacionesApi` |
 | Las guardias mandan desde 21Online; lo capturado en Salvia queda como excepción. Una lectura fallida o un mes vacío no borra nada | Probada con conexión simulada; la real falta | `Guardias21` |
@@ -76,7 +78,8 @@
 | 3 días de silencio en negociación: alerta; escribirle al cliente está apagado (`seguimiento_negociacion`) hasta que Dirección lo autorice | Probada |
 | Propietarios: al asesor se le recuerda el estudio de mercado y el análisis de factibilidad | Probada |
 | Reportes: casos que pasaron el tiempo de su etapa, cerrados y captaciones firmadas | Probada |
-| Consultar, crear, mover y cancelar citas en 21Online; copia a Google Calendar | Orden simulada y probada; falta la conexión real |
+| Consultar, crear, mover y cancelar citas en 21Online | Orden simulada y probada; falta la conexión real |
+| Copia de las citas a Google Calendar | Sin programar: falta que Dirección autorice la cuenta y diga qué calendario | — |
 
 ## Decisiones mías, por confirmar
 

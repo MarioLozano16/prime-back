@@ -191,4 +191,13 @@ class BotTest extends Base {
         escribe("a2", a.telefono, "¿Cuándo lo visitamos?", wa); assertThat(enviados.stream().filter(x -> x.para.equals("CLIENTE"))).singleElement().satisfies(x -> assertThat(x.leadId).isEqualTo(l.id));
         jdbc.update("update cliente set ultimo_entrante_en = ? where id = ?", java.sql.Timestamp.from(reloj.t.minusSeconds(90000)), l.clienteId); enviados.clear(); escribe("a3", a.telefono, "¿Sigue interesado?", wa); assertThat(para("CLIENTE")).isEmpty(); assertThat(para("ASESOR").getFirst()).contains("24 horas");
     }
+    @Test void laBajaSeEntiendeConCortesiaYNoSeConfundeConOtraBusqueda() {
+        for (String x : List.of("BAJA", "BAJA por favor", "¡BAJA!", "Buenas tardes, no me escriban, gracias", "🎤 Baja", "ya no me manden mensajes", "no me manden más", "Ya no me envíen nada, por favor", "quiero darme de baja")) assertThat(Lectura.de(x).baja()).as(x).isTrue();
+        for (String x : List.of("ya no me manden casas en Jiutepec, mejor Cuernavaca", "¿el precio baja?", "busco en planta baja", "no me manden más de tres opciones", "Hola", "")) assertThat(Lectura.de(x).baja()).as(x).isFalse();
+    }
+    @Test void elSeguimientoCuentaDesdeQueTerminaLaVisitaYAlDuenoNoSeLeEscribe() throws Exception {
+        dice("m1", "Hola"); Lead l = leads.findAll().getFirst(); Cita c = citas.proponer(l.id, java.time.LocalDateTime.parse("2026-12-17T16:15").atZone(com.jlprime.api.reparto.Horario.ZONA).toInstant(), "Oficina");
+        for (String q : List.of("cliente", "asesor", "acceso")) citas.cambiar(c.id, q, "x"); a("2026-12-17T17:01"); citas.reporte(c.id, "Le gustó", "x"); a("2026-12-17T18:59"); citas.vuelta(); assertThat(citasRepo.findById(c.id).orElseThrow().seguimiento).isFalse();
+        jdbc.update("update lead set tipo = 'VENDEDOR'"); a("2026-12-17T19:00"); citas.vuelta(); assertThat(citasRepo.findById(c.id).orElseThrow().seguimiento).isFalse(); jdbc.update("update lead set tipo = 'COMPRADOR'"); citas.vuelta(); assertThat(citasRepo.findById(c.id).orElseThrow().seguimiento).isTrue();
+    }
 }

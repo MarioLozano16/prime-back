@@ -33,6 +33,12 @@ class EnlaceRobotTest extends Base {
         for (String h : List.of("Bearer otro", "", LLAVE + "x")) { web.perform(post("/api/webhooks/robot/trabajo").header("Authorization", h)).andExpect(status().isUnauthorized()); web.perform(post("/api/webhooks/robot/respuesta").header("Authorization", h).contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"1\",\"codigo\":200}")).andExpect(status().isUnauthorized()); }
         web.perform(post("/api/webhooks/robot/respuesta").header("Authorization", LLAVE).contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"1\",\"codigo\":200}")).andExpect(status().isNotFound());
     }
+    @Test void otroServidorNoRecibeTrabajoMientrasElPrimeroSigaVivo() throws Exception {
+        var cola = ReflectionTestUtils.getField(enlace, "cola"); for (String id : List.of("1", "2")) ReflectionTestUtils.invokeMethod(cola, "add", new Enlace21.Trabajo(id, "/estado", null));
+        var viejo = post("/api/webhooks/robot/trabajo").header("Authorization", LLAVE); var nuevo = post("/api/webhooks/robot/trabajo").header("Authorization", LLAVE).header("X-Robot", "mx");
+        web.perform(viejo).andExpect(status().isOk()); web.perform(nuevo).andExpect(status().isConflict()); assertThat((Collection<?>) cola).as("el rechazado no se lleva la orden").hasSize(1);
+        ReflectionTestUtils.setField(enlace, "visto", java.time.Instant.now().minusSeconds(71)); web.perform(nuevo).andExpect(status().isOk()); web.perform(viejo).andExpect(status().isConflict());
+    }
     @Test void desconectadoLoDiceYConstaQueNoHizoNada() { assertThat(robot.falta()).isEqualTo("El robot no está conectado"); assertThatThrownBy(() -> robot.reasignar("l1", "m1", "m2")).isInstanceOfSatisfying(Destino21.Error.class, e -> { assertThat(e.nada).isTrue(); assertThat(e.reintentar).isTrue(); }); }
     @Test void traduceNombresYLlavesYNoAdivina() throws Exception {
         enciende(); assertThat(robot.falta()).isNull(); contesta.put("RESPONSABLE", "{\"responsable\":\"ana  uno\"}"); assertThat(robot.responsable("l1")).isEqualTo("m1"); robot.responsable("l1"); assertThat(ops).as("mirar dos veces seguidas no abre la página dos veces").hasSize(1);

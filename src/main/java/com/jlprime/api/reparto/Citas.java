@@ -62,7 +62,7 @@ public class Citas {
             case "cliente" -> c.okCliente = true;
             case "asesor" -> c.okAsesor = true;
             case "acceso" -> c.okAcceso = true;
-            case "cancelar" -> { c.estado = "CANCELADA"; d.evento(l, "CITA", "Visita cancelada", autor); d.alerta(l, "REAGENDAR", "Hay que ofrecer dos horarios nuevos", false); return; }
+            case "cancelar" -> { c.estado = "CANCELADA"; d.evento(l, "CITA", "Visita cancelada", autor); d.alerta(l, "REAGENDAR", "Hay que ofrecer dos horarios nuevos", false); String x = "Se canceló la visita del " + F.format(t) + ". Ofrécele dos horarios nuevos."; d.alAsesor(l, asesores.findById(c.asesorId).orElseThrow(), "INFORMATIVO", "resumen_cliente", List.of(clientes.findById(l.clienteId).orElseThrow().nombre, x), x, Map.of()); return; }
             case "no_llego" -> {
                 if (d.reloj.ahora().isBefore(c.inicio)) throw new IllegalArgumentException("La visita todavía no empieza");
                 c.estado = "NO_LLEGO"; d.resolver(l, "SIN_REPORTE"); d.evento(l, "CITA", "El cliente no llegó", autor);
@@ -96,12 +96,12 @@ public class Citas {
         if (clienteId == null || !clienteId.equals(l.clienteId)) return;
         if (List.of("me_interesa", "ver_otras", "no_convencio").contains(p[0])) {
             String t = Map.of("me_interesa", "Le interesa la propiedad que visitó", "ver_otras", "Quiere ver otras opciones", "no_convencio", "No le convenció la propiedad").get(p[0]);
-            d.evento(l, "SEGUIMIENTO", t, "cliente"); d.alerta(l, "SEGUIMIENTO", t, p[0].equals("me_interesa"));
+            d.evento(l, "SEGUIMIENTO", t, "cliente"); d.alerta(l, "RESPUESTA_VISITA", t, p[0].equals("me_interesa"));
         } else if (List.of("PROPUESTA", "CONFIRMADA").contains(c.estado)) {
             if (p[0].equals("cita_si")) cambiar(c.id, "cliente", "cliente"); else if (p[0].equals("cita_no")) cambiar(c.id, "cancelar", "cliente");
         }
     }
-    /** Recordatorios de 24 h y 1 h, y seguimiento 2 h después (o al día siguiente a las 10:00 si pasó de las 18:00). */
+    /** Recordatorios de 24 h y 1 h, y seguimiento 2 h después (o al día siguiente a las 10:00 si la visita terminó después de las 18:00). Al dueño no se le escribe. */
     public void vuelta() {
         d.cerrojo();
         Instant ahora = d.reloj.ahora();
@@ -112,9 +112,9 @@ public class Citas {
             if (c.estado.equals("CONFIRMADA") && faltan > 0) {
                 boolean una = faltan <= 60 && !c.aviso1h, dia = faltan > 60 && faltan > 20 * 60 && !c.aviso24h;
                 if (una || dia) { if (una) c.aviso1h = true; else c.aviso24h = true; cliente(l, "Le recordamos su visita: " + cuando + ". Lugar: " + c.lugar + ".", "cita_recordatorio", List.of(cuando, c.lugar), Map.of()); }
-            } else if (c.estado.equals("REALIZADA") && !c.seguimiento) {
-                ZonedDateTime toca = c.inicio.plusSeconds((DURA + 120) * 60L).atZone(Horario.ZONA);
-                if (toca.toLocalTime().isAfter(LocalTime.of(18, 0))) toca = toca.toLocalDate().plusDays(1).atTime(10, 0).atZone(Horario.ZONA);
+            } else if (c.estado.equals("REALIZADA") && !c.seguimiento && !List.of("VENDEDOR", "ARRENDADOR").contains(l.tipo)) {
+                ZonedDateTime fin = c.inicio.plusSeconds(DURA * 60L).atZone(Horario.ZONA), toca = fin.plusHours(2);
+                if (fin.toLocalTime().isAfter(LocalTime.of(18, 0))) toca = fin.toLocalDate().plusDays(1).atTime(10, 0).atZone(Horario.ZONA);
                 if (!ahora.isBefore(toca.toInstant()) && Horario.abierto(d.reloj.mx())) {
                     c.seguimiento = true;
                     Map<String, String> b = new LinkedHashMap<>(); b.put("me_interesa:" + c.id, "Me interesa"); b.put("ver_otras:" + c.id, "Quiero ver otras"); b.put("no_convencio:" + c.id, "No me convenció");

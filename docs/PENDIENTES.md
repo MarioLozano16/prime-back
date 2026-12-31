@@ -14,4 +14,5 @@
 9. `/leads?todos=true` entrega hasta 5,000; falta paginar.
 10. Lo marcado Pendiente o Parcial en `REGLAS-NEGOCIO.md`.
 
-- **Robot sin entrar a 21Online (31-dic-2026):** está encendido y conectado a Salvia. Falta que Dirección recupere la cuenta, designe una solo para el robot y confirme la IP fija de Contabo. Después, ROBOT.md › Salida fija.
+- **Robot sin entrar a 21Online (31-dic-2026):** está encendido y conectado a Salvia. Falta que Dirección recupere la cuenta, designe una solo para el robot y confirme la IP fija de Contabo. Después, ROBOT.md › Salida fija. Antes se muda a Vultr, Ciudad de México.
+- **De la revisión contra los documentos del reparto y la atención (31-dic-2026):** falta decidir o autorizar el aviso al captador cuando llega a su tope (plantilla de Meta), el «Acepto» de los tres de Dirección para inversionistas, el primer WhatsApp a quien llena un formulario y si se leen las fotos. Sin programar: Google Calendar, EasyBroker y Mercado Libre. Un asesor solo puede tener un turno por día en Salvia. `C21_ASSIGN_ENABLED` se queda apagada: ese camino no pasa por el control de asignaciones.

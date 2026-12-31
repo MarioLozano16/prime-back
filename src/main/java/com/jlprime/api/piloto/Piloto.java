@@ -217,7 +217,7 @@ public class Piloto {
         if (listo) { permiso.cuentaCorrecta(); descubrir(); leerDesde = reloj.ahora().plusSeconds(6); bien(); }
         for (Caso c : jdbc.query("select * from piloto_caso where not simulado and por_leer order by id limit 20", this::fila)) if (!enCurso.contains(c.id)) uno(c, () -> { leer(c); jdbc.update("update piloto_caso set por_leer = false where id = ?", c.id); yaLaLleva(c); });
         Timestamp ya = ts(reloj.ahora());
-        for (Caso c : jdbc.query("select c.* from piloto_caso c where not simulado and estado in ('IA','ENTREGADO') and (espera_desde is not null and (no_antes is null or no_antes <= ?) or exists (select 1 from piloto_envio e where e.caso_id = c.id and e.estado in ('PENDIENTE','ENVIANDO') and e.no_antes <= ?) or exists (select 1 from piloto_seleccion s where s.caso_id = c.id and s.prueba = c.prueba and s.respondida_en is not null and s.aplicada_en is null)) order by espera_desde nulls last, id limit 20", this::fila, ya, ya)) { if (error != null) return; lanza(c, () -> uno(c, () -> atender(caso(c.id)))); }
+        for (Caso c : jdbc.query("select c.* from piloto_caso c where not simulado and (estado in ('IA','ENTREGADO') and (espera_desde is not null and (no_antes is null or no_antes <= ?) or exists (select 1 from piloto_envio e where e.caso_id = c.id and e.estado in ('PENDIENTE','ENVIANDO') and e.no_antes <= ?)) or estado <> 'BAJA' and exists (select 1 from piloto_seleccion s where s.caso_id = c.id and s.prueba = c.prueba and s.respondida_en is not null and s.aplicada_en is null)) order by espera_desde nulls last, id limit 20", this::fila, ya, ya)) { if (error != null) return; lanza(c, () -> uno(c, () -> atender(caso(c.id)))); }
         for (Caso c : jdbc.query("select c.* from piloto_caso c left join piloto_canalizacion k on k.caso_id = c.id and k.prueba = c.prueba where not simulado and c.estado = 'ENTREGADO' and (k.id is null or k.no_antes <= ? and k.estado not in ('ATENCION_HUMANA','ERROR_ASIGNACION') and k.creado_en > ?) order by k.no_antes nulls first, c.id limit 20", this::fila, ya, ts(reloj.ahora().minus(Duration.ofDays(7))))) lanza(c, () -> uno(c, () -> canalizar(caso(c.id))));
     }
     /** Lo que falla en una conversación no detiene las demás; si falla Zernio completo, sí. */
@@ -276,7 +276,7 @@ public class Piloto {
         Instant en = cuando(m, reloj.ahora()); boolean viejo = en.isBefore(c.desde) || !dePrueba(c) && en.isBefore(abierto()); String texto = m.path("message").asString("").strip();
         if (dir.equals("incoming")) {
             if (!permiso.de(c.telefono, m, c.conversacion)) { if (!viejo) detener(c.id, "PAUSA", dePrueba(c) ? "Llegó un mensaje de alguien que no es el teléfono autorizado" : "Llegó un mensaje de otro teléfono"); return; }
-            if (texto.isEmpty()) texto = viejo || !dePrueba(c) && !caso(c.id).puedeHablar() ? "[Archivo]" : adjunto(m);
+            if (texto.isEmpty()) texto = viejo || !dePrueba(c) && !caso(c.id).puedeHablar() ? "[Archivo]" : adjunto(m); else if (!m.path("attachments").isEmpty()) texto += " " + tipo(m.path("attachments").get(0));
             String dijo = dePrueba(c) ? comoOrden(texto) : texto; boolean orden = dePrueba(c) && dijo.startsWith("/"); tx.executeWithoutResult(s -> { guardar(c.id, id, orden ? "COMANDO" : "CLIENTE", dijo, via, en); if (viejo) return; if (orden) comando(c.id, dijo, en); else escribio(c.id, dijo); });
             if (!dePrueba(c)) try { cual.anota("wa:" + id, c.conversacion, c.telefono.substring(c.telefono.length() - 10), m.path("message").asString(""), com.jlprime.api.asignacion.Canales.meta(m, null), "WhatsApp", en, reloj.ahora()); } catch (RuntimeException e) { LOG.warn("Sin anotar qué propiedad pidió: {}", e.getClass().getSimpleName()); } return;
         }
@@ -296,12 +296,13 @@ public class Piloto {
         for (JsonNode a : m.path("attachments")) {
             String t = a.path("type").asString("");
             if (t.equals("audio")) { try { if (openai.motivo(false) == null) return "🎤 " + openai.transcribir(zernio.audio(a.path("url").asString(""))); } catch (RuntimeException e) { LOG.warn("Piloto: no se pudo leer una nota de voz ({})", e.getClass().getSimpleName()); } return "[Nota de voz]"; }
-            return switch (t) { case "image" -> "[Imagen]"; case "video" -> "[Video]"; default -> "[Archivo]"; };
+            return tipo(a);
         }
         return "[Mensaje sin texto]";
     }
+    private static String tipo(JsonNode a) { return switch (a.path("type").asString("")) { case "image" -> "[Imagen]"; case "video" -> "[Video]"; case "audio" -> "[Nota de voz]"; default -> "[Archivo]"; }; }
     private void escribio(long id, String texto) {
-        if (Lectura.de(texto).baja()) { jdbc.update("update piloto_caso set estado = 'BAJA', motivo = 'Pidió no recibir mensajes', espera_desde = null where id = ?", id); cancelar(id, "El cliente pidió BAJA"); evento(id, "BAJA", "Pidió no recibir mensajes"); return; }
+        if (Lectura.de(texto).baja()) { jdbc.update("update piloto_caso set estado = 'BAJA', motivo = 'Pidió no recibir mensajes', espera_desde = null where id = ?", id); cancelar(id, "El cliente pidió BAJA"); evento(id, "BAJA", "Pidió no recibir mensajes"); Caso c = caso(id); if (!dePrueba(c)) canalizador.baja(c); return; }
         jdbc.update("update piloto_caso set espera_desde = coalesce(espera_desde, ?), no_antes = ?, fallos = 0 where id = ? and estado in ('IA','ENTREGADO')", ts(reloj.ahora()), ts(reloj.ahora().plusSeconds(2)), id);      // espera por si sigue escribiendo
     }
     /** En el ensayo el cliente, o el asesor, se escriben desde Salvia. Nada sale. */
@@ -326,7 +327,7 @@ public class Piloto {
         Caso ya = caso(c.id); if (!ya.puedeHablar() || paro() || ya.prueba != c.prueba) return;       // con /reiniciar, lo pensado ya no aplica
         if (t != null && ultimo(c.id) > visto && c.fallos < 2) { jdbc.update("update piloto_caso set fallos = fallos + 1 where id = ?", c.id); return; }       // escribió otra vez: se contesta todo junto
         if (t == null && jdbc.queryForObject("select count(*) from piloto_evento where caso_id = ? and tipo = 'SIN_IA' and en >= ?", Long.class, c.id, ts(reloj.hoy().isAfter(c.desde) ? reloj.hoy() : c.desde)) > 0) { jdbc.update("update piloto_caso set espera_desde = null, fallos = 0 where id = ?", c.id); evento(c.id, "CALLADO", "Escribió otra vez y no se contestó: " + no); return; }
-        if (t == null) { evento(c.id, "SIN_IA", no); t = new Turno("Gracias por su mensaje. En este momento tengo una demora para consultar la información; dejé registrada su solicitud para que un asesor le dé seguimiento por este medio.", List.of(), List.of(), 0, List.of(), List.of(), null, "La IA no pudo contestar: " + no); }
+        if (t == null) { evento(c.id, "SIN_IA", no); t = new Turno("Gracias por su mensaje. En este momento tengo una demora para consultar la información; dejé registrada su solicitud para que un asesor le dé seguimiento por este medio.", List.of(), List.of(), 0, List.of(), List.of(), null, c.estado.equals("ENTREGADO") ? null : "OTRO: Quedó un mensaje sin contestar; revise lo último que escribió"); }
         Turno listo = t; tx.executeWithoutResult(s -> encolar(ya, listo)); enviar(caso(c.id));
     }
     private long ultimo(long caso) { return jdbc.queryForObject("select coalesce(max(id), 0) from piloto_mensaje where caso_id = ? and autor = 'CLIENTE'", Long.class, caso); }
@@ -366,6 +367,7 @@ public class Piloto {
                 jdbc.update("update piloto_opcion set estado = ?, motivo = case when ? = 'DESCARTADA' then coalesce(?, motivo) else motivo end where caso_id = ? and prueba = ? and numero = ?", que, que, r.nada() ? r.comentario() : null, c.id, c.prueba, n); ia.confirma(c.id, String.valueOf(o.get("clave")), que.equals("FAVORITA"));
             }
             guardar(c.id, "seleccion:" + p.id() + ":" + p.envio(), "CLIENTE", p.texto(), "seleccion", reloj.ahora()); evento(c.id, "SELECCION", r.nada() ? "Ninguna le convenció" : "Marcó sus favoritas en la página"); escribio(c.id, p.texto());
+            if (!dePrueba(c) && (!c.puedeHablar() || !ventana(c.id))) canalizador.marco(c, p.texto());       // Centurionsito ya no puede contestarle: que alguien lo sepa
         });
     }
     private void poner(Caso c, String tipo, String texto, Propiedad p, String url) { poner(c, tipo, texto, p, url, null); }
@@ -438,13 +440,15 @@ public class Piloto {
     }
     /** Frases que solo existen en los textos para Dirección. */
     private static final java.util.regex.Pattern INTERNO = java.util.regex.Pattern.compile("(?iu)🧪|prueba interna|asesor propuesto|disponibilidad: pendiente|no contestó en \\d+ minutos|pipeline|21online|nuevo prospecto atendido|por canalizar|motivo de canalización|cómo se decidió|nivel de interés:|folio jlp-");
+    /** WhatsApp solo deja escribir libremente dentro de las 24 horas de su último mensaje. */
+    private boolean ventana(long caso) { Timestamp u = jdbc.queryForObject("select max(en) from piloto_mensaje where caso_id = ? and autor in ('CLIENTE','COMANDO') and via is distinct from 'seleccion'", Timestamp.class, caso); return u != null && !u.toInstant().isBefore(reloj.ahora().minus(Duration.ofHours(23))); }
     /** Última puerta. Lo que falte o esté en duda cancela el envío. */
     private String impedimento(Caso c, Envio e) {
         if (paro()) return "Paro de emergencia"; if (!c.puedeHablar()) return c.motivo == null ? "La conversación no está con Centurionsito" : c.motivo;
         if (!c.simulado) { List<String> f = cerrado(); if (!f.isEmpty()) return "El piloto está cerrado: " + String.join(", ", f); if (!vigente(c)) return "No es el teléfono autorizado"; }
         if (!dePrueba(c) && (e.tipo.equals("DIAGNOSTICO") || INTERNO.matcher(e.texto).find())) return "Diagnóstico interno: nunca sale a un cliente";
         if (e.creado.isBefore(reloj.ahora().minus(Duration.ofMinutes(15)))) return "Venció antes de salir";
-        Timestamp u = jdbc.queryForObject("select max(en) from piloto_mensaje where caso_id = ? and autor in ('CLIENTE','COMANDO') and via is distinct from 'seleccion'", Timestamp.class, c.id); if (u == null || u.toInstant().isBefore(reloj.ahora().minus(Duration.ofHours(23)))) return "Pasaron 24 horas desde su último mensaje";
+        if (!ventana(c.id)) return "Pasaron 24 horas desde su último mensaje";
         if (e.propiedad != null) {
             Propiedad p = propiedades.findById(e.propiedad).orElseThrow(); String no = Recomendador.impedimento(p); if (no != null) return p.clave + ": " + no; if (p.precio.compareTo(e.precio) != 0) return p.clave + ": cambió de precio";
             if (e.tipo.equals("FICHA")) return null;      // el texto lo armó el sistema con la ficha

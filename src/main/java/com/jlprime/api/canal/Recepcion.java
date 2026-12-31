@@ -70,7 +70,7 @@ public class Recepcion {
             case "text" -> m.at("/text/body").asString("");
             case "button" -> m.at("/button/text").asString("");
             case "interactive" -> m.at("/interactive/button_reply/title").asString(m.at("/interactive/list_reply/title").asString(""));
-            default -> TIPOS.contains(t) ? "[" + Map.of("audio", "Nota de voz", "image", "Imagen", "document", "Documento", "video", "Video", "location", "Ubicación", "contacts", "Contacto", "sticker", "Sticker").get(t) + "]" : "[Mensaje no compatible]";
+            default -> TIPOS.contains(t) ? (m.path(t).path("caption").asString("").strip() + " [" + Map.of("audio", "Nota de voz", "image", "Imagen", "document", "Documento", "video", "Video", "location", "Ubicación", "contacts", "Contacto", "sticker", "Sticker").get(t) + "]").strip() : "[Mensaje no compatible]";
         };
     }
     static String boton(JsonNode m) { return m.at("/button/payload").asString(m.at("/interactive/button_reply/id").asString("")); }

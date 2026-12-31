@@ -73,6 +73,8 @@ public class Importador {
             if (mal != null) {
                 if (vieja != null && !VIGENTES.contains(estado)) {       // aunque lo demás venga mal, lo que ya no se vende deja de ofrecerse
                     p = copia(vieja); p.estado = estado; p.origenId = id;
+                } else if (vieja != null && vieja.estado.equals("ACTIVA") && !vieja.precioOculto && mal.matches("(Precio fuera|Sin precio|Solo se admiten).*")) {       // el precio que teníamos ya no es el de 21Online: no se dice hasta que alguien lo confirme
+                    p = copia(vieja); p.precioOculto = true; p.precioOcultoDe = "SIN_DATO"; p.actualizadaEn = d.reloj.ahora(); listas.add(p); r.add(new Renglon(n, id, clave, vieja.titulo, "CAMBIA", mal, List.of(new Cambio("Precio público", "sí", "por confirmar")))); avisos++; continue;
                 } else { r.add(new Renglon(n, id, clave, vieja == null ? "" : vieja.titulo, "ERROR", mal, List.of())); continue; }
             }
             boolean api = f.containsKey("asesor id"); Long cap = api && !v(f, "asesor id").isEmpty() ? ids21.get(v(f, "asesor id")) : gente.get(llano(v(f, "asesor")));
