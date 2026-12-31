@@ -112,7 +112,7 @@ public class Portal {
         BigDecimal con = numero(casa.at("/floorSize/value")), rec = numero(casa.path("numberOfBedrooms")), ban = numero(casa.path("numberOfFullBathrooms")), medios = numero(casa.path("numberOfPartialBathrooms")), ter = null, est = null;
         for (JsonNode x : casa.path("additionalProperty")) switch (x.path("propertyID").asString("")) { case "lotSize" -> ter = numero(x.path("value")); case "parkingSpaces" -> est = numero(x.path("value")); default -> { } }
         if (entre(rec, 20)) p.recamaras = rec.intValue(); if (entre(ban, 20)) p.banos = ban.add(entre(medios, 10) ? medios.multiply(new BigDecimal("0.5")) : BigDecimal.ZERO).setScale(1, RoundingMode.HALF_UP);
-        BigDecimal sup = entre(con, 100_000_000) ? con : entre(ter, 100_000_000) ? ter : null; p.superficieM2 = sup == null ? null : sup.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal sup = p.tipo.toLowerCase().startsWith("terreno") && entre(ter, 100_000_000) ? ter : entre(con, 100_000_000) ? con : entre(ter, 100_000_000) ? ter : null; p.superficieM2 = sup == null ? null : sup.setScale(2, RoundingMode.HALF_UP);
         List<String> c = new ArrayList<>(); if (entre(con, 100_000_000)) c.add("Construcción: " + llano(con) + " m²."); if (entre(ter, 100_000_000)) c.add("Terreno: " + llano(ter) + " m²."); if (entre(est, 99)) c.add("Estacionamientos: " + est.intValue() + ".");
         p.caracteristicas = String.join(" ", c);
         return new Ficha(p, fotos);

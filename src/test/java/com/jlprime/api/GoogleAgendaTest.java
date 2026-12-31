@@ -70,4 +70,9 @@ class GoogleAgendaTest extends Base {
         Cita c = visita("2026-12-18T12:00"); confirma(c); envia(); enviados.clear(); String t = "Le recordamos su visita"; citas.vuelta(); envia(); assertThat(enviados).isEmpty(); a("2026-12-17T12:01"); citas.vuelta(); citas.vuelta(); envia(); assertThat(enviados.stream().filter(x -> x.cuerpo.contains(t))).hasSize(1);
         a("2026-12-18T11:01"); citas.vuelta(); citas.vuelta(); envia(); assertThat(enviados.stream().filter(x -> x.cuerpo.contains(t))).hasSize(2);
     }
+    /** Durante el cambio, 21Online puede seguir escribiendo en el mismo calendario. */
+    @Test void loQueYaEstaEnGoogleNoSeDuplica() {
+        ajeno("Cita con Ana Uno", "2026-12-17T12:00:00-06:00", "2026-12-17T13:00:00-06:00"); confirma(visita("2026-12-17T12:00")); g.vuelta(); g.vuelta(); assertThat(pedidos).isEmpty(); assertThat(eventos).isEmpty();
+        ajenos.clear(); g.vuelta(); assertThat(pedidos).as("si la quitan de allá, Salvia pone la suya").containsExactly("POST");
+    }
 }

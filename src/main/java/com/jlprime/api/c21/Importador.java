@@ -104,7 +104,8 @@ public class Importador {
         BigDecimal rec = numero(f, "recámaras"), ban = numero(f, "baños"), medios = numero(f, "medios baños"), con = numero(f, "m² construcción"), ter = numero(f, "m² terreno"), est = numero(f, "estacionamientos");
         if (rec != null && rec.compareTo(BigDecimal.valueOf(20)) > 0) notas.add("Recámaras fuera de lo normal: no se guardan"); else if (rec != null && rec.signum() > 0) p.recamaras = rec.intValue();
         if (ban != null && ban.signum() > 0 && ban.compareTo(BigDecimal.valueOf(20)) <= 0) p.banos = ban.add(medios == null || medios.compareTo(BigDecimal.TEN) > 0 ? BigDecimal.ZERO : medios.multiply(new BigDecimal("0.5"))).setScale(1, RoundingMode.HALF_UP);
-        p.superficieM2 = Stream.of(Optional.ofNullable(con), Optional.ofNullable(ter)).flatMap(Optional::stream).filter(x -> x.signum() > 0 && x.precision() - x.scale() <= 10).findFirst().map(x -> x.setScale(2, RoundingMode.HALF_UP)).filter(x -> x.signum() > 0).orElse(null);
+        boolean suelo = tipo.toLowerCase().startsWith("terreno");       // un cuarto de 21 m² no es la medida del terreno
+        p.superficieM2 = Stream.of(Optional.ofNullable(suelo ? ter : con), Optional.ofNullable(suelo ? con : ter)).flatMap(Optional::stream).filter(x -> x.signum() > 0 && x.precision() - x.scale() <= 10).findFirst().map(x -> x.setScale(2, RoundingMode.HALF_UP)).filter(x -> x.signum() > 0).orElse(null);
         List<String> c = new ArrayList<>();
         if (con != null && con.signum() > 0) c.add("Construcción: " + texto(con) + " m²."); if (ter != null && ter.signum() > 0) c.add("Terreno: " + texto(ter) + " m²."); if (est != null && est.signum() > 0 && est.compareTo(BigDecimal.valueOf(99)) <= 0) c.add("Estacionamientos: " + est.intValue() + ".");
         p.caracteristicas = String.join(" ", c);

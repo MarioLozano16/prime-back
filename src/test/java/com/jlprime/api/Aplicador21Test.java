@@ -76,4 +76,8 @@ class Aplicador21Test extends Base {
         persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); aplicador.aplicar(listo); jdbc.update("update propiedad set precio_oculto = false, precio_oculto_de = 'PERSONA'");
         casa("700001", "m1", "Ana Uno", 100, 1); aplicador.aplicar(listo); assertThat(de("700001--656")).satisfies(p -> { assertThat(p.estado).isEqualTo("ACTIVA"); assertThat(p.precio).isEqualByComparingTo("3500000"); assertThat(p.precioOculto).isTrue(); });
     }
+    @Test void unTerrenoMideLoDelTerrenoAunqueTengaUnCuarto() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); casa("700002", "m1", "Ana Uno", 3500000, 2); jdbc.update("update espejo21 set datos = datos || '{\"LivingArea\":21,\"LotSizeArea\":995}' where tipo = 'Property'"); jdbc.update("update espejo21 set datos = datos || '{\"PropertySubType\":\"Unimproved Land\"}' where llave = '700001'");
+        aplicador.aplicar(listo); assertThat(de("700001--656").superficieM2).isEqualByComparingTo("995"); assertThat(de("700002--656").superficieM2).as("una casa, su construcción").isEqualByComparingTo("21");
+    }
 }
