@@ -260,4 +260,8 @@ class ControlAsignacionesTest extends Base {
         lead("l1", "m3", "700001"); evalua("l1"); lead("l1", "m2", "700001"); evalua("l1"); otro("l2", "m3", "7772220002", "2026-12-16T15:00:00Z"); lead("l2", "m1", "7772220002", "700001", "2026-12-16T15:00:00Z", "2026-12-16T15:00:00Z", "Nuevo", "Portal X"); evalua("l2"); otro("l3", "m2", "7772220003", "2026-12-16T15:20:00Z");
         web.perform(get("/api/v1/asignaciones").with(como("OFICINA", false))).andExpect(jsonPath("$.resumen.total").value(3)).andExpect(jsonPath("$.resumen.recomendadas").value(3)).andExpect(jsonPath("$.resumen.confirmadas").value(2)).andExpect(jsonPath("$.resumen.corregidas").value(1)).andExpect(jsonPath("$.resumen.cambiadas").value(1)).andExpect(jsonPath("$.resumen.canceladas").value(0));
     }
+    @Test void siPidenLaDelAnuncioY21OnlineLigaLaMismaNoHayDuda() {
+        jdbc.update("insert into propiedad_clave(clave, propiedad_id, de) values ('gi-1889365', ?, 'ANUNCIO')", propiedades.porClave("700001").orElseThrow().id); lead("l1", "m2", "700001"); dijo("GI-1889365", null);
+        assertThat(evalua("l1").get("regla")).isNotEqualTo("PROPIEDAD_AMBIGUA"); assertThat(caso("l1")).containsEntry("propiedad_id", propiedades.porClave("700001").orElseThrow().id);
+    }
 }

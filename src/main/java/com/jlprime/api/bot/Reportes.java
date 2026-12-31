@@ -22,11 +22,12 @@ public class Reportes {
     private static final DateTimeFormatter CORTE = DateTimeFormatter.ofPattern("dd/MM HH:mm");
     private static final Map<String, String> CANALES = Map.of("WHATSAPP", "WhatsApp", "FACEBOOK", "Facebook", "INSTAGRAM", "Instagram", "FORMULARIO", "Formulario de Meta", "LLAMADA", "Llamada", "PORTAL", "Portal", "OFICINA", "Oficina", "OTRO", "Otro");
     private static final String FIRMA = "\n\nCENTURY 21 JL Prime · reporte automático";
-    /** Un cliente de la jornada. atendido = primer mensaje de su asesor antes del corte. */
-    private record Caso(long id, String cliente, String canal, boolean cerrado, String asesor, Instant llego, Instant atendido, long asesores) { }
+    /** Un cliente de la jornada. atendido = primer mensaje de su asesor antes del corte; medible: se ve su conversación, así que «sin mensaje» es cierto. */
+    private record Caso(long id, String cliente, String canal, boolean cerrado, String asesor, Instant llego, Instant atendido, long asesores, boolean de21, boolean medible) { }
     private record Jornada(List<Caso> casos, long faltas) {
         List<Caso> atendidos() { return casos.stream().filter(c -> c.atendido != null).toList(); }
-        String porcentaje() { return casos.isEmpty() ? "—" : Math.round(100.0 * atendidos().size() / casos.size()) + " %"; }
+        long medibles() { return casos.stream().filter(Caso::medible).count(); }
+        String porcentaje() { return medibles() == 0 ? "—" : Math.round(100.0 * atendidos().size() / medibles()) + " %"; }
         String canales() { return texto(casos.stream().collect(Collectors.groupingBy(c -> CANALES.getOrDefault(c.canal, c.canal), TreeMap::new, Collectors.counting())), "", ""); }
     }
     /** El mismo contenido para guardar y para la plantilla de WhatsApp. */
@@ -52,7 +53,7 @@ public class Reportes {
             Reporte r = nuevo(tipo, de, a); r.texto = e.texto; r.cifras = e.cifras; r.casos = e.casos;
             long perdidos = n("select count(*) from entrada where clase = 'MENSAJE' and estado <> 'HECHA' and recibida_en >= ? and recibida_en < ?", ts(de), ts(a));
             boolean piloto = !wa.solo().isEmpty();
-            r.cobertura = (piloto ? "Piloto: solo cuenta lo que llega del número de prueba; los canales de la oficina todavía no están conectados aquí." : "Cuenta lo que llega a este sistema.")
+            r.cobertura = (piloto ? "Piloto: solo cuenta lo que llega del número de prueba; los canales de la oficina todavía no están conectados aquí." : "Cuenta lo que entró a 21Online y a este sistema. La atención se mide solo donde se ve la conversación.")
                     + (wa.listo() ? "" : " WhatsApp está desconectado: faltan datos.") + (perdidos > 0 ? " Hay " + perdidos + " mensaje(s) sin procesar: faltan datos." : "");
             boolean tarde = d.reloj.mx().toLocalDateTime().isAfter(a.plusHours(2));
             r.nota = Horario.cerrado(hoy) && tipo.equals("MANANA") ? "No se envió: día cerrado" : tarde ? "No se envió: se generó más de dos horas después del corte" : null;
@@ -118,10 +119,10 @@ public class Reportes {
         for (Caso c : j.atendidos()) por.computeIfAbsent(c.asesor == null ? "?" : corto(c.asesor), k -> new ArrayList<>()).add(minutos(c));
         OptionalDouble medio = por.values().stream().flatMap(List::stream).mapToDouble(x -> x).average();
         String rapida = por.entrySet().stream().map(x -> Map.entry(x.getKey(), x.getValue().stream().mapToDouble(y -> y).average().orElseThrow())).min(Map.Entry.comparingByValue()).map(x -> x.getKey() + " (" + Math.round(x.getValue()) + " min)").orElse("—");
-        List<Caso> sin = j.casos.stream().filter(c -> c.atendido == null && !c.cerrado).toList();
+        List<Caso> sin = j.casos.stream().filter(c -> c.medible && c.atendido == null && !c.cerrado).toList();
         String faltan = sin.isEmpty() ? "ninguno" : sin.stream().limit(3).map(c -> (c.cliente.length() > 20 ? c.cliente.substring(0, 20) : c.cliente) + " (" + (c.asesor == null ? "en reparto" : c.asesor.split(" ")[0]) + ")").collect(Collectors.joining(", ")) + (sin.size() > 3 ? " y " + (sin.size() - 3) + " más" : "");
         long relevos = j.casos.stream().mapToLong(c -> Math.max(0, c.asesores - 1)).sum();
-        List<String> x = List.of(periodo(de, a), j.casos.size() + (j.casos.isEmpty() ? "" : " (" + j.canales() + ")"), j.atendidos().size() + " (" + j.porcentaje() + ")", ayer.porcentaje(),
+        List<String> x = List.of(periodo(de, a), j.casos.size() + (j.casos.isEmpty() ? "" : " (" + j.canales() + ")"), j.atendidos().size() + (j.medibles() < j.casos.size() ? " de " + j.medibles() + " que se pueden comprobar" : "") + " (" + j.porcentaje() + ")", ayer.porcentaje(),
                 medio.isEmpty() ? "—" : Math.round(medio.getAsDouble()) + " min en promedio", "" + relevos, "" + j.faltas, faltan, rapida);
         String t = "📊 Reporte del día · " + x.get(0) + "\n\nClientes recibidos: " + x.get(1) + "\nAtendidos por la Bandeja: " + x.get(2) + " · ayer " + x.get(3) + "\nPrimer mensaje al cliente: " + x.get(4)
                 + "\nRelevos: " + x.get(5) + " · Faltas: " + x.get(6) + "\nSin mensaje todavía: " + x.get(7) + "\nRespuesta más rápida: " + x.get(8) + FIRMA;
@@ -132,6 +133,7 @@ public class Reportes {
     private Escrito noche(LocalDate hoy, LocalDateTime de, LocalDateTime a) {
         Jornada j = jornada(de, a); Map<String, Map<String, Long>> van = new HashMap<>(); long repartidos = 0;
         for (Caso c : j.casos) {        // con quién quedó primero: después puede haber relevos
+            if (c.de21) { if (c.asesor != null) { repartidos++; van.computeIfAbsent("21ONLINE", k -> new TreeMap<>()).merge(corto(c.asesor), 1L, Long::sum); } continue; }
             List<String[]> e = jdbc.query("select e.detalle, s.nombre from lead_evento e join asesor s on s.id = e.asesor_id where e.lead_id = ? and e.tipo = 'ASIGNADO' order by e.id limit 1", (rs, i) -> new String[]{rs.getString(1), rs.getString(2)}, c.id);
             if (e.isEmpty()) continue;
             String nivel = e.getFirst()[0].split(" ")[0]; repartidos++;
@@ -141,6 +143,7 @@ public class Reportes {
         String g = van.containsKey("GUARDIA") ? texto(van.get("GUARDIA"), "(", ")") : !turno.isEmpty() ? String.join(", ", turno) : d.calendarioCargado(false) ? "sin guardia en el calendario" : "Calendario no disponible";
         if (van.containsKey("MENOS_CLIENTES")) g += " · a quien tiene menos clientes: " + texto(van.get("MENOS_CLIENTES"), "(", ")");
         if (van.containsKey("SUYO")) g += " · a su asesor o captador: " + texto(van.get("SUYO"), "(", ")");
+        if (van.containsKey("21ONLINE")) g += " · 21Online los dio a: " + texto(van.get("21ONLINE"), "(", ")");
         long faltan = j.casos.size() - repartidos;
         if (faltan > 0) { g += " · por asignar: " + faltan; d.alertaDelDia("NOCHE_SIN_ASIGNAR", "Clientes de anoche todavía sin asesor: " + faltan + ". Asígnenlos a mano."); }
         List<String> x = List.of(periodo(de, a), "" + j.casos.size(), j.casos.isEmpty() ? "sin canales" : j.canales(), g);
@@ -153,8 +156,21 @@ public class Reportes {
                 select l.id, c.nombre, l.canal, l.etapa in ('GANADO','PERDIDO') cerrado, s.nombre asesor, l.llego_en, (select min(e.en) from lead_evento e where e.lead_id = l.id and e.tipo = 'ATENDIDO' and e.en >= l.llego_en and e.en < ?) atendido,
                   (select count(distinct e.asesor_id) from lead_evento e where e.lead_id = l.id and e.tipo = 'ASIGNADO' and e.en < ?) asesores
                 from lead l join cliente c on c.id = l.cliente_id and not c.prueba left join asesor s on s.id = l.asesor_id where l.llego_en >= ? and l.llego_en < ? and l.externo_id is null and l.etapa <> 'OTRO' order by l.llego_en, l.id""",
-                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8)), ts(a), ts(a), ts(de), ts(a));
+                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8), false, true), ts(a), ts(a), ts(de), ts(a));
+        cs = new ArrayList<>(cs); cs.addAll(de21(ts(de), ts(a)));
         return new Jornada(cs, n("select count(*) from falta f join asesor s on s.id = f.asesor_id and not s.prueba where f.cuenta and not f.quitada and f.en >= ? and f.en < ?", ts(de), ts(a)));
+    }
+    /** Los que entraron a 21Online. En Instagram hay mensajes que no se sabe si los mandó una persona: con esos no se afirma que nadie contestó. */
+    private List<Caso> de21(Timestamp x, Timestamp y) {
+        return jdbc.query("""
+                select coalesce((select l.id from lead l where l.externo_id = e.llave), 0) id, coalesce(nullif(btrim(concat_ws(' ', e.datos->>'FirstName', e.datos->>'LastName')), ''), 'Sin nombre') cliente, coalesce(nullif(e.datos->>'ContactMedium', ''), 'Sin dato') canal, coalesce(e.datos->>'Stage', '') like 'Cerrado%' cerrado,
+                  (select m.datos->>'MemberFullName' from espejo21 m where m.tipo = 'Member' and m.llave = e.datos->>'AssignedMemberKey') asesor, z.llego, least(w.persona, r.persona) atendido, 1 + (select count(*) from espejo21_cambio k where k.tipo = 'Lead' and k.llave = e.llave and k.campo = 'RESPONSABLE' and nullif(k.antes, '') is not null and k.visto_en < ?) asesores,
+                  least(w.persona, r.persona) is not null or coalesce(w.hay, false) or coalesce(r.hay and not r.duda, false) medible
+                from espejo21 e cross join lateral (select (e.datos->>'OriginalEntryTimestamp')::timestamptz llego) z
+                left join lateral (select count(*) > 0 hay, min(p.en) filter (where p.autor = 'PERSONA') persona from piloto_mensaje p join piloto_caso c on c.id = p.caso_id and not c.simulado where right(c.telefono, 10) = any(telefonos21(e.datos)) and p.en >= z.llego - interval '2 minutes' and p.en < ?) w on true
+                left join lateral (select count(*) > 0 hay, coalesce(bool_or(q.autor = 'DUDA'), false) duda, min(q.en) filter (where q.autor = 'PERSONA') persona from canal_mensaje q join canal_conversacion c on c.id = q.conversacion where c.lead_key = e.llave and q.en >= z.llego - interval '2 minutes' and q.en < ?) r on true
+                where e.tipo = 'Lead' and e.retirado_en is null and coalesce(e.datos->>'ContactMedium', '') <> 'Manual' and z.llego >= ? and z.llego < ? and not coalesce(right(?, 10) = any(telefonos21(e.datos)), false) order by z.llego, e.llave""",
+                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8), true, rs.getBoolean(9)), y, y, y, x, y, permiso.telefono());
     }
     /** Como antes: a quien escribió con la oficina cerrada se le cuenta desde las 9:10 en que se reparte, no desde que escribió. */
     private static double minutos(Caso c) {
@@ -166,7 +182,7 @@ public class Reportes {
         return Math.max(0, Duration.between(t.toInstant(), c.atendido).toSeconds() / 60.0);
     }
     private boolean faltaRepartir(LocalDateTime de, LocalDateTime a) { return n("select count(*) from lead l join cliente c on c.id = l.cliente_id and not c.prueba where l.reparto = 'PENDIENTE' and l.etapa not in ('OTRO','GANADO','PERDIDO') and l.llego_en >= ? and l.llego_en < ?", ts(de), ts(a)) > 0; }
-    private static List<Long> ids(Jornada j) { return j.casos.stream().map(Caso::id).toList(); }
+    private static List<Long> ids(Jornada j) { return j.casos.stream().map(Caso::id).filter(x -> x > 0).toList(); }
     private static String corto(String n) { String[] p = n.strip().split("\\s+"); return p.length > 1 ? p[0] + " " + p[1] : p[0]; }
     private static String periodo(LocalDateTime de, LocalDateTime a) { return CORTE.format(de) + " a " + CORTE.format(a); }
     private static String texto(Map<String, Long> m, String abre, String cierra) { return m.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed()).map(x -> x.getKey() + " " + abre + x.getValue() + cierra).collect(Collectors.joining(", ")); }

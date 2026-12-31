@@ -157,7 +157,7 @@ public class Inteligencia {
     private Contestacion fija(String tema, boolean prueba) {
         List<Registro> r = new ArrayList<>(); String t;
         switch (tema) {
-            case "SIN_ASESOR" -> { r = sinAsesor(prueba); t = r.isEmpty() ? "Todos los prospectos abiertos tienen asesor." : "Prospectos sin asesor: " + r.size() + "."; }
+            case "SIN_ASESOR" -> { r = sinAsesor(prueba); t = r.isEmpty() ? "Todos los prospectos abiertos tienen asesor." : "Prospectos sin asesor: " + n("select count(*)" + CASO + ABIERTO + "and l.asesor_id is null", prueba) + (r.size() == 100 ? ". Aquí están los 100 que llevan más tiempo." : "."); }
             case "VISITAS" -> { r = visitas(prueba, 1, false); t = r.isEmpty() ? "No hay visitas para hoy." : "Visitas de hoy: " + r.size() + "."; }
             case "CONSUMO" -> {
                 Map<String, Object> c = consumo(prueba);

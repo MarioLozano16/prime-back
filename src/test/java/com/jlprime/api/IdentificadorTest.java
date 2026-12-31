@@ -6,7 +6,7 @@ import com.jlprime.api.asignacion.*;
 import com.jlprime.api.modelo.*;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
-import java.util.List;
+import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -47,5 +47,19 @@ class IdentificadorTest extends Base {
     @Test void elAnuncioSugierePeroElMensajeManda() {
         assertThat(cual.de("Info", "", "Casa en Burgos con alberca $3,000,000", T, reloj.t)).satisfies(h -> { assertThat(h.confianza()).isEqualTo("MEDIA"); assertThat(h.origen()).isEqualTo("ANUNCIO"); assertThat(h.candidatas()).containsExactly("700001--656"); });
         assertThat(cual.de("me interesa la 700002", "", "Casa clave 700001", T, reloj.t).clave()).isEqualTo("700002"); assertThat(cual.de("Info", "700004", "Casa clave 700001", T, reloj.t).origen()).isEqualTo("PRODUCTO");
+    }
+    /** 21Online anuncia con GI-1234567 y la oficina usa 700001: es la misma casa. */
+    @Test void laClaveDelAnuncioYLaDeLaOficinaSonLaMisma() {
+        String llamada = "GI-1889365 | 700001 | Burgos"; assertThat(propiedades.porClave("GI-1889365")).isEmpty();
+        cual.anota("k1", "c", T, "Info", new tools.jackson.databind.ObjectMapper().valueToTree(Map.of("ad", Map.of("adId", "9", "name", llamada))), "whatsapp", reloj.t, reloj.t);
+        assertThat(jdbc.queryForObject("select clave from zernio_evento where id = 'k1'", String.class)).isEqualTo("700001"); assertThat(propiedades.porClave("gi-1889365").orElseThrow().clave).isEqualTo("700001--656");
+        segura("me interesa la GI-1889365", "700001--656", "MENSAJE"); segura("la GI-1889365, antes 700001", "700001--656", "MENSAJE"); podria("la GI-1889365 y la 700002", "BAJA", "700001", "700002");
+        assertThat(cual.nombra(llamada)).containsExactly("700001--656", null);
+    }
+    @Test void loQueEscribeUnClienteNoEnsenaClaves() { cual.anota("k2", "c", T, "GI-1889365 | 700001 |", new tools.jackson.databind.ObjectMapper().createObjectNode(), "whatsapp", reloj.t, reloj.t); assertThat(propiedades.porClave("GI-1889365")).isEmpty(); }
+    @Test void laGiDesconocidaSoloSeSugiereYUnaPersonaLaConfirma() {
+        casa("GI-CB73DD8CBD15", "Casa", "Colinas de Altar, Temixco", 1300000, 3, "VENTA", ""); String a = "GI-1921551 | Colinas de Altar"; assertThat(cual.nombra(a)).containsExactly(null, "GI-CB73DD8CBD15"); assertThat(propiedades.porClave("GI-1921551")).isEmpty();
+        cual.confirma(a, propiedades.porClave("GI-CB73DD8CBD15").orElseThrow().id, "Oficina"); assertThat(propiedades.porClave("GI-1921551").orElseThrow().clave).isEqualTo("GI-CB73DD8CBD15"); assertThat(cual.nombra(a)).containsExactly("GI-CB73DD8CBD15", null);
+        cual.confirma(a, propiedades.porClave("700001").orElseThrow().id, "Oficina"); assertThat(propiedades.porClave("GI-1921551").orElseThrow().clave).as("la corrige una persona").isEqualTo("700001--656");
     }
 }

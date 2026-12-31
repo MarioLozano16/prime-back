@@ -40,10 +40,10 @@ public class Identificador {
     public void anota(String id, String conversacion, String quien, String texto, JsonNode meta, String red, Instant en, Instant ya) {
         JsonNode ref = meta.path("referral"); String toco = meta.at("/referredProduct/product_retailer_id").asString("").strip();
         String anuncio = String.join(" ", ref.path("headline").asString(""), ref.path("body").asString(""), ref.path("source_url").asString(""), ref.path("ref").asString(""), ref.at("/ads_context_data/ad_title").asString(""), meta.at("/ad/name").asString("")).strip();
-        boolean ve = !texto.isBlank() || !anuncio.isBlank() || !toco.isEmpty(), deAnuncio = ref.isObject() || !meta.path("ad").isMissingNode(); Hallazgo h = de(texto, toco, anuncio, quien, en); String origen = h.origen() != null ? h.origen() : deAnuncio ? "ANUNCIO" : null, liga = plataforma(ref.path("source_url").asString(""));
+        String nombre = corto(meta.at("/ad/name"), ref.path("headline")); aprende(nombre); boolean ve = !texto.isBlank() || !anuncio.isBlank() || !toco.isEmpty(), deAnuncio = ref.isObject() || !meta.path("ad").isMissingNode(); Hallazgo h = de(texto, toco, anuncio, quien, en); String origen = h.origen() != null ? h.origen() : deAnuncio ? "ANUNCIO" : null, liga = plataforma(ref.path("source_url").asString(""));
         String duda = quien == null ? "Sin teléfono: no se puede unir al prospecto" : !ve ? "No traía texto" : h.duda() != null && (!deAnuncio || !h.candidatas().isEmpty()) ? h.duda() : h.clave() == null && !toco.isEmpty() ? "Tocó un producto del catálogo que no está en el inventario" : h.clave() == null && deAnuncio ? "Vino de un anuncio que no dice qué propiedad" : null;
         jdbc.update("insert into zernio_evento(id, tipo, conversacion, telefono, clave, origen, dudas, dicho_en, recibido_en, anuncio, anuncio_nombre, campana, confianza, candidatas, plataforma) values (?, 'message.received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, string_to_array(?, ','), ?) on conflict (id) do nothing", id, conversacion, quien, h.clave(), origen, duda, Timestamp.from(en), Timestamp.from(ya),
-            corto(meta.at("/ad/adId"), ref.path("source_id"), meta.at("/ad/platformPostId")), corto(meta.at("/ad/name"), ref.path("headline")), corto(meta.at("/ad/campaignName"), meta.at("/ad/campaignId")), h.confianza(), h.candidatas().isEmpty() ? null : String.join(",", h.candidatas()), liga == null && deAnuncio ? red : liga);
+            corto(meta.at("/ad/adId"), ref.path("source_id"), meta.at("/ad/platformPostId")), nombre, corto(meta.at("/ad/campaignName"), meta.at("/ad/campaignId")), h.confianza(), h.candidatas().isEmpty() ? null : String.join(",", h.candidatas()), liga == null && deAnuncio ? red : liga);
     }
     /** Solo lo que dice la liga del anuncio; si no viene, no se supone. */
     static String plataforma(String liga) { return liga.matches("(?i)https?://([\\w-]+\\.)*(facebook\\.com|fb\\.me|fb\\.com)(/.*)?") ? "Facebook" : liga.matches("(?i)https?://([\\w-]+\\.)*instagram\\.com(/.*)?") ? "Instagram" : null; }
@@ -68,9 +68,27 @@ public class Identificador {
     /** Las claves que escribió. Un número solo cuenta como clave si está en el inventario. */
     private List<String> nombradas(String texto) {
         if (texto.isBlank()) return List.of(); var son = new LinkedHashMap<String, String>();
-        for (String c : Lectura.claves(texto)) if (c.matches("(?i).*\\d{4,}.*|GI-.+")) son.putIfAbsent(corta(c), c);
-        for (Matcher m = SUELTO.matcher(texto); m.find(); ) if (!m.group().endsWith("000")) if (inventario(m.group()) != null) son.putIfAbsent(corta(m.group()), m.group());
-        return List.copyOf(son.values());
+        for (String c : Lectura.claves(texto)) if (c.matches("(?i).*\\d{4,}.*|GI-.+")) son.putIfAbsent(unica(c), c);
+        for (Matcher m = SUELTO.matcher(texto); m.find(); ) if (!m.group().endsWith("000")) if (inventario(m.group()) != null) son.putIfAbsent(unica(m.group()), m.group());
+        return son.entrySet().stream().map(x -> x.getKey().equals(corta(x.getValue())) ? x.getValue() : x.getKey()).toList();
+    }
+    /** La GI del anuncio y la de la oficina son la misma: cuenta como una sola, con la de la oficina. */
+    private String unica(String c) { String k = inventario(c); return corta(k == null ? c : k); }
+    private static final Pattern GI = Pattern.compile("(?i)(?<![\\w-])GI-\\d{5,9}(?!\\w)"), PAR = Pattern.compile("(?i)(?<![\\w-])(GI-\\d{5,9})\\s*\\|\\s*(\\d{6})(?!\\w)");
+    /** El nombre de nuestros anuncios trae las dos claves. Lo que escriba un cliente no enseña nada. */
+    private void aprende(String anuncio) { if (anuncio == null) return; Matcher m = PAR.matcher(anuncio); if (m.find() && inventario(m.group(1)) == null) propiedades.porClave(m.group(2)).filter(p -> !p.prueba).ifPresent(p -> guarda(m.group(1), p.id, "ANUNCIO")); }
+    /** Una persona dijo qué promueve el anuncio: desde ahí se conoce también su GI. */
+    public void confirma(String anuncio, long propiedad, String quien) {
+        if (anuncio == null) return; Matcher m = GI.matcher(anuncio); if (!m.find()) return; String k = m.group(); if (m.find() || propiedades.findByClaveIgnoreCase(k).isPresent()) return; guarda(k, propiedad, quien);
+    }
+    private void guarda(String clave, long propiedad, String de) {
+        if (jdbc.update("insert into propiedad_clave(clave, propiedad_id, de) values (lower(?), ?, ?) on conflict (clave) do update set propiedad_id = excluded.propiedad_id, de = excluded.de where propiedad_clave.propiedad_id <> excluded.propiedad_id and excluded.de <> 'ANUNCIO'", clave, propiedad, de) > 0) jdbc.update("update asignacion set huella = null where estado = 'INFORMACION_INSUFICIENTE'");
+    }
+    /** La propiedad que nombra un anuncio: [clave, null] si es segura; [null, clave] si su GI no se conoce pero solo una de las capturadas con GI está en esa colonia. */
+    public String[] nombra(String anuncio) {
+        if (anuncio == null) return new String[2]; List<String> son = nombradas(anuncio); if (son.size() != 1) return new String[2]; String k = inventario(son.getFirst()); if (k != null) return new String[]{k, null};
+        if (!GI.matcher(anuncio).find()) return new String[2]; List<String> ya = jdbc.queryForList("select p.clave from propiedad_clave k join propiedad p on p.id = k.propiedad_id", String.class);
+        List<String> cs = propiedades.findAll().stream().filter(p -> !p.prueba && p.estado.equals("ACTIVA") && p.clave.startsWith("GI-") && !ya.contains(p.clave) && enZona(p, anuncio)).map(p -> p.clave).toList(); return new String[]{null, cs.size() == 1 ? cs.getFirst() : null};
     }
     private static String corta(String c) { return c.replaceAll("--\\d+$", "").toLowerCase(); }
     private String inventario(String c) { return propiedades.porClave(c.replaceAll("--\\d+$", "")).filter(p -> !p.prueba).map(p -> p.clave).orElse(null); }

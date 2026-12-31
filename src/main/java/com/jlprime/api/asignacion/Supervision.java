@@ -107,10 +107,11 @@ public class Supervision {
         String varias = p.ids.isEmpty() ? null : jdbc.queryForObject("select string_agg(distinct regexp_replace(q.clave, '--\\d+$', ''), ', ') from zernio_evento z join anuncio n on n.id = z.anuncio" + VALE + "join anuncio_propiedad x on x.anuncio_id = n.id join propiedad q on q.id = x.propiedad_id where z.telefono = any(?) and z.dicho_en between ? and ?", String.class, (Object) p.ids.toArray(String[]::new), Timestamp.from(p.entro.minus(Duration.ofHours(1))), Timestamp.from(p.entro.plus(Duration.ofHours(1))));
         return varias == null ? Interes.NADA : new Interes(Casa.AMBIGUA, null, null, null, "Llegó de un anuncio que promueve varias propiedades: " + varias + ". Falta preguntarle cuál");
     }
-    private static boolean misma(String a, String b) { return a.replaceAll("--\\d+$", "").equalsIgnoreCase(b.replaceAll("--\\d+$", "")); }
+    private static String corta(String c) { return c.replaceAll("--\\d+$", ""); }
+    private boolean misma(String a, String b) { return corta(a).equalsIgnoreCase(corta(b)) || propiedades.porClave(a).flatMap(x -> propiedades.porClave(b).filter(y -> y.id.equals(x.id))).isPresent(); }
     private Interes casa(Prospecto p, String clave, String evidencia) {
         Propiedad x = propiedades.porClave(clave).filter(q -> !q.prueba).orElse(null); if (x == null) return new Interes(Casa.DESCONOCIDA, clave, null, null, evidencia);
-        return new Interes(Casa.PROPIA, clave, x.estado, x.captadorId == null ? null : asesores.findById(x.captadorId).filter(a -> !a.prueba).map(a -> persona(a, p)).orElse(null), evidencia);
+        return new Interes(Casa.PROPIA, corta(clave).equalsIgnoreCase(corta(x.clave)) ? clave : corta(x.clave), x.estado, x.captadorId == null ? null : asesores.findById(x.captadorId).filter(a -> !a.prueba).map(a -> persona(a, p)).orElse(null), evidencia);
     }
 
     private Hechos hechos(Prospecto p, Interes interes, String llave) {

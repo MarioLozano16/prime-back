@@ -53,7 +53,7 @@ public class Buzon {
         final String waId = id; final Whatsapp.Error err = error;
         tx.executeWithoutResult(t -> {
             Salida x = salidas.findById(s.id).orElseThrow();
-            if (err == null) { x.estado = "ENVIADA"; x.waId = waId; x.error = null; aviso(x, true); d.resolver(x.canal.equals("WHATSAPP") ? "WHATSAPP_SIN_LLAVE" : "REDES_SIN_LLAVE"); }
+            if (err == null) { x.estado = "ENVIADA"; x.waId = waId; x.error = null; aviso(x, true); d.resolver(x.canal.equals("WHATSAPP") ? "WHATSAPP_SIN_LLAVE" : "REDES_SIN_LLAVE"); if (x.para.equals("DIRECCION")) d.resolver(x.uso.equals("ALERTA") ? "ALERTA_NO_SALIO" : "REPORTE_NO_SALIO"); }
             else if (err.sinLlave) esperar(x);
             else if (err.reintentar && x.intentos < 4) { x.estado = "PENDIENTE"; x.noAntes = d.reloj.ahora().plusSeconds(15L << x.intentos); x.error = err.getMessage(); }
             else fallo(x, err.getMessage() + (err.seguro ? "" : ". No se sabe si llegó"));

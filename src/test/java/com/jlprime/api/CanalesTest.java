@@ -75,4 +75,18 @@ class CanalesTest extends Base {
         lead("ig1", "m2", IG, "Instagram"); caso("ig1"); doReturn("5217770000088").when(wa).numero(); doReturn(true).when(wa).aprobada(any()); pasan(5); avisos.vuelta(); assertThat(salidas.count()).isEqualTo(1); lead("ig1", "m1", IG, "Instagram"); envia(); assertThat(enviados).isEmpty();
     }
     @Test void elPanelDiceQuePasoEnCadaCanal() { escribe("ig", "c1", IG, m("incoming", null, "Hola")); lead("ig1", "m3", IG, "Instagram"); canales.vuelta(); caso("ig1"); assertThat(ReflectionTestUtils.<Map<String, Object>>invokeMethod(canales, "ver", 30).toString()).contains("Instagram", "conversacion=1", "CLIENTE"); }
+    /** Así llegan los reales: sin teléfono ni identificador. */
+    void sinDatos(String k, String nombre, String medio) { guarda("Lead", k, "{\"LeadKey\":\"" + k + "\",\"FirstName\":\"" + nombre + "\",\"Stage\":\"Nuevo\",\"AssignedMemberKey\":\"m3\",\"ContactMedium\":\"" + medio + "\",\"OriginalEntryTimestamp\":\"" + reloj.t + "\"}"); }
+    @Test void sinIdentificadorSoloSeUneSiCoincidenRedNombreYHoraYNoHayOtro() {
+        escribe("ig", "c1", IG, m("incoming", null, "Hola")); sinDatos("otra-red", "Cliente  IG", "Facebook Messenger"); sinDatos("otro", "Cliente", "Instagram"); canales.vuelta(); assertThat(jdbc.queryForObject("select lead_key from canal_conversacion", String.class)).isNull();
+        sinDatos("a", "cliente ig", "Instagram"); sinDatos("b", "Cliente IG", "Instagram"); canales.vuelta(); assertThat(jdbc.queryForObject("select lead_key from canal_conversacion", String.class)).as("dos posibles").isNull();
+        jdbc.update("update espejo21 set retirado_en = now() where llave = 'b'"); canales.vuelta(); assertThat(jdbc.queryForObject("select lead_key from canal_conversacion", String.class)).isEqualTo("a");
+    }
+    @Test void siEscribioAOtraHoraNoSeUne() { escribe("ig", "c1", IG, m("incoming", null, "Hola")); canales.vuelta(); pasan(60); sinDatos("tarde", "Cliente IG", "Instagram"); canales.vuelta(); assertThat(jdbc.queryForObject("select lead_key from canal_conversacion", String.class)).isNull(); }
+    @SuppressWarnings("unchecked") @Test void loDeWhatsappSeCuentaDondeEsta() throws Exception {
+        lead("w1", "m3", "7770009991", "WhatsApp"); caso("w1"); Long id = jdbc.queryForObject("insert into piloto_caso(conversacion_id, telefono, simulado, desde, creado_en) values ('w1', '527770009991', false, ?, ?) returning id", Long.class, ts(reloj.t), ts(reloj.t));
+        try { jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (?, 'p', 'PERSONA', 'Buenas', ?)", id, ts(reloj.t.plusSeconds(60)));
+            assertThat((List<Map<String, Object>>) ((Map<String, Object>) ReflectionTestUtils.invokeMethod(canales, "ver", 7)).get("llegaron")).singleElement().satisfies(x -> assertThat(x).containsEntry("conversacion", 1L).containsEntry("atendidos", 1L).containsEntry("fichas", 0L));
+        } finally { jdbc.execute("truncate piloto_caso restart identity cascade"); }
+    }
 }

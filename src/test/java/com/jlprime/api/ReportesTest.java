@@ -158,4 +158,16 @@ class ReportesTest extends Base {
         var b = new java.io.ByteArrayOutputStream(); try (var z = new java.util.zip.ZipOutputStream(b)) { z.putNextEntry(new java.util.zip.ZipEntry("xl/worksheets/sheet1.xml")); z.write(h.append("</sheetData></worksheet>").toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (java.io.IOException e) { throw new IllegalStateException(e); }
         return new MockMultipartFile("archivo", "c.xlsx", null, b.toByteArray());
     }
+    @Test void cuentaLosProspectosDe21OnlineYNoAfirmaLoQueNoVe() {
+        destino(); a("2026-12-21T12:00"); var en = java.sql.Timestamp.from(reloj.t);
+        try {
+            jdbc.update("insert into espejo21(tipo, llave, datos, visto_en) values ('Member', 'm1', '{\"MemberFullName\":\"Ana Uno\"}', ?)", en);
+            for (String[] x : new String[][] {{"r1", "7770009991", "WhatsApp", "Uno"}, {"r2", "7770009992", "WhatsApp", "Dos"}, {"r3", "7770009993", "Facebook", "Tres"}, {"r4", "7770009994", "Manual", "Cuatro"}})
+                jdbc.update("insert into espejo21(tipo, llave, datos, visto_en) values ('Lead', ?, ?::jsonb, ?)", x[0], "{\"FirstName\":\"" + x[3] + "\",\"Phones\":[{\"number\":\"" + x[1] + "\"}],\"Stage\":\"Nuevo\",\"AssignedMemberKey\":\"m1\",\"ContactMedium\":\"" + x[2] + "\",\"OriginalEntryTimestamp\":\"" + reloj.t + "\"}", en);
+            for (String t : List.of("7770009991", "7770009992")) { Long id = jdbc.queryForObject("insert into piloto_caso(conversacion_id, telefono, simulado, desde, creado_en) values (?, ?, false, ?, ?) returning id", Long.class, "de21" + t, "52" + t, en, en); jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (?, 'c', 'CLIENTE', 'Hola', ?)", id, en); if (t.endsWith("1")) jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (?, 'p', 'PERSONA', 'Buenas', ?)", id, java.sql.Timestamp.from(reloj.t.plusSeconds(240))); }
+            a("2026-12-21T20:30"); reportes.vuelta(); envia(); String t = de("NOCHE").texto;
+            assertThat(t).contains("Clientes recibidos: 3 (", "WhatsApp 2", "Facebook 1", "1 de 2 que se pueden comprobar (50 %)", "Sin mensaje todavía: Dos (").doesNotContain("Tres (", "Cuatro");
+            assertThat(enviados.stream().filter(s -> "reporte_dia_v2".equals(s.extra.get("plantilla"))).toList()).singleElement().satisfies(s -> assertThat(s.extra.toString()).contains("3 (", "1 de 2"));
+        } finally { jdbc.execute("truncate piloto_caso restart identity cascade"); }
+    }
 }

@@ -66,6 +66,7 @@ public class Datos {
     /** Avisos del sistema, sin cliente: uno por motivo y por día. */
     public void alertaDelDia(String tipo, String texto) {
         if (Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from alerta where lead_id is null and tipo = ? and en >= ?)", Boolean.class, tipo, java.sql.Timestamp.from(reloj.hoy())))) return;
+        jdbc.update("update alerta set resuelta = true where lead_id is null and tipo = ? and not resuelta and en < ?", tipo, java.sql.Timestamp.from(reloj.hoy()));       // la de hoy reemplaza a la de ayer
         if (jdbc.update("insert into alerta(tipo, texto, urgente, en, dia) values (?, ?, true, ?, ?) on conflict do nothing", tipo, texto, java.sql.Timestamp.from(reloj.ahora()), java.sql.Date.valueOf(reloj.mx().toLocalDate())) > 0) bus.publishEvent(new Cambio());
     }
     /** Un aviso por cada cosa que pasó, sin cliente. */

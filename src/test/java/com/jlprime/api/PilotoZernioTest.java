@@ -761,4 +761,14 @@ import tools.jackson.databind.*;
         assertThat(pone.apply(Map.of("whatsapp", "123"))).isEqualTo(400); assertThat(pone.apply(Map.of("whatsapp", "7770000002"))).isEqualTo(400); assertThat(pone.apply(Map.of("whatsapp", "7779990001", "avisos", true))).isEqualTo(400); assertThat(pone.apply(Map.of("whatsapp", "+52 777 999 0001", "validado", true, "avisos", true, "observaciones", "Turno matutino"))).isEqualTo(200);
         Asesor a = asesores.findById(una.id).orElseThrow(); assertThat(a.whatsapp).isEqualTo("7779990001"); assertThat(a.avisos).isTrue(); assertThat(a.whatsappValidadoEn).isNotNull(); assertThat(pone.apply(Map.of())).isEqualTo(200); assertThat(asesores.findById(una.id).orElseThrow().whatsapp).isEqualTo("7779990001"); assertThat(pone.apply(Map.of("whatsapp", "7779990005", "avisos", false))).isEqualTo(200); assertThat(asesores.findById(una.id).orElseThrow().whatsappValidadoEn).isNull();
     }
+    @Test void elNombreQueSePusoEnWhatsappNoEsSuNombre() {
+        prende(); ia(di("¿Qué busca?")); dice("Hola"); jdbc.update("update piloto_caso set contacto = 'Salmo 65'"); ia(usa("registrar_perfil", Map.of("nombre", "Salmo 65", "operacion", "VENTA")), di("Gracias.")); dice("quiero comprar"); assertThat(perfil()).contains("VENTA").doesNotContain("Salmo");
+        jdbc.update("update piloto_caso set contacto = 'Laura'"); ia(usa("registrar_perfil", Map.of("nombre", "Laura")), di("Gracias, Laura.")); dice("me llamo Laura"); assertThat(perfil()).contains("Laura");
+    }
+    @Test void siYaPreguntaAlgoNoAgregaOtraPregunta() { prende(); ia(sueltas("700001"), di("Esta es. ¿Para cuándo la busca?")); dice("casa en Palmira"); assertThat(String.join(" ", salio)).contains("¿Para cuándo la busca?").doesNotContain("¿Le gustaría visitarla"); }
+    @Test void loQueNoSeAnotoAlLlegarSeAnotaDespuesUnaVez() {
+        var en = java.sql.Timestamp.from(reloj.t); Long id = jdbc.queryForObject("insert into piloto_caso(conversacion_id, telefono, simulado, desde, creado_en) values ('viejo', '527770009991', false, ?, ?) returning id", Long.class, en, en);
+        jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (?, 'w1', 'CLIENTE', 'Me interesa la 700001', ?), (?, 'w2', 'CLIENTE', '[Mensaje sin texto]', ?), (?, 'w3', 'BOT', 'La 700002', ?)", id, en, id, en, id, en); piloto.anotarPendientes(); piloto.anotarPendientes();
+        assertThat(jdbc.queryForList("select id, telefono, clave from zernio_evento where id like 'wa:w%' order by id")).hasSize(2).first().satisfies(x -> assertThat(x).containsEntry("clave", "700001").containsEntry("telefono", "7770009991"));
+    }
 }
