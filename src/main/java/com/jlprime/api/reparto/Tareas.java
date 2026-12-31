@@ -34,6 +34,7 @@ public class Tareas {
     /** En su propio hilo: mientras piensa o envía no detiene lo demás. */
     @Scheduled(fixedDelay = 1_000, initialDelay = 20_000) public void piloto() { Thread.startVirtualThread(piloto::vuelta); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000) public void seguimientos() { agente.seguimientos(); agente.vigilar(); }
+    @Scheduled(fixedDelay = 60_000, initialDelay = 55_000) public void olvidos() { piloto.olvidos(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 50_000) public void alertas() { reportes.alertas(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 45_000) public void reportes() { reportes.vuelta(); }
     /** Se asoma cada cinco minutos y solo lee lo que ya toca: la frecuencia de cada cosa la decide Espejo21. */
@@ -53,6 +54,9 @@ public class Tareas {
     @Scheduled(fixedDelay = 1_800_000, initialDelay = 180_000) public void guardias21() { guardias21.vuelta(); }
     /** Solo los calendarios que un asesor compartió con su enlace. */
     @Scheduled(fixedDelay = 900_000, initialDelay = 200_000) public void calendarios() { calendario21.vuelta(); }
+    @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.c21.GoogleAgenda google;
+    /** En su propio turno: si Google tarda no detiene lo demás. Sin cuenta de servicio no hace nada. */
+    @Scheduled(fixedDelay = 300_000, initialDelay = 210_000) public void google() { google.vuelta(); }
     /** Solo lee si hay una televisión mirando y ya le toca. */
     @Scheduled(fixedDelay = 10_000, initialDelay = 75_000) public void tv() { tv.vuelta(); }
     /** Cuando ya terminó la primera lectura de 21Online. */

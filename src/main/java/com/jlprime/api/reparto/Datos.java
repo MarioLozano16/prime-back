@@ -69,7 +69,7 @@ public class Datos {
         if (jdbc.update("insert into alerta(tipo, texto, urgente, en, dia) values (?, ?, true, ?, ?) on conflict do nothing", tipo, texto, java.sql.Timestamp.from(reloj.ahora()), java.sql.Date.valueOf(reloj.mx().toLocalDate())) > 0) bus.publishEvent(new Cambio());
     }
     /** Un aviso por cada cosa que pasó, sin cliente. */
-    public void aviso(String tipo, String texto) { avisa(tipo, texto, false); }
+    public long aviso(String tipo, String texto) { return avisa(tipo, texto, false); }
     public long urgente(String tipo, String texto) { return avisa(tipo, texto, true); }
     private long avisa(String tipo, String texto, boolean urgente) { Alerta a = new Alerta(); a.tipo = tipo; a.texto = texto; a.urgente = urgente; a.en = reloj.ahora(); alertas.saveAndFlush(a); bus.publishEvent(new Cambio()); return a.id; }
     /** El asesor que ya atiende a este teléfono en 21Online, si consta. */

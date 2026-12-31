@@ -220,6 +220,16 @@ public class Piloto {
         for (Caso c : jdbc.query("select c.* from piloto_caso c where not simulado and (estado in ('IA','ENTREGADO') and (espera_desde is not null and (no_antes is null or no_antes <= ?) or exists (select 1 from piloto_envio e where e.caso_id = c.id and e.estado in ('PENDIENTE','ENVIANDO') and e.no_antes <= ?)) or estado <> 'BAJA' and exists (select 1 from piloto_seleccion s where s.caso_id = c.id and s.prueba = c.prueba and s.respondida_en is not null and s.aplicada_en is null)) order by espera_desde nulls last, id limit 20", this::fila, ya, ya)) { if (error != null) return; lanza(c, () -> uno(c, () -> atender(caso(c.id)))); }
         for (Caso c : jdbc.query("select c.* from piloto_caso c left join piloto_canalizacion k on k.caso_id = c.id and k.prueba = c.prueba where not simulado and c.estado = 'ENTREGADO' and (k.id is null or k.no_antes <= ? and k.estado not in ('ATENCION_HUMANA','ERROR_ASIGNACION') and k.creado_en > ?) order by k.no_antes nulls first, c.id limit 20", this::fila, ya, ts(reloj.ahora().minus(Duration.ofDays(7))))) lanza(c, () -> uno(c, () -> canalizar(caso(c.id))));
     }
+    /** Un cliente que ya atiende una persona también espera: a los 30 minutos de oficina sale en Alertas y se quita solo cuando le contestan. «De acuerdo, gracias» no espera. Con el cliente no se habla. */
+    public void olvidos() {
+        if (!todos() || !cerrado().isEmpty() || error != null || !Horario.abierto(reloj.mx())) return; Instant ya = reloj.ahora();
+        for (var x : jdbc.queryForList("select c.id, right(c.telefono, 4) fin, c.contacto, c.olvido_id, z.en avisado, s.desde, s.textos from piloto_caso c left join alerta z on z.id = c.olvido_id left join lateral (select min(m.en) desde, string_agg(m.texto, ' ' order by m.en) textos from piloto_mensaje m where m.caso_id = c.id and m.autor = 'CLIENTE' and m.en > ? and m.en > coalesce((select max(p.en) from piloto_mensaje p where p.caso_id = c.id and p.autor in ('PERSONA','BOT')), '-infinity')) s on true where not c.simulado and c.telefono is distinct from ? and (c.olvido_id is not null or c.estado = 'HUMANO' and s.desde is not null)", ts(ya.minus(Duration.ofDays(3))), permiso.telefono())) {
+            Timestamp desde = (Timestamp) x.get("desde"), avisado = (Timestamp) x.get("avisado"); long id = ((Number) x.get("id")).longValue(); boolean espera = desde != null && caso(id).estado.equals("HUMANO") && !com.jlprime.api.bot.Agente.CORTESIA.matcher((String) x.get("textos")).matches();
+            if (avisado != null && (!espera || avisado.before(desde))) { jdbc.update("update alerta set resuelta = true where id = ?", x.get("olvido_id")); jdbc.update("update piloto_caso set olvido_id = null where id = ?", id); avisado = null; }
+            if (!espera || avisado != null || Horario.minutos(Horario.reloj(desde.toInstant()), ya) < 30) continue; String n = (String) x.get("contacto");
+            jdbc.update("update piloto_caso set olvido_id = ? where id = ?", canalizador.olvido((n == null ? "Un cliente" : n) + " (termina en " + x.get("fin") + ") escribió a las " + desde.toInstant().atZone(Horario.ZONA).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm 'del' dd/MM")) + " y la persona que lo atiende no le ha contestado. Revísenlo en Omnicanal."), id);
+        }
+    }
     /** Lo que falla en una conversación no detiene las demás; si falla Zernio completo, sí. */
     private void uno(Caso c, Runnable paso) {
         try { paso.run(); }
@@ -273,7 +283,7 @@ public class Piloto {
         String id = m.path("id").asString(""), entrega = m.path("deliveryStatus").asString(null), via = m.path("sentVia").asString(null), dir = m.path("direction").asString(""); if (id.isEmpty()) return;
         if (entrega != null && jdbc.update("update piloto_mensaje set entrega = ? where caso_id = ? and externo_id = ? and entrega is distinct from ?", entrega, c.id, id, entrega) > 0 && entrega.equals("failed")) evento(c.id, "NO_LLEGO", "WhatsApp no entregó un mensaje");
         if (jdbc.queryForObject("select count(*) from piloto_mensaje where caso_id = ? and externo_id = ?", Long.class, c.id, id) > 0 || !List.of("incoming", "outgoing").contains(dir)) return;
-        Instant en = cuando(m, reloj.ahora()); boolean viejo = en.isBefore(c.desde) || !dePrueba(c) && en.isBefore(abierto()); String texto = m.path("message").asString("").strip();
+        Instant en = cuando(m, reloj.ahora()); boolean viejo = en.isBefore(c.desde) || !dePrueba(c) && en.isBefore(abierto()); String texto = m.path("message").asString("").strip(); if (texto.equalsIgnoreCase("[Unsupported message]")) texto = "[Mensaje sin texto]";       // así avisa WhatsApp de lo que no sabe mostrar
         if (dir.equals("incoming")) {
             if (!permiso.de(c.telefono, m, c.conversacion)) { if (!viejo) detener(c.id, "PAUSA", dePrueba(c) ? "Llegó un mensaje de alguien que no es el teléfono autorizado" : "Llegó un mensaje de otro teléfono"); return; }
             if (texto.isEmpty()) texto = viejo || !dePrueba(c) && !caso(c.id).puedeHablar() ? "[Archivo]" : adjunto(m); else if (!m.path("attachments").isEmpty()) texto += " " + tipo(m.path("attachments").get(0));

@@ -70,5 +70,6 @@ class CalendarioTest extends Base {
         assertThat(p.filas()).extracting(r -> r.nombre() + ": " + r.motivo()).contains("2027-01-05 · Begoña Uno: null", "2027-01-06 · BEGOÑA UNO: Solo cuenta de 9:00 a 17:45", "2027-01-07 · Begoña: Esa persona no está dada de alta", "2027-01-07 · Ana Dos: Hay dos personas con ese nombre", "2027-01-08 · Begoña Uno: Termina antes de empezar", "2027-01-09 · Begoña Uno: Queda fuera del horario de guardia, 9:00 a 17:45", "2027-01-05 · Begoña Uno: Se repite en el archivo");
         directorio.aplicar(f, p.huella(), null); assertThat(guardias.findAll()).hasSize(2).allMatch(g -> g.asesorId.equals(a.id)); assertThat(directorio.revisar(f).cuenta()).containsEntry("IGUAL", 2L).containsEntry("NUEVA", 0L);
         assertThat(directorio.revisar(csv("fecha,asesor,inicio,fin\n2027-01-05,\"Begoña Uno\",09:00,15:00\n", StandardCharsets.UTF_8)).cuenta()).containsEntry("CAMBIA", 1L);
+        assertThat(directorio.revisar(csv("fecha,asesor,inicio,fin\n2027-01-11,Begoña Uno,09:00,12:00\n2027-01-11,Begoña Uno,15:00,17:45\n2027-01-11,Begoña Uno,11:00,13:00\n", StandardCharsets.UTF_8)).cuenta()).as("mañana y tarde sí, encimado no").containsEntry("NUEVA", 2L).containsEntry("ERROR", 1L);
     }
 }

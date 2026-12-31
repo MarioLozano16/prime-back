@@ -54,7 +54,7 @@ Ver: Dirección, Administrador y Gerencia. Cambiar el modo, pausar, detener y re
 
 **Cambio en curso (31-dic-2026): Dirección decidió pasarlo a Vultr, Ciudad de México** (2 vCPU, 4 GB, Ubuntu 24.04, respaldos, 24 USD al mes), porque 21Online no acepta la IP de Estados Unidos. Lo de Contabo sigue aquí hasta que la mudanza esté comprobada y Dirección autorice cancelarlo.
 
-Nunca dos robots a la vez: Salvia solo le da trabajo a uno (cabecera `X-Robot`) y a otro servidor le contesta 409 hasta que pasen 70 segundos sin saber del primero. Para mudarlo: detener el anterior (`sudo docker compose stop`), arrancar el nuevo y solo entonces poner ahí `IP_AUTORIZADA`.
+Nunca dos robots a la vez: Salvia solo le da trabajo a uno (cabecera `X-Robot`) y a otro servidor le contesta 409 hasta que pasen 70 segundos sin saber del primero. Para mudarlo: `robot/mudar.sh <ssh anterior> <ssh nuevo>`. Comprueba que el nuevo salga desde México, copia los ajustes sin `IP_AUTORIZADA`, detiene el anterior antes de arrancar el nuevo y, si algo falla, vuelve a encender el anterior. Ensayado con servidores simulados.
 
 VPS de Contabo «salvia-robot-prod» (Ubuntu 24.04, 4 vCPU, 8 GB, 100 GB, EE. UU. Central), solo para el robot. Costo: 9.00 USD al mes; el primer pago fue de 11.40 por el cargo inicial. La dirección y la llave SSH las tiene Dirección; no van aquí.
 

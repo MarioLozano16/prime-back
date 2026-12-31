@@ -79,7 +79,9 @@
 | Propietarios: al asesor se le recuerda el estudio de mercado y el análisis de factibilidad | Probada |
 | Reportes: casos que pasaron el tiempo de su etapa, cerrados y captaciones firmadas | Probada |
 | Consultar, crear, mover y cancelar citas en 21Online | Orden simulada y probada; falta la conexión real |
-| Copia de las citas a Google Calendar | Sin programar: falta que Dirección autorice la cuenta y diga qué calendario | — |
+| Google Calendar en espejo: lo anotado ahí con el nombre de un asesor le ocupa la hora, y cada visita confirmada se copia una sola vez | Probada con un Google simulado; apagada hasta tener credencial | `GoogleAgenda` |
+| Dos turnos del mismo asesor el mismo día, sin encimarse | Probada | `Guardias21`, `Directorio`, `Api.guardia` |
+| Un cliente que ya atiende una persona y lleva 30 minutos de oficina sin respuesta sale en Alertas | Probada | `Piloto.olvidos` |
 
 ## Decisiones mías, por confirmar
 

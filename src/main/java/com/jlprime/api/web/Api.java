@@ -253,7 +253,7 @@ public class Api {
         if (Horario.cerrado(x.fecha)) throw new IllegalArgumentException("Ese día la oficina está cerrada");
         if (!Horario.cuenta(x.fecha, x.inicio, x.fin)) throw new IllegalArgumentException("Ese día la guardia es de 9:00 a " + Horario.finGuardia(x.fecha) + ": ese turno no recibiría a nadie");
         if (asesores.findById(x.asesorId).filter(a -> a.recibe && a.haceGuardia).isEmpty()) throw new IllegalArgumentException("Esa persona no está activa o no hace guardias");
-        if (guardias.findByFechaOrderByInicioAscIdAsc(x.fecha).stream().anyMatch(g -> g.asesorId.equals(x.asesorId))) throw new IllegalArgumentException("Ese asesor ya tiene guardia ese día");
+        if (guardias.findByFechaOrderByInicioAscIdAsc(x.fecha).stream().anyMatch(g -> g.asesorId.equals(x.asesorId) && x.inicio.isBefore(g.fin) && g.inicio.isBefore(x.fin))) throw new IllegalArgumentException("Ese asesor ya tiene guardia a esa hora");
         Guardia g = new Guardia(); g.asesorId = asesores.findById(x.asesorId).orElseThrow().id; g.fecha = x.fecha; g.inicio = x.inicio; g.fin = x.fin;
         guardias.save(g); d.auditar(u, "GUARDIA", x.fecha.toString(), "asesor " + x.asesorId);
     }

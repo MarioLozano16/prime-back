@@ -90,10 +90,10 @@ public class Directorio {
         List<Asesor> son = gente.stream().filter(a -> llano(a.nombre).equals(llano(nombre))).toList();
         if (son.size() != 1) return new Renglon(que, "ERROR", son.isEmpty() ? "Esa persona no está dada de alta" : "Hay dos personas con ese nombre");
         if (!son.getFirst().haceGuardia) return new Renglon(que, "OMITIDA", "No hace guardias");
-        if (!vistos.add(son.getFirst().id + "|" + fecha)) return new Renglon(que, "ERROR", "Se repite en el archivo");
-        if (!fin.isAfter(ini)) return new Renglon(que, "ERROR", "Termina antes de empezar"); if (!Horario.cuenta(fecha, ini, fin)) return new Renglon(que, "ERROR", "Queda fuera del horario de guardia, 9:00 a " + Horario.finGuardia(fecha));
+        if (!fin.isAfter(ini)) return new Renglon(que, "ERROR", "Termina antes de empezar"); String suyo = son.getFirst().id + "|" + fecha + "|";       // dos turnos el mismo día sí, encimados no
+        if (vistos.stream().filter(v -> v.startsWith(suyo)).map(v -> v.substring(suyo.length()).split("\\|")).anyMatch(v -> ini.isBefore(LocalTime.parse(v[1])) && LocalTime.parse(v[0]).isBefore(fin))) return new Renglon(que, "ERROR", "Se repite en el archivo"); vistos.add(suyo + ini + "|" + fin); if (!Horario.cuenta(fecha, ini, fin)) return new Renglon(que, "ERROR", "Queda fuera del horario de guardia, 9:00 a " + Horario.finGuardia(fecha));
         String nota = ini.isBefore(Horario.ABRE) || fin.isAfter(Horario.finGuardia(fecha)) ? "Solo cuenta de 9:00 a " + Horario.finGuardia(fecha) : null;
-        Guardia g = guardias.findByFechaOrderByInicioAscIdAsc(fecha).stream().filter(x -> x.asesorId.equals(son.getFirst().id)).findFirst().orElseGet(Guardia::new);
+        Guardia g = guardias.findByFechaOrderByInicioAscIdAsc(fecha).stream().filter(x -> x.asesorId.equals(son.getFirst().id) && x.inicio.isBefore(fin) && ini.isBefore(x.fin)).findFirst().orElseGet(Guardia::new);
         String accion = g.id == null ? "NUEVA" : g.inicio.equals(ini) && g.fin.equals(fin) ? "IGUAL" : "CAMBIA";
         if (guarda && !accion.equals("IGUAL")) { g.asesorId = son.getFirst().id; g.fecha = fecha; g.inicio = ini; g.fin = fin; guardias.saveAndFlush(g); }
         return new Renglon(que, accion, son.getFirst().recibe ? nota : nota == null ? "No recibe clientes" : nota + ". No recibe clientes");

@@ -102,7 +102,7 @@ public class Operaciones {
     private String impide(Orden o) {
         return switch (o.tipo) {
             case REASIGNAR -> !Objects.toString(destino.responsable(o.objeto), "").equals(o.s("de")) ? "Cambió de responsable antes: se respeta" : atendido(o) ? "Una persona ya lo atiende: no se toca" : null;
-            case TURNO -> destino.turnos(turno(o).fecha(), turno(o).fecha()).stream().anyMatch(t -> t.miembro().equals(o.s("miembro"))) ? "Ya tiene otro turno ese día en 21Online: revisen cuál vale" : null;
+            case TURNO -> destino.turnos(turno(o).fecha(), turno(o).fecha()).stream().anyMatch(t -> t.miembro().equals(o.s("miembro")) && t.inicio().isBefore(turno(o).fin()) && turno(o).inicio().isBefore(t.fin())) ? "Ya tiene otro turno a esa hora en 21Online: revisen cuál vale" : null;
             case TRANSFERIR -> { String tiene = destino.conversacion(o.objeto); yield tiene == null || tiene.equals(o.s("de")) ? null : "La conversación la atiende otra persona: no se toca"; }
             case ETAPA -> o.s("de").equals(destino.etapa(o.objeto)) ? null : "La etapa cambió antes: se respeta";
             case CITA_CREAR, CITA_MOVER -> !o.t("inicio").isAfter(d.reloj.ahora()) ? "Esa hora ya pasó" : suyas(o).stream().anyMatch(c -> !o.objeto.equals(c.id()) && c.inicio().isBefore(o.t("fin")) && c.fin().isAfter(o.t("inicio"))) ? "El asesor ya tiene algo a esa hora" : null;

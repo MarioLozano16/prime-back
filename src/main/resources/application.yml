@@ -108,6 +108,8 @@ jlprime:
     lat-url: ${C21_LAT_URL:https://api.genioinmobiliario.com}
     lat-client-id: ${C21_LAT_CLIENT_ID:}
     lat-client-secret: ${C21_LAT_CLIENT_SECRET:}
+  # Calendario de Comercialización. cuenta: el archivo JSON de una cuenta de servicio de Google con la que se compartió ese calendario. Vacío: apagado.
+  google: { cuenta: "${GOOGLE_CALENDAR_CUENTA:}", calendario: "${GOOGLE_CALENDAR_ID:}" }
   # Pantalla de la oficina: captaciones del mes en curso («mes») o de los últimos N días (un número).
   tv: { captaciones: "${TV_CAPTACIONES:mes}" }
   # Con lo que el robot de 21Online (carpeta robot/, en su propio servidor) se identifica al pedir trabajo. Vacío: no hay robot y nada se escribe.

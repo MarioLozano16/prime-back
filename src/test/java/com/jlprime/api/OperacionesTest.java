@@ -141,6 +141,12 @@ class OperacionesTest extends Base {
         turnos.removeIf(t -> t.fecha().equals(d18.plusDays(1))); assertThat(guardias21.sincronizar().quitadas()).isEqualTo(1); assertThat(guardias.findAll()).hasSize(2).anySatisfy(g -> assertThat(g.fin).isEqualTo(LocalTime.of(17, 45)));
         Long de21 = jdbc.queryForObject("select id from guardia where origen = '21ONLINE'", Long.class); assertThatThrownBy(() -> general.borrarGuardia(de21, u)).hasMessageContaining("viene de 21Online"); turnos.clear(); assertThat(guardias21.sincronizar().quitadas()).as("vacío allá no borra nada").isZero(); assertThat(guardias.count()).isEqualTo(2);
     }
+    @Test void dosTurnosElMismoDiaSeCopianSinRepetirYElMediodiaNoLeToca() {
+        autoriza("LEER_GUARDIAS"); LocalDate d = LocalDate.parse("2026-12-18"); turnos.add(new Destino21.Turno("m1", d, LocalTime.of(9, 0), LocalTime.of(12, 0), true)); turnos.add(new Destino21.Turno("m1", d, LocalTime.of(15, 0), LocalTime.of(17, 45), true)); turnos.addFirst(new Destino21.Turno("m2", d, LocalTime.of(12, 0), LocalTime.of(15, 0), true));
+        assertThat(guardias21.sincronizar().nuevas()).isEqualTo(3); assertThat(guardias21.sincronizar()).satisfies(r -> assertThat(r.nuevas() + r.cambiadas() + r.quitadas() + r.conservadas()).isZero()); assertThat(guardias.count()).isEqualTo(3);
+        a("2026-12-18T13:00"); assertThat(de(llega("7771110001", "Hola", null))).isEqualTo(beto.nombre); a("2026-12-18T15:01"); assertThat(de(llega("7771110002", "Hola", null))).isEqualTo(ana.nombre);
+        turnos.removeLast(); assertThat(guardias21.sincronizar().quitadas()).isEqualTo(1); assertThat(guardias.findAll()).extracting(g -> g.inicio).containsExactlyInAnyOrder(LocalTime.of(9, 0), LocalTime.of(12, 0));
+    }
     @Test void cargarElMesConservaCadaHorarioYNoDuplica() {
         guardia(ana, "2027-01-04"); guardia(beto, "2027-01-04"); jdbc.update("update guardia set fin = '13:00' where asesor_id = ?", beto.id);
         assertThat(api.cargarGuardias(YearMonth.of(2027, 1), u)).containsEntry("turnos", 2).containsEntry("estado", "SIMULADA"); api.cargarGuardias(YearMonth.of(2027, 1), u); assertThat(estados()).hasSize(2); assertThat(turnos).isEmpty();

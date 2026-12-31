@@ -48,16 +48,18 @@ public class Guardias21 {
     private Resultado copia(LocalDate hoy, LocalDate fin, List<Destino21.Turno> alla) {
         var por = asesores.findAll().stream().filter(a -> !a.prueba && a.externoId != null).collect(Collectors.toMap(a -> a.externoId, a -> a.id, (a, b) -> a)); var hay = alla.stream().map(t -> YearMonth.from(t.fecha())).collect(Collectors.toSet());
         var origen = new HashMap<Long, String>(); jdbc.query("select id, origen from guardia where fecha between ? and ?", r -> { origen.put(r.getLong(1), r.getString(2)); }, java.sql.Date.valueOf(hoy), java.sql.Date.valueOf(fin));
-        int nuevas = 0, cambiadas = 0, quitadas = 0, conservadas = 0, desconocidas = 0; var vistos = new HashSet<String>();
+        int nuevas = 0, cambiadas = 0, quitadas = 0, conservadas = 0, desconocidas = 0; var vistos = new HashSet<String>(); var usadas = new HashSet<Long>();
         for (var t : alla) {
             Long quien = por.get(t.miembro()); if (quien == null) { desconocidas++; continue; } vistos.add(t.fecha() + "|" + quien);
-            Guardia g = guardias.findByFechaOrderByInicioAscIdAsc(t.fecha()).stream().filter(x -> x.asesorId.equals(quien)).findFirst().orElse(null); boolean igual = g != null && g.inicio.equals(t.inicio()) && g.fin.equals(t.fin());
+            var suyas = guardias.findByFechaOrderByInicioAscIdAsc(t.fecha()).stream().filter(x -> x.asesorId.equals(quien)).toList();
+            // Puede tener dos turnos el mismo día: primero el que empieza igual. Lo capturado aquí a mano manda.
+            Guardia g = suyas.stream().filter(x -> x.inicio.equals(t.inicio())).findFirst().or(() -> suyas.stream().filter(x -> origen.getOrDefault(x.id, "SALVIA").equals("SALVIA")).findFirst()).or(() -> suyas.stream().filter(x -> !usadas.contains(x.id) && alla.stream().noneMatch(y -> y.fecha().equals(t.fecha()) && y.miembro().equals(t.miembro()) && y.inicio().equals(x.inicio))).findFirst()).orElse(null); boolean igual = g != null && g.inicio.equals(t.inicio()) && g.fin.equals(t.fin());
             if (g != null && !igual && origen.getOrDefault(g.id, "SALVIA").equals("SALVIA")) { conservadas++; continue; }
             if (g == null) { g = new Guardia(); g.asesorId = quien; g.fecha = t.fecha(); nuevas++; } else if (!igual) cambiadas++;
-            g.inicio = t.inicio(); g.fin = t.fin(); g = guardias.saveAndFlush(g); jdbc.update("update guardia set origen = '21ONLINE' where id = ?", g.id);
+            g.inicio = t.inicio(); g.fin = t.fin(); g = guardias.saveAndFlush(g); jdbc.update("update guardia set origen = '21ONLINE' where id = ?", g.id); usadas.add(g.id); origen.put(g.id, "21ONLINE");
         }
         for (Guardia g : guardias.findByFechaBetweenOrderByFechaAscInicioAscIdAsc(hoy, fin)) {
-            if (vistos.contains(g.fecha + "|" + g.asesorId) || !por.containsValue(g.asesorId)) continue;
+            if (usadas.contains(g.id) || origen.getOrDefault(g.id, "SALVIA").equals("SALVIA") && vistos.contains(g.fecha + "|" + g.asesorId) || !por.containsValue(g.asesorId)) continue;
             if (origen.getOrDefault(g.id, "SALVIA").equals("SALVIA")) conservadas++; else if (hay.contains(YearMonth.from(g.fecha))) { guardias.delete(g); quitadas++; }
         }
         var vacios = java.util.stream.Stream.of(YearMonth.from(hoy), YearMonth.from(fin)).filter(m -> !hay.contains(m)).map(YearMonth::toString).toList();

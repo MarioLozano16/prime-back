@@ -20,6 +20,10 @@ class EstadoTest extends Base {
         asesor("Ana Uno", "7770000001"); llega("7771110001", "Hola", null); envia(); assertThat(pieza("WhatsApp").estado()).isIn(Estado.Como.SIN_COMPROBAR, Estado.Como.CONECTADO);
         assertThat(estado().ver().toString()).doesNotContain("falso", "secreto", "solo-para-pruebas");
     }
+    @Test void robotGoogleYFichasDicenLaVerdadSinEstarConectados() {
+        assertThat(pieza("Robot").estado()).isEqualTo(Estado.Como.APAGADO); assertThat(pieza("Google").estado()).isEqualTo(Estado.Como.INCOMPLETO); assertThat(pieza("Fichas").estado()).isEqualTo(Estado.Como.APAGADO);
+        jdbc.update("update piloto_control set fichas_desde = now()"); assertThat(pieza("Fichas")).satisfies(p -> { assertThat(p.estado()).isEqualTo(Estado.Como.SIN_COMPROBAR); assertThat(p.detalle()).contains("0 avisos"); });
+    }
     @SuppressWarnings("unchecked") @Test void elConsumoSeEstimaSoloConDiasCompletos() {
         jdbc.update("insert into c21_consumo values ('2026-12-16', 100)"); var c = (Estado.Consumo) estado().ver().get("consumo21"); assertThat(c.alCierre()).isNull(); assertThat(c.hoy()).isEqualTo(100);
         jdbc.update("insert into c21_consumo values ('2026-12-14', 400), ('2026-12-15', 600), ('2026-11-30', 9999)"); c = (Estado.Consumo) estado().ver().get("consumo21"); assertThat(c.van()).isEqualTo(1100); assertThat(c.alCierre()).as("500 al día por 16 días que quedan, más lo ya gastado").isEqualTo(9000); assertThat(c.nivel()).isEqualTo("BIEN");

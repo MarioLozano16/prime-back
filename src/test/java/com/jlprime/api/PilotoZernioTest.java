@@ -583,6 +583,13 @@ import tools.jackson.databind.*;
         jdbc.update("update asesor set recibe = false where id in (?, ?)", dos.id, tres.id); assertThat(jdbc.queryForObject("select asesor_id from piloto_relevo", Long.class)).isEqualTo(uno.id); guardia(tres, "2026-12-16"); jdbc.update("update asesor set recibe = true where id = ?", tres.id);
         llegaDe(DOS, "incoming", "Hola"); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "x"), "responder_cliente", Map.of("mensaje", "Listo."))); vueltas(); assertThat(jdbc.queryForObject("select quien from piloto_canalizacion order by id desc limit 1", String.class)).isEqualTo("Guardia Tres");
     }
+    @Test void o11_elClienteQueUnaPersonaDejaEsperandoSaleEnAlertas() {
+        a("2026-12-16T11:00"); abre(); llegaDe(UNA, "incoming", "Hola"); llegaDe(UNA, "outgoing", "Buen día, soy su asesora"); vueltas(); llegaDe(UNA, "incoming", "¿Sigue disponible?"); vueltas(); minutos(20); piloto.olvidos(); assertThat(avisos("CLIENTE_ESPERA")).isZero();
+        minutos(12); piloto.olvidos(); piloto.olvidos(); assertThat(avisos("CLIENTE_ESPERA")).isEqualTo(1); assertThat(jdbc.queryForObject("select texto from alerta where tipo = 'CLIENTE_ESPERA' and not resuelta and not urgente", String.class)).contains("termina en 0001", "11:0").doesNotContain("Sigue disponible");
+        llegaDe(UNA, "outgoing", "Sí"); vueltas(); piloto.olvidos(); assertThat(jdbc.queryForObject("select count(*) from alerta where tipo = 'CLIENTE_ESPERA' and not resuelta", Long.class)).isZero();
+        llegaDe(UNA, "incoming", "De acuerdo, gracias"); vueltas(); minutos(40); piloto.olvidos(); assertThat(avisos("CLIENTE_ESPERA")).as("no espera respuesta").isEqualTo(1);
+        llegaDe(UNA, "incoming", "¿Y el precio?"); vueltas(); a("2026-12-16T22:00"); piloto.olvidos(); assertThat(avisos("CLIENTE_ESPERA")).as("de noche no").isEqualTo(1);
+    }
     @Test void o10_loQueLlegaDespuesDeLaGuardiaNoLeCuentaComoFalta() {
         Asesor uno = clave(asesor("Guardia Uno", "7770000001")); guardia(uno, "2026-12-16"); a("2026-12-16T18:00"); loTiene(uno, "Nuevo"); abre(); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "x"), "responder_cliente", Map.of("mensaje", "Listo."))); llegaDe(UNA, "incoming", "Quiero un asesor"); vueltas(); minutos(30);
         assertThat(eventos("FALTA_OBSERVADA")).isZero(); assertThat(jdbc.queryForObject("select detalle from piloto_evento where tipo = 'SIN_FALTA'", String.class)).contains("la guardia ya había terminado");

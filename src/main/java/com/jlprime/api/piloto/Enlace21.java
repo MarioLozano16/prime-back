@@ -22,9 +22,9 @@ public class Enlace21 {
     private final String secreto; private final BlockingQueue<Trabajo> cola = new LinkedBlockingQueue<>(50); private final Map<String, CompletableFuture<Respuesta>> esperan = new ConcurrentHashMap<>(); private volatile Instant visto; private volatile String quien; private final com.jlprime.api.asignacion.Control control;
     public Enlace21(@Value("${jlprime.robot.secreto:}") String secreto, com.jlprime.api.asignacion.Control control) { this.secreto = secreto.strip(); this.control = control; }
 
-    boolean configurado() { return secreto.length() >= 32; }
-    Instant visto() { return visto; }
-    boolean conectado() { return visto != null && visto.isAfter(Instant.now().minus(VIVO)); }
+    public boolean configurado() { return secreto.length() >= 32; }
+    public Instant visto() { return visto; }
+    public boolean conectado() { return visto != null && visto.isAfter(Instant.now().minus(VIVO)); }
     private boolean pasa(String h) { return configurado() && h != null && MessageDigest.isEqual(("Bearer " + secreto).getBytes(StandardCharsets.UTF_8), h.getBytes(StandardCharsets.UTF_8)); }
 
     /** Un solo robot a la vez: otro servidor no recibe trabajo hasta que el anterior deje de preguntar. */

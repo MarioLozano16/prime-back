@@ -62,6 +62,8 @@ services:
       - { key: CLOUDINARY_API_KEY, sync: false }
       - { key: CLOUDINARY_API_SECRET, sync: false }
       - { key: CLOUDINARY_CLOUD_NAME, value: w9bar9q0 }
+      - { key: GOOGLE_CALENDAR_CUENTA, sync: false } # JSON de la cuenta de servicio; sin él, apagado
+      - { key: GOOGLE_CALENDAR_ID, sync: false } # correo del calendario de Comercialización
       - { key: C21_ENABLED, value: "true" } # sin C21_API_KEY no se conecta
       - { key: C21_API_BASE_URL, value: "https://plus.21onlinemx.com" } # API oficial, documentada en /api/docs
       - { key: C21_API_KEY, sync: false }

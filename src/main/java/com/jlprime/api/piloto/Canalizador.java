@@ -72,6 +72,7 @@ public class Canalizador {
     private String persona(String quien, Piloto.Caso c) { String x = !quien.equals("Dirección") ? "-" : d.ajuste(inversion(c) ? "direccion_inversion" : "direccion_quejas"); return x.equals("-") ? "" : " (" + x + ")"; }
     private static boolean inversion(Piloto.Caso c) { return "INVERTIR".equalsIgnoreCase(String.valueOf(c.perfil().get("motivo_contacto"))); }
     /** Contestó la página de selección cuando el asistente ya no puede escribirle. */
+    long olvido(String m) { return d.aviso("CLIENTE_ESPERA", m); }
     void marco(Piloto.Caso c, String dijo) { d.aviso("ASISTENTE_SELECCION", "El prospecto que " + fin(c) + " contestó su página de selección y Centurionsito ya no le escribe. " + dijo); }
     void baja(Piloto.Caso c) { d.aviso("BAJA", "El prospecto que " + fin(c) + " pidió no recibir mensajes: nadie debe escribirle."); }
     private static String fin(Piloto.Caso c) { return "termina en " + c.telefono().substring(Math.max(0, c.telefono().length() - 4)); }

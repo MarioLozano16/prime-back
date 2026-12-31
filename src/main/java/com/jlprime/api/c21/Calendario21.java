@@ -38,7 +38,7 @@ public class Calendario21 {
             long a = ((Number) x.get("asesor_id")).longValue(); Instant ya = d.reloj.ahora();
             try {
                 var citas = leer(bajar(URI.create((String) x.get("url"))));
-                tx.executeWithoutResult(s -> { jdbc.update("delete from cita21 where asesor_id = ?", a); for (Cita c : citas) if (c.fin.isAfter(ya.minus(Duration.ofDays(1)))) jdbc.update("insert into cita21 values (?, ?, ?, ?, ?) on conflict do nothing", a, c.uid, ts(c.inicio), ts(c.fin), c.titulo); jdbc.update("update calendario21 set leido_en = ?, error = null where asesor_id = ?", ts(ya), a); });
+                tx.executeWithoutResult(s -> { jdbc.update("delete from cita21 where asesor_id = ? and de <> 'GOOGLE'", a); for (Cita c : citas) if (c.fin.isAfter(ya.minus(Duration.ofDays(1)))) jdbc.update("insert into cita21 values (?, ?, ?, ?, ?) on conflict do nothing", a, c.uid, ts(c.inicio), ts(c.fin), c.titulo); jdbc.update("update calendario21 set leido_en = ?, error = null where asesor_id = ?", ts(ya), a); });
             } catch (IOException | RuntimeException e) { jdbc.update("update calendario21 set error = ? where asesor_id = ?", "No se pudo leer su calendario de 21Online", a); }      // conserva lo último que se leyó
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
         }
