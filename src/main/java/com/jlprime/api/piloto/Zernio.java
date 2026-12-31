@@ -33,8 +33,8 @@ public class Zernio {
     public JsonNode cuentas() { return leer("/accounts?platform=whatsapp&limit=20"); }
     /** Todas las que alcanza la llave, de cualquier canal. */
     public JsonNode redes() { return leer("/accounts?limit=100"); }
-    /** Las respuestas de los formularios de Meta desde ese momento. */
-    public JsonNode formularios(String desde, String cursor) { return cursor == null ? leer("/leads?platform=meta&since={d}&limit=100", desde) : leer("/leads?platform=meta&since={d}&limit=100&cursor={c}", desde, cursor); }
+    /** Las respuestas de los formularios de Meta desde ese momento. Aquí Zernio pide la fecha en segundos, no escrita. */
+    public JsonNode formularios(String desde, String cursor) { long d = java.time.Instant.parse(desde).getEpochSecond(); return cursor == null ? leer("/leads?platform=meta&since={d}&limit=100", d) : leer("/leads?platform=meta&since={d}&limit=100&cursor={c}", d, cursor); }
     public JsonNode conversacion(String id, String cuenta) { return leer("/conversations/{c}?accountId={a}", id, cuenta); }
     /** Las conversaciones de quien tiene ese número completo; de nadie más. */
     public JsonNode buscar(String numero, String cuenta) { return leer("/conversations/search?participant={p}&accountId={a}&limit=10", numero, cuenta); }

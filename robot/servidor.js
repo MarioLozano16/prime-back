@@ -13,7 +13,7 @@ import { Falla, Pantalla } from "./pantalla.js";
 const sinSesion = "Falta iniciar la sesión de 21Online en el robot", MAX_CUERPO = 5_000_000, MAX_FILA = 20;
 
 /** Un solo navegador y una operación a la vez. No decide nada: SALVIA manda la orden y vuelve a comprobar el resultado. */
-export function robot({ secreto, datos, base = "https://app.21online.lat", oficina = "JL Prime", paro = false, citas = false, porHora = 200, pausaMs = 3_000, vivoMs = 20 * 60_000, plazoMs = 280_000, acciones = ACCIONES }) {
+export function robot({ secreto, datos, base = "https://app.21online.lat", oficina = "JL Prime", paro = false, citas = false, porHora = 200, pausaMs = 3_000, vivoMs = 20 * 60_000, plazoMs = 280_000, salida = async () => null, acciones = ACCIONES }) {
   if (!secreto || secreto.length < 32) throw new Error("ROBOT_SECRETO debe tener al menos 32 caracteres");
   const archivo = join(datos, "sesion.cifrada"), hechas = []; let navegador, contexto, sesion = null, falta = sinSesion, fila = Promise.resolve(), enFila = 0, ultima = 0, guardada = "", version = 0; const cuenta = { bien: 0, mal: 0, desde: new Date().toISOString(), ultimaBuena: null };
   const log = (o) => console.log(JSON.stringify({ en: new Date().toISOString(), ...o }));
@@ -29,6 +29,7 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   }
   /** Se renueva como cualquier navegador: la propia página lo hace, y aquí solo se guarda lo que haya quedado. */
   async function conPagina(hace) {
+    const mal = await salida(); if (mal) { await apaga(); throw new Falla(mal, { reintentar: true, tipo: "SALIDA" }); }       // sin la salida autorizada no se abre ni una página
     const v = version, p = await pagina(); let reloj;
     try { const r = await Promise.race([hace(new Pantalla(p, base)), new Promise((_, no) => { reloj = setTimeout(() => { const f = new Falla("21Online tardó demasiado", { reintentar: true }); f.pedido = true; no(f); }, plazoMs); })]); if (v === version) await guarda(JSON.stringify((sesion = await contexto.storageState({ indexedDB: true })))).catch((e) => log({ que: "GUARDAR", mal: e.code ?? "error" })); return r; }
     catch (e) { if (e.tipo === "SESION" && v === version) { falta = e.message; await cierraContexto(); } if (!(e instanceof Falla)) { log({ que: "NAVEGADOR", mal: String(e.message).split("\n")[0].slice(0, 120) }); await apaga(); const f = new Falla("El navegador del robot falló", { reintentar: true }); f.pedido = true; throw f; } throw e; }
@@ -65,7 +66,7 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
     const di = (c, o) => { r.writeHead(c, { "content-type": "application/json", "cache-control": "no-store" }); r.end(JSON.stringify(o)); };
     try {
       if (q.url === "/salud") return di(200, { ok: true }); if (!pasa(q.headers.authorization)) return di(401, { error: "No autorizado" });
-      if (q.method === "GET" && q.url === "/estado") return di(200, { falta: paro ? "El robot está detenido desde su servidor" : falta, enFila, enLaHora: hechas.length, porHora, citas, navegador: !!navegador?.isConnected(), servidor: await recursos(), ...cuenta });
+      if (q.method === "GET" && q.url === "/estado") return di(200, { falta: paro ? "El robot está detenido desde su servidor" : ((await salida()) ?? falta), enFila, enLaHora: hechas.length, porHora, citas, navegador: !!navegador?.isConnected(), servidor: await recursos(), ...cuenta });
       if (q.method !== "POST" || !["/op", "/sesion"].includes(q.url)) return di(404, { error: "No existe" });
       const partes = []; let n = 0; for await (const b of q) { n += b.length; if (n > MAX_CUERPO) return di(413, { error: "Demasiado grande" }); partes.push(b); }
       let x; try { x = JSON.parse(Buffer.concat(partes).toString("utf8")); } catch { return di(400, { error: "No se entiende" }); } if (!x || typeof x !== "object") return di(400, { error: "No se entiende" });
@@ -76,8 +77,16 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   return { servidor, arranca, apaga };
 }
 
+/** 21Online solo se abre desde la IP que Dirección autorizó. La dice la red de SALVIA, sin servicios de terceros. */
+export function salidaDe({ salvia, ip, pide = fetch }) {
+  return async () => {
+    if (!ip) return "Falta la IP de salida autorizada para 21Online"; let hay; try { hay = /^ip=(.+)$/m.exec(await (await pide(new URL("/cdn-cgi/trace", salvia), { signal: AbortSignal.timeout(10_000) })).text())?.[1]; } catch { /* sin túnel no hay respuesta */ }
+    return hay === ip ? null : hay ? "El robot no está saliendo por la IP autorizada: no abre 21Online" : "No se pudo comprobar la IP de salida: el robot no abre 21Online";
+  };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const e = process.env, { servidor, arranca, apaga } = robot({ secreto: e.ROBOT_SECRETO, datos: e.ROBOT_DATOS || "/datos", oficina: e.ROBOT_OFICINA || undefined, paro: e.ROBOT_PARO === "si", citas: e.ROBOT_CITAS === "si", porHora: +(e.ROBOT_POR_HORA || 200) });
+  const e = process.env, { servidor, arranca, apaga } = robot({ secreto: e.ROBOT_SECRETO, datos: e.ROBOT_DATOS || "/datos", oficina: e.ROBOT_OFICINA || undefined, paro: e.ROBOT_PARO === "si", citas: e.ROBOT_CITAS === "si", porHora: +(e.ROBOT_POR_HORA || 200), salida: salidaDe({ salvia: e.SALVIA_URL, ip: e.IP_AUTORIZADA }) });
   const puerto = +(e.PORT || 10000), corta = new AbortController(); await arranca(); servidor.listen(puerto, "127.0.0.1"); if (e.SALVIA_URL) void enlaza({ salvia: e.SALVIA_URL, secreto: e.ROBOT_SECRETO, robot: `http://127.0.0.1:${puerto}`, corta: corta.signal });
   for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => { corta.abort(); servidor.close(); void apaga().finally(() => process.exit(0)); });
 }

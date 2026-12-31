@@ -67,6 +67,17 @@ VPS de Contabo «salvia-robot-prod» (Ubuntu 24.04, 4 vCPU, 8 GB, 100 GB, EE. UU
 | Sesión vencida | En una computadora con el proyecto: `cd robot && npm ci && npm run entrar`; entrar a 21Online en la ventana. Con acceso SSH, `npm run entrar -- salvia-robot` la manda directo; sin él, subir el archivo en Control de asignaciones › Robot › «Renovar la sesión». Después borrarlo |
 | Se perdió el servidor | Contratar otro, `vps.sh preparar` y `cerrar`, clonar, `docker compose up -d --build`, cambiar `ROBOT_SECRETO` en Render e iniciar sesión. No hay nada más que respaldar: los datos viven en la base de Salvia |
 
+## Salida fija en México
+
+21Online solo se abre desde una IP mexicana fija que Dirección confirma con el proveedor. El robot se queda **detenido** hasta que la cuenta esté desbloqueada por la vía autorizada y esa IP esté confirmada.
+
+- Una «puerta» propia en México y un túnel WireGuard desde el servidor del robot (`robot/tunel.sh`). Una sola IP, siempre la misma. Nada de proxies rotativos ni de ocultar que es un robot.
+- La red del robot sale por el túnel o no sale: el bloqueo es del sistema y arranca antes que Docker. SSH y las actualizaciones siguen por la red normal.
+- Antes de cada operación se compara la IP de salida con `IP_AUTORIZADA`. Si falta, no coincide o no se puede comprobar, no se abre 21Online y se ve en Control de asignaciones › Robot. La conexión con Salvia va por el mismo túnel: si se cae, el robot aparece sin conexión y lo pendiente se conserva.
+- El túnel se reconecta solo. Probado el 31-dic-2026 en el servidor con una puerta simulada, no todavía con una en México.
+
+Encenderla: 1) contratar la puerta (Ubuntu 24.04 en México, IP reservada, puerto UDP 51820 abierto); 2) `tunel.sh robot` en el servidor del robot, da su llave pública; 3) `tunel.sh puerta "<esa llave>"` en la puerta, da la suya; 4) `tunel.sh robot "<llave de la puerta>" <IP>`; 5) `IP_AUTORIZADA=<IP>` en `/etc/salvia-robot.env`; 6) con la IP confirmada y la cuenta desbloqueada, `docker compose up -d --build` e iniciar sesión. Las llaves privadas no salen de cada servidor.
+
 ## Lo que falta para corregir de verdad
 
 1. La sesión de 21Online, con la cuenta que designe Dirección.
