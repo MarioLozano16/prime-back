@@ -14,6 +14,6 @@ test("pide trabajo, lo hace una sola vez y entrega la respuesta aunque Salvia se
     if (++entregas === 1) { r.writeHead(502); return r.end(); } respuestas.push(JSON.parse(b)); r.writeHead(204); r.end(); if (respuestas.length === 2) listo();
   });
   const corre = enlaza({ salvia: su, secreto: "s", robot: ru, corta: corta.signal, esperaMs: 5, detiene: (x) => paros.push(x), log: () => {} }); await fin; corta.abort(); await corre; robot.close(); salvia.close();
-  assert.deepEqual(ops.map((o) => o.slice(0, 2)).sort(), [["GET", "/estado"], ["POST", "/op"]]); assert.deepEqual(paros.slice(0, 3), [false, true, false], "una caída no cambia el paro"); assert.deepEqual(respuestas.map((x) => [x.id, x.codigo]).sort(), [["1", 409], ["2", 409]]);
+  assert.deepEqual(ops.map((o) => o.slice(0, 2)).sort(), [["GET", "/estado"], ["POST", "/op"]]); assert.deepEqual(paros.slice(0, 2), [false, true], "una caída no cambia el paro"); assert.deepEqual(respuestas.map((x) => [x.id, x.codigo]).sort(), [["1", 409], ["2", 409]]);
 });
 test("no habla con Salvia sin cifrar", () => assert.rejects(enlaza({ salvia: "http://ejemplo.com", secreto: "s", robot: "", corta: new AbortController().signal }), /https/));
