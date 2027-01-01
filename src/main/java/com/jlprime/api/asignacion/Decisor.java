@@ -9,7 +9,7 @@ import java.util.function.Supplier;
  * No lee la base, no avisa y no asigna: con los mismos hechos siempre contesta lo mismo.
  */
 public final class Decisor {
-    public static final String VERSION = "2026-12-30";
+    public static final String VERSION = "2026-12-31";
     private Decisor() { }
 
     /** ESPERAR: le toca al siguiente turno. REVISAR: faltan datos y adivinar sería peor. */
