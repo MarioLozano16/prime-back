@@ -792,4 +792,8 @@ import tools.jackson.databind.*;
         jdbc.update("update propiedad set origen_id = 'x' where clave = '700003'"); prende(); jdbc.update("insert into sincronizacion(inicio, fin, bien, fuente, modulo) values (?, ?, true, 'API', 'propiedades')", java.sql.Timestamp.from(reloj.t.minusSeconds(3600)), java.sql.Timestamp.from(reloj.t)); ia(usa("consultar_propiedad", Map.of("clave", "700003")), di("Uno.")); dice("la 700003"); assertThat(vistos.toString()).doesNotContain("Dato de hace más de un día");
         jdbc.update("update sincronizacion set inicio = ?", java.sql.Timestamp.from(reloj.t.minusSeconds(26 * 3600))); ia(usa("consultar_propiedad", Map.of("clave", "700003")), di("Dos.")); dice("¿sigue disponible?"); assertThat(vistos.getLast()).contains("Dato de hace más de un día");
     }
+    @Test void alColegaSeLeDiceElCincuentaPorCientoYElSpamNoLlegaAUnAsesor() {
+        String si = "Con gusto colaboramos: CENTURY 21 JL Prime comparte el 50 % de la comisión. ¿Qué busca su cliente?"; assertThat(Filtro.reparo(si, "")).as("el filtro no lo detiene").isNull();
+        prende(); ia(usa("registrar_perfil", Map.of("motivo_contacto", "COLEGA")), di(si)); dice("Soy asesora de otra inmobiliaria, ¿comparten comisión?"); assertThat(salio.getLast()).contains("50 %"); assertThat(org.springframework.test.util.ReflectionTestUtils.getField(Conversador.class, "REGLAS").toString()).contains("comparte el 50 % de la comisión", "no uses entregar. Ante la duda, es un cliente"); assertThat(perfil()).contains("COLEGA"); assertThat(estado()).isNotEqualTo("HUMANO");
+    }
 }
