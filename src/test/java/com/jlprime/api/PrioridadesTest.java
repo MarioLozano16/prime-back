@@ -35,6 +35,10 @@ class PrioridadesTest extends Base {
         assertThat(de("CLIENTE")).filteredOn(p -> p.quien().endsWith("0001")).first().satisfies(p -> { assertThat(p.que()).isEqualTo("Parece que quiere visitar"); assertThat(p.cierra()).isEqualTo(reloj.t.plusSeconds(23 * 3600)); });
         assertThat(de("CLIENTE").getLast()).satisfies(p -> { assertThat(p.cierra()).isNull(); assertThat(p.hacer()).contains("24 horas"); });
     }
+    @Test void quienYaNoBuscaNoEsUrgente() {
+        dice(caso("7770000001", "HUMANO"), "CLIENTE", "Agradezco su respuesta, de momento hemos encontrado una propiedad", 20 * 60); dice(caso("7770000002", "HUMANO"), "CLIENTE", "Ya no me interesa", 60); dice(caso("7770000003", "HUMANO"), "CLIENTE", "Ya no me interesa esa, ¿puedo ver otra?", 60);
+        assertThat(de("CLIENTE")).extracting(p -> p.quien().substring(p.quien().length() - 4) + " " + p.nivel()).containsExactlyInAnyOrder("0003 URGENTE", "0001 REVISAR", "0002 REVISAR");
+    }
     @Test void sinAsesorSeAvisaUnaVezSeCorrigeSoloYElHistoricoNoCuenta() {
         lead("viejo", null, Instant.parse("2019-05-01T10:00:00Z")); lead("reciente", null, reloj.t.minusSeconds(600)); lead("suyo", "m1", reloj.t.minusSeconds(7200)); prioridades.vuelta();
         assertThat(avisos("PROSPECTO_SIN_ASESOR")).as("ni el histórico ni el que acaba de entrar").isEmpty(); assertThat(de("SIN_ASESOR")).singleElement().satisfies(p -> { assertThat(p.nivel()).isEqualTo(Nivel.REVISAR); assertThat(p.que()).contains("1 prospecto anterior"); });

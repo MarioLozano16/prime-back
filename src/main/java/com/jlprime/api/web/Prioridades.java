@@ -22,12 +22,13 @@ public class Prioridades {
     private static final Duration ESPERA = Duration.ofMinutes(10), SIN_ASESOR = Duration.ofMinutes(30), VENTANA = Duration.ofHours(24), POR_CERRAR = Duration.ofHours(6); private static final int DIAS = 3, GUARDIAS = 7;
     private static final DateTimeFormatter DIA = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", Locale.of("es", "MX"));
     /** En orden: manda la primera que se reconoce. Es una lectura de palabras: dice «parece», no afirma. */
-    private static final Map<String, Pattern> SENAL = new LinkedHashMap<>();
+    private static final Map<String, Pattern> SENAL = new LinkedHashMap<>(); private static final String YA_NO = "Parece que ya no busca";
     static {
         SENAL.put("Parece molesto o pide a un responsable", Pattern.compile("\\b(queja|molest[oa]|inconforme|mal servicio|pesim\\w+|gerente|nadie (me )?(ha )?(contest|respond|atend|atiend)\\w*|llevo (\\w+ )?(dias?|horas?) esperando)\\b"));
         SENAL.put("Parece que quiere visitar", Pattern.compile("\\b(visit\\w+|verl[ao]s?|conocerl[ao]s?|(agendar|hacer|una) (una )?cita|recorrido|(ir|pasar|puedo|podemos|podria|podriamos|gustaria) (a )?(ver|conocer))\\b"));
         SENAL.put("Parece que pide una llamada", Pattern.compile("\\b(video ?llamada|llam(e|en|ar|ada|arme|eme|enme)|marc(ar|arme)|marque(n|me|nme)?)\\b"));
         SENAL.put("Parece decidido", Pattern.compile("\\b(apart\\w+|hacer una oferta|ofrezco|enganche|de contado|la quiero|quiero (comprar|rentar)l[ao]|ya tengo (el |mi )?credito)\\b"));
+        SENAL.put(YA_NO, Pattern.compile("\\b(ya no (me|nos|le) interesa|ya no (busco|buscamos|estoy buscando|estamos buscando)|(he|hemos|ya) encontr\\w+ (una|otra|casa|departamento|depa|propiedad|algo)|ya (compre|compramos|rente|rentamos))\\b"));
     }
     private final JdbcTemplate jdbc; private final Datos d; private final Calendario calendario; private final Canalizador canalizador;
     public Prioridades(JdbcTemplate jdbc, Datos d, Calendario calendario, Canalizador canalizador) { this.jdbc = jdbc; this.d = d; this.calendario = calendario; this.canalizador = canalizador; }
@@ -47,8 +48,8 @@ public class Prioridades {
             if (Agente.CORTESIA.matcher(c.textos).matches()) continue;
             String t = Lectura.plano(c.textos), senal = SENAL.entrySet().stream().filter(e -> e.getValue().matcher(t).find()).map(Map.Entry::getKey).findFirst().orElse(c.textos.strip().matches("(\\[[^\\]]+\\]\\s*)+") ? "Mandó un archivo o audio" : "Espera respuesta");
             Instant cierra = c.ultimo.plus(VENTANA); boolean cerrada = !cierra.isAfter(ya), pide = !senal.startsWith("Espera") && !senal.startsWith("Mandó");
-            xs.add(new Pendiente(!cerrada && (pide || cierra.isBefore(ya.plus(POR_CERRAR))) ? Nivel.URGENTE : Nivel.ALTA, "CLIENTE", senal, (c.quien == null ? "Cliente" : c.quien) + " · termina en " + c.tel.substring(Math.max(0, c.tel.length() - 4)), (String) canalizador.en21(c.tel).get("nombre"), corta(c.textos), c.desde, cerrada ? null : cierra,
-                cerrada ? "Ya pasaron 24 horas: hay que llamarle o escribirle con una plantilla" : "Contéstenle en Omnicanal", "/inteligencia/piloto"));
+            xs.add(new Pendiente(senal.equals(YA_NO) ? Nivel.REVISAR : !cerrada && (pide || cierra.isBefore(ya.plus(POR_CERRAR))) ? Nivel.URGENTE : Nivel.ALTA, "CLIENTE", senal, (c.quien == null ? "Cliente" : c.quien) + " · termina en " + c.tel.substring(Math.max(0, c.tel.length() - 4)), (String) canalizador.en21(c.tel).get("nombre"), corta(c.textos), c.desde, cerrada ? null : cierra,
+                senal.equals(YA_NO) ? "Confirmen si se cierra" : cerrada ? "Ya pasaron 24 horas: hay que llamarle o escribirle con una plantilla" : "Contéstenle en Omnicanal", "/inteligencia/piloto"));
         }
         // Instagram y Messenger: se sabe quién escribió al último, no qué dijo.
         jdbc.query("select coalesce(nullif(c.nombre, ''), c.usuario, 'Sin nombre'), c.plataforma, s.desde, s.ultimo, m.datos->>'MemberFullName' from canal_conversacion c join espejo21 e on e.tipo = 'Lead' and e.llave = c.lead_key and e.retirado_en is null and coalesce(e.datos->>'Stage', '') not like 'Cerrado%' left join espejo21 m on m.tipo = 'Member' and m.llave = e.datos->>'AssignedMemberKey' cross join lateral (select min(x.en) desde, max(x.en) ultimo from canal_mensaje x where x.conversacion = c.id and x.autor = 'CLIENTE' and x.en > ? and x.en > coalesce((select max(p.en) from canal_mensaje p where p.conversacion = c.id and p.autor in ('PERSONA','DUDA')), '-infinity')) s where not c.por_leer and s.desde <= ?",
