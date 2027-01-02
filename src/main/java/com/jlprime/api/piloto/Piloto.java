@@ -445,7 +445,7 @@ public class Piloto {
     /** La ronda no salió: se borra completa y se vuelve a elegir, para que la cantidad anunciada sea la que se manda. */
     private void deshacer(Caso c, Envio e, String no) {
         tx.executeWithoutResult(s -> {
-            jdbc.update("update piloto_envio set estado = 'CANCELADO', error = ? where caso_id = ? and estado = 'PENDIENTE' and id >= ?", no, c.id, e.id); borraRonda(c, e.ronda);
+            jdbc.update("update piloto_envio set estado = 'CANCELADO', error = ? where caso_id = ? and estado = 'PENDIENTE' and id >= ?", no, c.id, e.id); if (e.ronda != null) borraRonda(c, e.ronda);
             jdbc.update("update piloto_caso set espera_desde = ?, no_antes = ? where id = ? and estado in ('IA','ENTREGADO')", ts(reloj.ahora()), ts(reloj.ahora()), c.id); evento(c.id, "NO_SALIO", no + ": se vuelve a pensar la respuesta");
         });
     }

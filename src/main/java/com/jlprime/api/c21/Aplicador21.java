@@ -139,7 +139,12 @@ public class Aplicador21 {
         });
     }
 
-    private List<JsonNode> filas(String tipo) { return jdbc.query("select datos::text from espejo21 where tipo = ? and retirado_en is null order by modificado nulls first, llave", (r, i) -> json.readTree(r.getString(1)), tipo); }
+    private static final String[] DE_PERSONAS = {"LeadKey", "ClientKey", "FirstName", "LastName", "LegalName", "Phones", "Emails", "Stage", "AssignedMemberKey", "PrimaryMemberKey", "ContactMedium", "OriginalEntryTimestamp", "ModificationTimestamp"};
+    /** De prospectos y clientes solo se trae lo que se usa: son miles y el servidor tiene poca memoria. */
+    private List<JsonNode> filas(String tipo) {
+        boolean muchos = tipo.equals("Lead") || tipo.equals("Client"); String que = muchos ? "(select jsonb_object_agg(z.key, z.value)::text from jsonb_each(datos) z where z.key = any(?))" : "datos::text";
+        return jdbc.query("select " + que + " from espejo21 where tipo = ? and retirado_en is null order by modificado nulls first, llave", (r, i) -> json.readTree(Objects.requireNonNullElse(r.getString(1), "{}")), muchos ? new Object[]{DE_PERSONAS, tipo} : new Object[]{tipo});
+    }
     private static Stream<String> telefonos(JsonNode x) { List<JsonNode> ts = new ArrayList<>(); x.path("Phones").forEach(ts::add); ts.sort(Comparator.comparing(y -> !y.path("isPrimary").asBoolean(false))); return ts.stream().map(y -> Coordinador.telefono(v(y, "number"))).filter(Objects::nonNull).distinct(); }
     /** El campo del correo no está documentado: se toma el valor que lo parece. */
     private static String correo(JsonNode x) { for (JsonNode e : x.path("Emails")) for (var p : e.properties()) if (p.getValue().asString("").contains("@")) return p.getValue().asString(""); return ""; }
