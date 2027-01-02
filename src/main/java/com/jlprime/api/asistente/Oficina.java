@@ -45,6 +45,11 @@ public class Oficina {
             "⏳ *Sin respuesta visible* (" + DIAS + " días): " + sin.size() + "\n" + lista(a) + "\n\n🗂️ *Abiertos sin cambios en " + QUIETO + " días o más*: " + quietos.size() + "\n" + lista(b) + (c.isEmpty() ? "" : "\n\n*Por persona, las dos listas juntas*\n" + lista(c)) + "\n\nℹ️ " + ojo + "\nFuente: " + fuente() + ".");
     }
 
+    Resultado sinAsesor() {
+        if (leido() == null) throw new IllegalArgumentException(OrigenSalvia.SIN_LECTURA);
+        List<String> xs = jdbc.query("select coalesce(nullif(btrim(concat_ws(' ', datos->>'FirstName', datos->>'LastName')), ''), 'Sin nombre'), coalesce(nullif(datos->>'ContactMedium', ''), 'sin canal'), (datos->>'OriginalEntryTimestamp')::timestamptz t from espejo21 where tipo = 'Lead' and retirado_en is null and nullif(datos->>'AssignedMemberKey', '') is null and coalesce(datos->>'Stage', '') not like 'Cerrado%' order by t desc nulls last", (r, i) -> r.getString(1) + " · " + r.getString(2) + (r.getTimestamp(3) == null ? "" : " · entró " + Formato.momento(r.getTimestamp(3).toInstant())));
+        return new Resultado(mapa("abiertos_sin_asesor", xs.size(), "ejemplos", xs.stream().limit(LISTA).toList(), "fuente", fuente()), xs.isEmpty() ? "✅ Todos los prospectos abiertos tienen asesor.\nFuente: " + fuente() + "." : "🙋 *Abiertos sin asesor*: " + xs.size() + "\n" + lista(xs) + "\n\nSe asignan en 21Online.\nFuente: " + fuente() + ".");
+    }
     Resultado atencion(long solicitudes, boolean clientes) {
         List<Map<String, Object>> xs = new ArrayList<>(); List<String> t = new ArrayList<>();
         for (Operacion.Asunto a : operacion.asuntos()) { var c = a.cuantos(); long pide = c.getOrDefault(Operacion.Va.REQUIERE, 0L), falla = c.getOrDefault(Operacion.Va.FALLIDA, 0L), nose = c.getOrDefault(Operacion.Va.DESCONOCIDO, 0L); xs.add(mapa("asunto", a.nombre(), "nota", a.nota(), "cuantos", c)); if (pide + falla > 0) t.add("*" + a.nombre() + "*: " + Stream.of(pide > 0 ? pide + " por atender" : null, falla > 0 ? falla + " con falla" : null, nose > 0 ? nose + " sin comprobar" : null).filter(Objects::nonNull).collect(Collectors.joining(", ")) + ". " + a.nota()); }
