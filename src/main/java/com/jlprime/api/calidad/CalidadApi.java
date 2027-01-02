@@ -57,8 +57,15 @@ public class CalidadApi {
     @Transactional @PutMapping("/{id:\\d+}") public void cambiar(@PathVariable long id, @Valid @RequestBody Cambio x, @AuthenticationPrincipal Usuario u) {
         String nota = x.nota == null || x.nota.isBlank() ? null : x.nota.strip(); if (x.estado.equals("NO_ES_PROBLEMA") && nota == null) throw new IllegalArgumentException("Escribe por qué no es un problema");
         String antes = jdbc.queryForList("select estado from calidad_incidencia where id = ? for update", String.class, id).stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Esa incidencia no existe")); if (antes.equals(x.estado)) return;
-        Timestamp ya = Timestamp.from(d.reloj.ahora()); jdbc.update("update calidad_incidencia set estado = ?, revisada_por = ?, revisada_en = ?, resuelta_en = ? where id = ?", x.estado, u.nombre, ya, x.estado.equals("RESUELTA") ? ya : null, id);
+        Timestamp ya = Timestamp.from(d.reloj.ahora()); precio(id, x.estado, u, ya); jdbc.update("update calidad_incidencia set estado = ?, revisada_por = ?, revisada_en = ?, resuelta_en = ? where id = ?", x.estado, u.nombre, ya, x.estado.equals("RESUELTA") ? ya : null, id);
         jdbc.update("insert into calidad_cambio(incidencia_id, antes, despues, nota, quien, en) values (?, ?, ?, ?, ?, ?)", id, antes, x.estado, nota, u.nombre, ya); d.auditar(u, "CALIDAD", "incidencia " + id, x.estado);
+    }
+    /** Decir que un precio arriba del tope «no es problema» es confirmarlo: entra al inventario en la siguiente lectura, con ese precio y ningún otro. Quitarlo retira la confirmación. */
+    private void precio(long id, String estado, Usuario u, Timestamp ya) {
+        String llave = jdbc.queryForList("select registro from calidad_incidencia where id = ? and causa = 'PRECIO_SOBRE_EL_TOPE'", String.class, id).stream().findFirst().orElse(null); if (llave == null) return;
+        boolean si = estado.equals("NO_ES_PROBLEMA"); if (si && !List.of("ADMIN", "DIRECCION").contains(u.rol)) throw new IllegalArgumentException("Este precio lo confirma Dirección");
+        jdbc.update("delete from precio_confirmado where llave = ?", llave);
+        if (si && jdbc.update("insert into precio_confirmado(llave, precio, quien, en) select llave, (datos->>'ListPrice')::numeric, ?, ? from espejo21 where tipo = 'Property' and llave = ? and retirado_en is null and jsonb_typeof(datos->'ListPrice') = 'number'", u.nombre, ya, llave) == 0) throw new IllegalArgumentException("Esa propiedad ya no está en 21Online");
     }
     @PostMapping("/revisar") public Map<String, Object> revisar(@AuthenticationPrincipal Usuario u) { calidad.revisar(u.nombre); return resumen(); }
 }

@@ -59,6 +59,7 @@ public class Importador {
         for (Asesor a : asesores.findAll()) if (!a.prueba) { if (gente.put(llano(a.nombre), a.id) != null) tocayos.add(llano(a.nombre)); if (a.externoId != null) ids21.put(a.externoId, a.id); }
         gente.keySet().removeAll(tocayos);       // con dos del mismo nombre no se adivina
 
+        Map<String, BigDecimal> confirmados = new HashMap<>(); jdbc.query("select llave, precio from precio_confirmado", x -> { confirmados.put(x.getString(1), x.getBigDecimal(2)); });
         List<Renglon> r = new ArrayList<>(); long avisos = 0; Set<String> sinAlta = new TreeSet<>();
         for (int i = 0; i < fs.size(); i++) {
             Map<String, String> f = fs.get(i); String id = v(f, "id"), clave = v(f, "clave"), estado = ESTADOS.get(v(f, "estado").toLowerCase()); int n = i + 2;
@@ -69,7 +70,7 @@ public class Importador {
             if (vieja == null && conClave != null && !conClave.prueba && conClave.origenId == null) vieja = conClave;       // se capturó a mano: se liga
             if (!clave.matches("[A-Za-z0-9-]{1,40}")) mal = "Clave no válida"; else if (claves.get(clave.toLowerCase()) > 1) mal = "La clave se repite en el archivo"; else if (conClave != null && conClave != vieja) mal = "La clave ya la usa otra propiedad";
             Propiedad p = new Propiedad(); List<String> notas = new ArrayList<>();
-            if (mal == null) mal = llenar(p, f, estado, notas);
+            if (mal == null) mal = llenar(p, f, estado, notas, confirmados.get(clave.replaceAll("--\\d+$", "")));
             if (mal != null) {
                 if (vieja != null && !VIGENTES.contains(estado)) {       // aunque lo demás venga mal, lo que ya no se vende deja de ofrecerse
                     p = copia(vieja); p.estado = estado; p.origenId = id;
@@ -90,7 +91,7 @@ public class Importador {
         return new Plan(fs.size(), cuenta, avisos, sinAlta, huella(r, listas), r);
     }
     /** Pasa la fila a la propiedad; devuelve el error, si hay. */
-    private static String llenar(Propiedad p, Map<String, String> f, String estado, List<String> notas) {
+    private static String llenar(Propiedad p, Map<String, String> f, String estado, List<String> notas, BigDecimal confirmado) {
         String op = v(f, "operación").toUpperCase(), tipo = v(f, "subtipo").isEmpty() ? v(f, "tipo") : v(f, "subtipo"), colonia = v(f, "colonia"), ciudad = v(f, "municipio / ciudad"); BigDecimal precio = numero(f, "precio");
         if (!op.matches("VENTA|RENTA")) return "Sin operación (venta o renta)";
         if (tipo.isEmpty() || tipo.length() > 60) return "Sin tipo de propiedad";
@@ -98,7 +99,7 @@ public class Importador {
         if (precio == null || precio.signum() <= 0) return "Sin precio";
         if (!v(f, "moneda").equalsIgnoreCase("MXN")) return "Solo se admiten precios en pesos";
         long[] rango = PRECIOS.get(op);
-        if (precio.compareTo(BigDecimal.valueOf(rango[0])) < 0 || precio.compareTo(BigDecimal.valueOf(rango[1])) > 0) return "Precio fuera de lo normal para " + op.toLowerCase() + ": corríjalo en 21Online o captúrela a mano";
+        if (precio.compareTo(BigDecimal.valueOf(rango[0])) < 0 || precio.compareTo(BigDecimal.valueOf(rango[1])) > 0 && (confirmado == null || precio.compareTo(confirmado) != 0)) return "Precio fuera de lo normal para " + op.toLowerCase() + ": corríjalo en 21Online o captúrela a mano";
         p.clave = v(f, "clave"); p.operacion = op; p.tipo = tipo; p.estado = estado; p.precio = precio.setScale(2, RoundingMode.HALF_UP);
         p.zona = corta(Stream.of(colonia, ciudad).filter(s -> !s.isEmpty()).distinct().collect(Collectors.joining(", ")), 120); p.titulo = corta(tipo + " en " + op.toLowerCase() + " en " + (colonia.isEmpty() ? ciudad : colonia), 200);
         BigDecimal rec = numero(f, "recámaras"), ban = numero(f, "baños"), medios = numero(f, "medios baños"), con = numero(f, "m² construcción"), ter = numero(f, "m² terreno"), est = numero(f, "estacionamientos");

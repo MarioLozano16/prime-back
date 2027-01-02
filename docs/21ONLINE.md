@@ -22,7 +22,7 @@ El archivo es de uso interno: incluye direcciones y precios que pueden estar ocu
 `POST /propiedades/importacion` muestra qué cambiaría sin escribir; `/aplicar` solo hace lo que se revisó. Solo ADMIN y DIRECCION con cuenta propia; la demostración no puede.
 - Se actualiza por ID. Lo que no viene en el archivo no se toca, y un título, foto o enlace puesto a mano se respeta.
 - Entran las activas, apartadas y pendientes; las demás solo si ya estaban, para dejar de ofrecerlas.
-- Se detienen: ID o clave repetidos, sin precio u operación, y precios fuera de lo normal (venta de 100 mil a 300 millones, renta de mil a un millón).
+- Se detienen: ID o clave repetidos, sin precio u operación, y precios fuera de lo normal (venta de 100 mil a 300 millones, renta de mil a un millón). Si uno rebasa el tope y es correcto, Dirección lo marca «No es problema» en Calidad de datos: entra con ese precio exacto, y si cambia se vuelve a confirmar.
 - Se avisa de posibles duplicados por dirección. La calle y el número no se guardan, ni el archivo.
 
 ## Entrada de leads

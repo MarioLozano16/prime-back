@@ -30,3 +30,9 @@
 2. Servidor: `./mvnw verify` (levanta su propio PostgreSQL). CRM: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npx playwright install chromium` y `npm run e2e`. En una computadora sin `~/jlprime-tools` no hace falta `env.sh`.
 3. No hay secretos locales: todos viven en Render y Vercel. Para subir cambios hace falta la cuenta de GitHub del dueño; cada push a `main` despliega.
 4. El directorio, las guardias, el inventario y la revisión del sistema anterior son privados: se pasan a mano, nunca por estos repositorios.
+
+## 2-ene-2027: operación y precios
+
+- Dirección abre con «Cómo va la operación» (`GET /direccion/operacion`, `web/Operacion.java`): prospectos, reparto, fichas, robot, visitas, guardia, avisos y conexiones, cada uno con lo confirmado, pendiente, con falla, suspendido, lo que no se sabe y lo que requiere a alguien. Solo lee.
+- Un precio arriba de 300 millones entra si Dirección confirma ese precio exacto (V50, Calidad de datos).
+- `RutasTest` revisa todas las rutas: sin sesión no responde ninguna y toda escritura dice quién puede.
