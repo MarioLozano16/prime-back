@@ -62,7 +62,7 @@ class BotTest extends Base {
         assertThat(alCliente()).isZero(); assertThat(mensajes.count()).isEqualTo(2);
     }
     @Test void pideAsesorOVisitaYSeAvisa() throws Exception {
-        dice("m1", "Quiero hablar con un asesor"); assertThat(ultimo()).contains("avisamos a su asesor");
+        dice("m1", "Quiero hablar con un asesor"); assertThat(ultimo()).contains("registré su solicitud");
         dice("m2", "Me gustaría visitar la casa"); assertThat(ultimo()).contains("confirma día y hora").doesNotContain("confirmada");
         assertThat(alertas.findAll()).extracting(x -> x.tipo).contains("PIDE_ASESOR", "PIDE_VISITA");
     }
