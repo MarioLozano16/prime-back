@@ -41,9 +41,9 @@ public class Piso {
               exists(select 1 from piloto_mensaje s where s.caso_id = c.id and s.autor = 'PERSONA' and s.en > x.entro - interval '1 hour') or exists(select 1 from canal_conversacion q join canal_mensaje s on s.conversacion = q.id where q.lead_key = x.llave and s.autor = 'PERSONA' and s.en > x.entro - interval '1 hour') persona,
               exists(select 1 from espejo21_cambio v where v.tipo = 'Lead' and v.llave = x.llave and v.campo = 'RESPONSABLE' and v.antes is not null and v.despues is not null) cambio,
               exists(select 1 from canal_vencido v join asignacion a on a.id = v.asignacion_id where a.lead_key = x.llave and v.miembro = x.quien) vencido
-            from (select l.llave, l.datos, l.datos->>'AssignedMemberKey' quien, ENTRO entro from espejo21 l where l.tipo = 'Lead' and l.retirado_en is null and l.visto_desde > ?) x
+            from (select l.llave, l.datos, l.telefonos, l.datos->>'AssignedMemberKey' quien, ENTRO entro from espejo21 l where l.tipo = 'Lead' and l.retirado_en is null and l.visto_desde > ?) x
             left join espejo21 m on m.tipo = 'Member' and m.llave = x.quien left join espejo21 p on p.tipo = 'Property' and p.llave = x.datos->>'InterestListingKey'
-            left join lateral (select * from piloto_caso c where not c.simulado and right(c.telefono, 10) = any(telefonos21(x.datos)) order by c.desde desc limit 1) c on true
+            left join lateral (select * from piloto_caso c where not c.simulado and right(c.telefono, 10) = any(x.telefonos) order by c.desde desc limit 1) c on true
             left join piloto_canalizacion k on k.caso_id = c.id and k.prueba = c.prueba
             left join lateral (select max(f.aceptado_en) aceptado_en from ficha_canal f join asesor a on a.id = f.asesor_id where f.lead_key = x.llave and a.externo_id = x.quien) f on true
             where x.entro > ? or c.estado = 'ENTREGADO' and k.estado <> 'ATENCION_HUMANA'""".replace("ENTRO", entro), (r, i) -> vivo(r, ya, casos, redes), ts(ya.minus(PENDIENTE)), ts(ya.minus(DIA)))

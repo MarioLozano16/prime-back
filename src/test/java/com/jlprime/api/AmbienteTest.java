@@ -61,6 +61,13 @@ class AmbienteTest extends Base {
     // ---- Lo que pasa ahora
     void guarda(String tipo, String k, String datos) { var ya = java.sql.Timestamp.from(reloj.ahora()); jdbc.update("insert into espejo21(tipo, llave, datos, modificado, visto_en, visto_desde) values (?, ?, ?::jsonb, ?, ?, ?) on conflict (tipo, llave) do update set datos = excluded.datos", tipo, k, datos.replace('\'', '"'), ya, ya, ya); }
     void lead(String k, String tel, String quien, String etapa, int hace) { guarda("Lead", k, "{'FirstName':'Laura','LastName':'Mendoza Ruiz','Phones':[{'number':'" + tel + "'}],'ContactMedium':'WhatsApp','Stage':'" + etapa + "','AssignedMemberKey':" + (quien == null ? "null" : "'" + quien + "'") + ",'OriginalEntryTimestamp':'" + reloj.ahora().minusSeconds(hace * 60L) + "'}"); }
+    /** Como en producción: la copia se llenó hace pocos días y todos los prospectos cuentan como recién vistos. */
+    @Test void conMilesDeProspectosLaLecturaEsRapida() {
+        a("2027-01-02T12:00"); var ya = java.sql.Timestamp.from(reloj.ahora());
+        jdbc.update("insert into espejo21(tipo, llave, datos, modificado, visto_en) select 'Lead', 'v' || i, jsonb_build_object('FirstName', 'Persona', 'Stage', 'Nuevo', 'Phones', jsonb_build_array(jsonb_build_object('number', '52777' || lpad(i::text, 7, '0'))), 'AssignedMemberKey', 'm1', 'OriginalEntryTimestamp', case when i <= 30 then '2027-01-02T17:00:00Z' else '2026-11-02T17:00:00Z' end), ?, ? from generate_series(1, 2500) i", ya, ya);
+        jdbc.update("insert into piloto_caso(conversacion_id, telefono, estado, saludado, perfil, desde, creado_en) select 'v' || i, '52777' || lpad(i::text, 7, '0'), 'HUMANO', true, '{}'::jsonb, ?, ? from generate_series(1, 200) i", ya, ya);
+        long antes = System.nanoTime(); var t = piso.ver(); assertThat(Duration.ofNanos(System.nanoTime() - antes)).isLessThan(Duration.ofSeconds(2)); assertThat(t.cuantos().get(com.jlprime.api.tv.Piso.Estado.ATENCION)).isEqualTo(30);
+    }
     long caso(String tel, String estado, boolean saludado, String perfil) { return jdbc.queryForObject("insert into piloto_caso(conversacion_id, telefono, estado, saludado, perfil, desde, creado_en) values (?, ?, ?, ?, ?::jsonb, ?, ?) returning id", Long.class, "c" + tel, "52" + tel, estado, saludado, perfil.replace('\'', '"'), java.sql.Timestamp.from(reloj.ahora()), java.sql.Timestamp.from(reloj.ahora())); }
     Map<String, Piso.Vivo> ve() { pasan(0); reloj.t = reloj.t.plusSeconds(13); var m = new HashMap<String, Piso.Vivo>(); piso.ver().vivos().forEach(v -> m.put(v.id(), v)); return m; }
     @Test void cadaEstadoSaleDeUnHecho() throws Exception {
