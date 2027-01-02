@@ -81,18 +81,3 @@ Con la memoria de producción (`-Xmx190m`), en una computadora local. Producció
 | Directorio | – | 82 | 86 |
 
 Con 10,000 se quedaba sin memoria; se corrigió leyendo de cada prospecto solo lo que se usa. Las cifras de 1,000 se midieron con 320 MB. Repetir: `VOLUMEN=5000 ./mvnw test -Dtest=VolumenTest`.
-
-## Los 487 prospectos del 15 de diciembre al 2 de enero
-
-Solo análisis: no se recalculó ni se cambió a nadie. Todos tienen asesor; eso no prueba que sea el correcto.
-
-| Clasificación | Casos |
-|---|---|
-| Correcta | 17 |
-| Correcta por excepción (conservó a su asesor) | 2 |
-| Incorrecta | 16 |
-| Corregida manualmente | 0 vistas |
-| Pendiente de revisión | 7 |
-| Información insuficiente | 445 |
-
-La supervisión empezó el 30 de diciembre: de los 422 anteriores no hay foto de la guardia ni de la disponibilidad de ese día. 408 no tienen propiedad ligada. Otros 11 coinciden con el captador de hoy, pero no consta cómo estaba entonces, y por eso no se cuentan como correctos.

@@ -33,7 +33,7 @@
 
 ## 2-ene-2027: revisión antes del robot
 
-- Escenarios, apertura, volumen y clasificación de prospectos: `ESCENARIOS.md`.
+- Escenarios, apertura y volumen: `ESCENARIOS.md`.
 - Dirección tiene «Lo que necesita su atención» (`web/Prioridades.java`, `GET /direccion/prioridades`): clientes esperando, prospectos sin asesor, guardias vacías, con hueco o con una sola persona, y oportunidades en riesgo. Se revisa cada 5 minutos con lo ya leído: no gasta API ni manda WhatsApp. También se le pregunta al asistente interno.
 - V54 agrega dos columnas: cuándo llegó la ficha y cuándo se pidió el cambio. El código anterior funciona con ellas.
 
