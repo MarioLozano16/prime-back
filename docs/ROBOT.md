@@ -89,6 +89,24 @@ Encenderla, en este orden: 1) Dirección recupera la cuenta y confirma por escri
 3. Citas: crear una se comprobó a mano; mover y cancelar no. Siguen cerradas en el servidor (`ROBOT_CITAS`).
 4. Etapas y configuración: el permiso escrito no las nombra.
 
+## Activarlo, paso a paso
+
+Nada de esto está hecho. Cada paso espera al anterior y a Dirección.
+
+1. Dirección contrata el servidor de Vultr México y recupera la cuenta de 21Online, solo para el robot.
+2. `robot/vps.sh preparar`, comprobar la entrada con llave, `robot/vps.sh cerrar`. Revisar que la hora esté sincronizada (`timedatectl`).
+3. En Salvia, modo «Solo supervisión». Mudar con `robot/mudar.sh`. Si dice que volvió a encender el anterior, comprobarlo ahí con `docker compose ps`.
+4. Dirección confirma por escrito la IP; agregar `IP_AUTORIZADA`, arrancar y `npm run entrar`. La contraseña la escribe una persona.
+5. Observar 48 horas: sesión estable, sin alertas. Solo entonces decidir si se cancela Contabo.
+6. Permitir `LEER_GUARDIAS` y comparar con el calendario.
+7. SIMULACION: revisar lo que habría hecho.
+8. Después del 13 de enero y con autorización de Dirección: `ASIGNACION_EJECUCION_ENABLED=true`, modo APROBACION y **un** caso real, mirado en 21Online. Después, al menos diez.
+9. AUTOMATICO, primero en horario de oficina y con alguien mirando.
+
+Si algo sale mal: Paro de emergencia, `ASIGNACION_EMERGENCY_STOP=true`, `ASIGNACION_EJECUCION_ENABLED=false`, y revisar uno por uno lo que dice `asignacion_evento`. Lo que el robot cambió no se deshace solo.
+
+`C21_ASSIGN_ENABLED` se queda apagada y `ROBOT_CITAS` sin poner. Lo ordenado antes de encenderlo no se ejecuta: lo simulado queda simulado. No abre páginas de tickets ni de soporte, aunque se lo pidan.
+
 ## Variables
 
 | Variable | Para qué | De fábrica |

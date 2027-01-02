@@ -20,7 +20,7 @@ class Espejo21Test extends Base {
             if (u.equals("/oauth2/token")) b = "{\"access_token\":\"pase\",\"expires_in\":3600}".getBytes();
             else { pedidos.add(x.getRequestMethod() + " " + u + " " + x.getRequestHeaders().getFirst("Authorization")); c = codigo.getOrDefault(tipo, 200); b = da.getOrDefault(u.contains("cursor=") ? tipo + "2" : tipo, "{\"value\":[],\"nextLink\":null}").getBytes(); }
             if (c != 200 && cuerpo != null) b = cuerpo.getBytes(); if (espera != null) x.getResponseHeaders().add("Retry-After", espera); x.sendResponseHeaders(c, b.length); x.getResponseBody().write(b); x.close(); }); s.start();
-        lat = new Lat21("http://127.0.0.1:" + s.getAddress().getPort(), "yo", "clave-falsa"); espejo = new Espejo21(lat, jdbc, tx, reloj, cupo);
+        lat = new Lat21("http://127.0.0.1:" + s.getAddress().getPort(), "yo", "clave-falsa"); org.springframework.test.util.ReflectionTestUtils.setField(lat, "pausaMs", 5L); espejo = new Espejo21(lat, jdbc, tx, reloj, cupo);
     }
     @AfterEach void cierra() { s.stop(0); }
     static String lista(String siguiente, String... xs) { return "{\"value\":[" + String.join(",", xs) + "],\"nextLink\":" + (siguiente == null ? "null" : "\"" + siguiente + "\"") + "}"; }

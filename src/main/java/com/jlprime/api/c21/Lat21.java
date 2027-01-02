@@ -29,7 +29,8 @@ public class Lat21 {
 
     /** 21Online contestó, pero no con lo pedido. */
     static class Sin extends Cliente21.Error { final int codigo; Sin(int codigo) { super("21Online respondió " + codigo); this.codigo = codigo; } }
-    public static final String RAIZ = "/api/v1/external/"; private static final int INTENTOS = 3; private static final long PAUSA_MS = 500, ESPERA_MAX_S = 30, AGOTADO_S = 6 * 3600;      // 21Online permite 120 consultas por minuto
+    public static final String RAIZ = "/api/v1/external/"; private static final int INTENTOS = 3; private static final long ESPERA_MAX_S = 30, AGOTADO_S = 6 * 3600;
+    private long pausaMs = 500;      // 21Online permite 120 consultas por minuto; las pruebas la acortan
     /** Una consulta a la vez, con pausa. De un enlace solo se usa la ruta: el pase nunca sale a otro servidor. */
     public synchronized JsonNode leer(String enlace) {
         URI u = URI.create(enlace); if (u.getRawPath() == null || !u.getRawPath().startsWith(RAIZ) || u.normalize().getRawPath().length() != u.getRawPath().length()) throw new Cliente21.Error("21Online mandó un enlace que no es de su API");
@@ -37,7 +38,7 @@ public class Lat21 {
         for (int i = 1; ; i++) {
             long espera = i; Cliente21.Error mal;
             try {
-                Thread.sleep(PAUSA_MS); String con = pase(); if (cupo != null) for (long ms; (ms = cupo.reserva(recurso, i > 1 || renovado)) > 0; ) Thread.sleep(ms); var x = http.send(HttpRequest.newBuilder(a).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + con).header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString()); int c = x.statusCode();
+                Thread.sleep(pausaMs); String con = pase(); if (cupo != null) for (long ms; (ms = cupo.reserva(recurso, i > 1 || renovado)) > 0; ) Thread.sleep(ms); var x = http.send(HttpRequest.newBuilder(a).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + con).header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString()); int c = x.statusCode();
                 if (c == 200) return json.readTree(x.body()); if (cupo != null) cupo.mal(recurso);
                 mal = new Sin(c); if (c == 401 && !renovado) { renovado = true; pase = null; continue; }
                 if (c != 429 && c < 500) throw mal;
@@ -66,7 +67,7 @@ public class Lat21 {
     public synchronized void nota(String prospecto, String texto) {
         if (!prospecto.matches("[A-Za-z0-9_-]{1,64}")) throw new Cliente21.Error("Ese prospecto no es válido"); if (texto.isBlank() || texto.length() > 500) throw new Cliente21.Error("La nota debe tener de 1 a 500 letras");
         try {
-            Thread.sleep(PAUSA_MS); String con = pase(); if (cupo != null) for (long ms; (ms = cupo.reserva("LeadNotes", false)) > 0; ) Thread.sleep(ms);
+            Thread.sleep(pausaMs); String con = pase(); if (cupo != null) for (long ms; (ms = cupo.reserva("LeadNotes", false)) > 0; ) Thread.sleep(ms);
             for (int i = 1; ; i++) {
             int c = http.send(HttpRequest.newBuilder(URI.create(base + RAIZ + "Lead/" + prospecto + "/notes")).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + con).header("Accept", "application/json").header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(java.util.Map.of("text", texto)))).build(), HttpResponse.BodyHandlers.discarding()).statusCode();
             if (c == 403) negados.add("leads:notes"); if (c == 201) return; if (c != 429 || i >= INTENTOS) throw new Sin(c);

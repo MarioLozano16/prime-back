@@ -20,7 +20,7 @@
 - Los reportes de las 9:00 y 20:30 se guardan siempre y, en el piloto, van al número autorizado con la marca «piloto».
 - El inventario, el directorio y las guardias reales se importaron desde el CRM con cuenta de administrador.
 - Centurionsito atiende en el número institucional. El modo y a quién atiende se ven y se cambian en Inteligencia › Asistente comercial. Al confirmarse la asignación en 21Online, el asesor recibe la ficha en su WhatsApp por el número propio de Meta y contesta con botones: `PILOTO-ZERNIO.md`. Los reportes de las 9:00 y 20:30 suman sus cifras; con el 80 % del gasto autorizado de OpenAI sale una alerta (`IA_POR_TOPAR`).
-- Centurionsito interno, para el equipo, en el mismo número de las fichas: programado y apagado; falta la prueba real: `asistente-interno/00-RESUMEN.md`.
+- Centurionsito interno, para el equipo, en el mismo número de las fichas: encendido en modo de pruebas desde el 2-ene-2027, con una sola persona de Dirección; falta la prueba real: `asistente-interno/00-RESUMEN.md`.
 - Messenger, Instagram, formularios y comentarios: publicados y apagados (`REDES_ENABLED=false`) hasta conectar la página.
 - Cloudinary conectado. Las fotos se copian después de importar el inventario.
 
@@ -30,6 +30,12 @@
 2. Servidor: `./mvnw verify` (levanta su propio PostgreSQL). CRM: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npx playwright install chromium` y `npm run e2e`. En una computadora sin `~/jlprime-tools` no hace falta `env.sh`.
 3. No hay secretos locales: todos viven en Render y Vercel. Para subir cambios hace falta la cuenta de GitHub del dueño; cada push a `main` despliega.
 4. El directorio, las guardias, el inventario y la revisión del sistema anterior son privados: se pasan a mano, nunca por estos repositorios.
+
+## 2-ene-2027: revisión antes del robot
+
+- Escenarios, apertura, volumen y clasificación de prospectos: `ESCENARIOS.md`.
+- Dirección tiene «Lo que necesita su atención» (`web/Prioridades.java`, `GET /direccion/prioridades`): clientes esperando, prospectos sin asesor, guardias vacías, con hueco o con una sola persona, y oportunidades en riesgo. Se revisa cada 5 minutos con lo ya leído: no gasta API ni manda WhatsApp. También se le pregunta al asistente interno.
+- V54 agrega dos columnas: cuándo llegó la ficha y cuándo se pidió el cambio. El código anterior funciona con ellas.
 
 ## 2-ene-2027: operación y precios
 

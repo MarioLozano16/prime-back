@@ -1,7 +1,7 @@
 # Pendientes
 
 **De Dirección**
-1. Confirmar el teléfono de la primera prueba y autorizar las cuatro variables de Render.
+1. Hacer la prueba real: escribir «hola» al número de las fichas. El acceso y las variables ya están (2-ene-2027).
 2. Quiénes tendrán acceso y con qué rol.
 3. Revisar y publicar «Reglas de reparto de prospectos»; decidir qué otros documentos entran.
 4. Después de la prueba: si se encienden las notas de voz.
