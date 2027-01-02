@@ -103,4 +103,8 @@ Contratada por Dirección ($200 MXN al mes por credencial). Variables `C21_LAT_C
 
 ## La clave que liga un mensaje
 
-21Online liga la propiedad cuando el primer mensaje trae su `GI-` de números. La API no entrega esa clave: se ve en la ficha de 21Online. Salvia la da por verificada solo si 21Online la ligó sola, siempre a la misma propiedad (`propiedad_clave.verificada_en`). La del nombre de un anuncio la escribió una persona y no es prueba: los enlaces y códigos QR no la usan y lo dicen.
+21Online liga la propiedad cuando el primer mensaje trae su `GI-` de números. La API no entrega esa clave (sus 57 campos, revisados el 2-ene-2027): se ve en la ficha de 21Online y su buscador acepta también el número de seis dígitos. Salvia la da por verificada (`propiedad_clave.verificada_en`) si Dirección la copió de la ficha (`PUT /propiedades/{id}/ficha21`, o en «Enlace y QR») o si 21Online la ligó sola, siempre a la misma propiedad. Lo verificado no lo cambia un anuncio. Si 21Online recibe el mensaje como «[Unsupported message]», no ve la clave y no liga, aunque sea correcta: así fallaron los de GI-1921551. Salvia sí suele conservar el texto.
+
+La API tampoco dice quién captó si esa persona no está publicada en internet: queda lo que se leyó en la ficha (`captador_ficha`) y, si la API llega a decirlo, manda la API.
+
+La del nombre de un anuncio la escribió una persona y no es prueba: los enlaces y códigos QR no la usan y lo dicen.

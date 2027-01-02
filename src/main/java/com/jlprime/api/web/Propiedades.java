@@ -1,6 +1,7 @@
 package com.jlprime.api.web;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.jlprime.api.asignacion.Identificador;
 import com.jlprime.api.asistente.*;
 import com.jlprime.api.asistente.Origen.Casa;
 import com.jlprime.api.coincidencia.Coincidencias;
@@ -14,14 +15,15 @@ import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 /** El inventario con lo que se sabe de cada ficha, y a quién podría servirle. */
 @RestController
 @RequestMapping("/api/v1")
 public class Propiedades {
-    private final OrigenSalvia origen; private final Coincidencias coincidencias; private final Api api; private final JdbcTemplate jdbc;
-    public Propiedades(OrigenSalvia origen, Coincidencias coincidencias, Api api, JdbcTemplate jdbc) { this.origen = origen; this.coincidencias = coincidencias; this.api = api; this.jdbc = jdbc; }
+    private final OrigenSalvia origen; private final Coincidencias coincidencias; private final Api api; private final JdbcTemplate jdbc; private final Identificador cual; private final Repos.Propiedades propiedades;
+    public Propiedades(OrigenSalvia origen, Coincidencias coincidencias, Api api, JdbcTemplate jdbc, Identificador cual, Repos.Propiedades propiedades) { this.cual = cual; this.propiedades = propiedades; this.origen = origen; this.coincidencias = coincidencias; this.api = api; this.jdbc = jdbc; }
 
     /** Vacío: la ficha no lo dice. clave21: su clave en 21Online; solo si hoy la tiene activa y es de esta oficina. claveGi: la que 21Online ya ligó sola a esta propiedad. giSinVerificar: la que alguien puso en un anuncio; no es prueba. */
     public record Vista(@JsonUnwrapped Propiedad p, BigDecimal construccion, BigDecimal terreno, Integer estacionamientos, Boolean alberca, Boolean jardin, String clave21, String captador, String claveGi, String giSinVerificar) { }
@@ -33,6 +35,17 @@ public class Propiedades {
     /** Si el precio se le puede decir a un cliente. 21Online ya no lo informa: lo confirma una persona. */
     @PreAuthorize(Api.MANDA) @PutMapping("/propiedades/{id}/precio") public void precio(@PathVariable Long id, @Valid @RequestBody Publico x, @AuthenticationPrincipal Usuario u) {
         if (jdbc.update("update propiedad set precio_oculto = ?, precio_oculto_de = 'PERSONA' where id = ? and prueba = ?", !x.publico, id, u.prueba) == 0) throw new IllegalArgumentException("Esa propiedad no existe"); jdbc.update("insert into auditoria(quien, accion, objeto, detalle, en) values (?, 'PRECIO_PUBLICO', ?, ?, now())", u.nombre, "propiedad " + id, x.publico ? "se puede decir" : "no se publica");
+    }
+    public record Ficha21(@Pattern(regexp = "GI-\\d{5,9}") String claveGi, Long captadorId) { }
+    /** Lo que se lee en la ficha de 21Online y su API no entrega. Si la API ya dice quién la captó, manda la API. */
+    @Transactional @PreAuthorize(Api.DIRIGE) @PutMapping("/propiedades/{id}/ficha21") public void ficha21(@PathVariable Long id, @Valid @RequestBody Ficha21 x, @AuthenticationPrincipal Usuario u) {
+        Propiedad p = propiedades.findById(id).filter(y -> !y.prueba && !u.prueba).orElseThrow(() -> new IllegalArgumentException("Esa propiedad no existe")); if (x.claveGi != null) cual.leida(x.claveGi, p, u.nombre);
+        if (x.captadorId != null) {
+            if (jdbc.queryForObject("select count(*) from asesor where id = ? and not prueba", Integer.class, x.captadorId) == 0) throw new IllegalArgumentException("Esa persona no está en el equipo");
+            if (p.captadorId != null && jdbc.queryForObject("select count(*) from captador_ficha where propiedad_id = ?", Integer.class, id) == 0) throw new IllegalArgumentException("21Online ya dice quién la captó");
+            jdbc.update("insert into captador_ficha(propiedad_id, asesor_id, de) values (?, ?, ?) on conflict (propiedad_id) do update set asesor_id = excluded.asesor_id, de = excluded.de, en = now()", id, x.captadorId, u.nombre); p.captadorId = x.captadorId; propiedades.saveAndFlush(p);
+        }
+        jdbc.update("insert into auditoria(quien, accion, objeto, detalle, en) values (?, 'FICHA_21', ?, ?, now())", u.nombre, p.clave, String.join(", ", java.util.stream.Stream.of(x.claveGi, x.captadorId == null ? null : "captador " + x.captadorId).filter(Objects::nonNull).toList()));
     }
     public record Revision(@NotNull @Pattern(regexp = "POR_REVISAR|REVISADA|DESCARTADA") String estado) { }
 

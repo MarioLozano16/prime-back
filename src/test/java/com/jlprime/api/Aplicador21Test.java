@@ -37,6 +37,12 @@ class Aplicador21Test extends Base {
         assertThat(de("GI-ABC").captadorId).as("quien captó ya no está: no se queda el anterior").isNull(); assertThat(de("700009--656").captadorId).isEqualTo(ana.id); assertThat(de("700009--656").tipo).isEqualTo("Casa"); assertThat(de("700002--656").estado).isEqualTo("PENDIENTE");
         int veces = jdbc.queryForObject("select count(*) from auditoria", Integer.class); aplicador.aplicar(listo); assertThat(propiedades.count()).isEqualTo(4); assertThat(jdbc.queryForObject("select count(*) from auditoria", Integer.class)).as("sin cambios no se llena la bitácora").isEqualTo(veces);
     }
+    @Test void siLaApiNoDiceQuienCaptoValeLoLeidoEnLaFicha() {
+        Asesor ana = asesor("Ana Uno", "7770000001"), beto = asesor("Beto Dos", "7770000002"); persona("m1", "Ana Uno", "7770000001", "Active"); persona("m2", "Beto Dos", "7770000002", "Active"); Propiedad p = propiedad("700001--656", null); p.origenId = FOTO + "1"; propiedades.save(p);
+        casa("700001", null, "", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).isNull();
+        jdbc.update("insert into captador_ficha(propiedad_id, asesor_id, de) values (?, ?, 'Dirección')", p.id, ana.id); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).isEqualTo(ana.id);
+        casa("700001", "m2", "Beto Dos", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).as("si la API lo dice, manda la API").isEqualTo(beto.id);
+    }
     @Test void siLasClavesNoCoincidenNoTocaElInventario() {
         persona("m1", "Ana Uno", "7770000001", "Active"); for (int i = 1; i < 4; i++) { Propiedad p = propiedad("70000" + i + "--656", null); p.origenId = FOTO + i; propiedades.save(p); } casa("999999", "m1", "Ana Uno", 3500000, 8);
         aplicador.aplicar(listo); assertThat(propiedades.count()).isEqualTo(3); assertThat(de("700001--656").estado).isEqualTo("ACTIVA"); assertThat(aplicador.estado().get("Propiedades")).startsWith("No se aplicó");

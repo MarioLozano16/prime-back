@@ -2,6 +2,7 @@ package com.jlprime.api.asignacion;
 
 import com.jlprime.api.bot.*;
 import com.jlprime.api.modelo.*;
+import com.jlprime.api.reparto.Datos;
 import java.math.*;
 import java.sql.Timestamp;
 import java.time.*;
@@ -30,8 +31,8 @@ public class Identificador {
         COMPARTIDA = Pattern.compile("\\b(?:la|el|las|los) que me (?:mando|mandaste|mandaron|envio|enviaste|enviaron|compartio|compartiste|compartieron|paso|pasaste|pasaron|recomendo|recomendaron)\\b"),
         CUARTOS = Pattern.compile("\\b(\\d{1,2}|una|dos|tres|cuatro|cinco|seis) (?:recamara|habitacion|cuarto|rec\\b)"), METROS = Pattern.compile("\\b(\\d{2,6}) ?(?:m2|mts|metros)");
     private static final List<String> LUGARES = List.of("primer", "segund", "tercer", "cuart", "quint"), NUMEROS = List.of("una", "dos", "tres", "cuatro", "cinco", "seis"), TIENE = List.of("alberca", "jacuzzi", "elevador", "roof garden", "vigilancia", "jardin", "chimenea", "un nivel", "una planta");
-    private final JdbcTemplate jdbc; private final Repos.Propiedades propiedades;
-    public Identificador(JdbcTemplate jdbc, Repos.Propiedades propiedades) { this.jdbc = jdbc; this.propiedades = propiedades; }
+    private final JdbcTemplate jdbc; private final Repos.Propiedades propiedades; private final Datos d;
+    public Identificador(JdbcTemplate jdbc, Repos.Propiedades propiedades, Datos d) { this.jdbc = jdbc; this.propiedades = propiedades; this.d = d; }
 
     /**
      * Lo que dijo alguien al escribir, por cualquier canal: solo la clave de la propiedad y si se vio completo, nunca el mensaje.
@@ -90,15 +91,23 @@ public class Identificador {
               where cardinality(m.gis) = 1 and not exists (select 1 from espejo21_cambio h where h.tipo = 'Lead' and h.llave = e.llave and h.campo = 'PROPIEDAD')) x
             group by x.gi having count(distinct x.casa) = 1 or exists (select 1 from propiedad_clave y where y.clave = x.gi)
             on conflict (clave) do update set verificada_en = excluded.verificada_en, de = case when excluded.verificada_en is null then k.de else '21ONLINE' end, propiedad_id = case when excluded.verificada_en is null then k.propiedad_id else excluded.propiedad_id end
-            where (k.verificada_en is null) <> (excluded.verificada_en is null) or excluded.verificada_en is not null and k.propiedad_id <> excluded.propiedad_id""") > 0) jdbc.update("update asignacion set huella = null where estado = 'INFORMACION_INSUFICIENTE'");
+            where (k.verificada_en is null) <> (excluded.verificada_en is null) or excluded.verificada_en is not null and k.propiedad_id <> excluded.propiedad_id""") > 0) repasa();
     }
     /** Una persona dijo qué promueve el anuncio: desde ahí se conoce también su GI. */
     public void confirma(String anuncio, long propiedad, String quien) {
         if (anuncio == null) return; Matcher m = GI.matcher(anuncio); if (!m.find()) return; String k = m.group(); if (m.find() || propiedades.findByClaveIgnoreCase(k).isPresent()) return; guarda(k, propiedad, quien);
     }
     private void guarda(String clave, long propiedad, String de) {
-        if (jdbc.update("insert into propiedad_clave(clave, propiedad_id, de) values (lower(?), ?, ?) on conflict (clave) do update set propiedad_id = excluded.propiedad_id, de = excluded.de where propiedad_clave.propiedad_id <> excluded.propiedad_id and excluded.de <> 'ANUNCIO'", clave, propiedad, de) > 0) jdbc.update("update asignacion set huella = null where estado = 'INFORMACION_INSUFICIENTE'");
+        if (jdbc.update("insert into propiedad_clave(clave, propiedad_id, de) values (lower(?), ?, ?) on conflict (clave) do update set propiedad_id = excluded.propiedad_id, de = excluded.de where propiedad_clave.propiedad_id <> excluded.propiedad_id and excluded.de <> 'ANUNCIO' and propiedad_clave.verificada_en is null", clave, propiedad, de) > 0) repasa();
     }
+    /** Alguien leyó la clave en la ficha de 21Online: vale como verificada. No se le quita a otra propiedad. */
+    public void leida(String gi, Propiedad p, String quien) {
+        if (jdbc.queryForObject("select count(*) from propiedad_clave where clave = lower(?) and propiedad_id <> ? and verificada_en is not null", Integer.class, gi, p.id) > 0) throw new IllegalArgumentException("La " + gi + " ya está verificada en otra propiedad");
+        jdbc.update("update propiedad_clave set verificada_en = null where propiedad_id = ? and clave <> lower(?)", p.id, gi);
+        jdbc.update("insert into propiedad_clave(clave, propiedad_id, de, verificada_en) values (lower(?), ?, ?, ?) on conflict (clave) do update set propiedad_id = excluded.propiedad_id, de = excluded.de, verificada_en = excluded.verificada_en", gi, p.id, quien, Timestamp.from(d.reloj.ahora())); repasa();
+    }
+    /** Lo que quedó sin determinar se vuelve a mirar una vez. Lo anterior al corte no se vuelve a decidir. */
+    private void repasa() { jdbc.update("update asignacion set huella = null where estado = 'INFORMACION_INSUFICIENTE' and entro_en >= ?", Timestamp.from(d.corte())); }
     /** La propiedad que nombra un anuncio: [clave, null] si es segura; [null, clave] si su GI no se conoce pero solo una de las capturadas con GI está en esa colonia. */
     public String[] nombra(String anuncio) {
         if (anuncio == null) return new String[2]; List<String> son = nombradas(anuncio); if (son.size() != 1) return new String[2]; String k = inventario(son.getFirst()); if (k != null) return new String[]{k, null};

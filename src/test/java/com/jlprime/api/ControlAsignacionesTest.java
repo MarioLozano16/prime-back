@@ -293,5 +293,11 @@ class ControlAsignacionesTest extends Base {
         lead("l1", "m2", ""); cual.verifica(); assertThat(gi()).isEqualTo(b + " false"); lead("l1", "m2", "700001"); cual.verifica(); assertThat(gi()).as("la ligaron después").isEqualTo(b + " false");
         jdbc.execute("truncate espejo21_cambio"); cual.verifica(); assertThat(gi()).as("corrige al anuncio").isEqualTo(a + " true"); lead("l2", "m2", "700002"); cual.verifica(); assertThat(gi()).as("ligó dos distintas").isEqualTo(a + " false");
     }
+    @Test void laClaveLeidaEnLaFichaQuedaVerificadaYNoSeLeQuitaAOtra() {
+        propiedad("700002--656", ana); Propiedad a = propiedades.porClave("700001").orElseThrow(), b = propiedades.porClave("700002").orElseThrow(); cual.leida("GI-1889365", a, "Dirección"); cual.leida("GI-1889365", a, "Dirección"); assertThat(gi()).isEqualTo(a.id + " true");
+        cual.confirma("GI-1889365 anuncio", b.id, "Otra persona"); assertThat(gi()).as("lo verificado no lo cambia un anuncio").isEqualTo(a.id + " true"); assertThatThrownBy(() -> cual.leida("GI-1889365", b, "Dirección")).hasMessageContaining("otra propiedad");
+        jdbc.update("insert into asignacion(lead_key, estado, entro_en, detectado_en, huella) values ('viejo', 'INFORMACION_INSUFICIENTE', ?, now(), 'h'), ('nuevo', 'INFORMACION_INSUFICIENTE', ?, now(), 'h')", java.sql.Timestamp.from(d.corte().minusSeconds(1)), java.sql.Timestamp.from(d.corte()));
+        cual.leida("GI-1889366", b, "Dirección"); assertThat(jdbc.queryForList("select lead_key from asignacion where huella = 'h'", String.class)).as("lo anterior al corte no se vuelve a decidir").containsExactly("viejo");
+    }
     private String gi() { return jdbc.queryForObject("select propiedad_id || ' ' || (verificada_en is not null) from propiedad_clave where clave = 'gi-1889365'", String.class); }
 }

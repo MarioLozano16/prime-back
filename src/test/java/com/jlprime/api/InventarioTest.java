@@ -32,6 +32,16 @@ class InventarioTest extends Base {
         try (ZipOutputStream z = new ZipOutputStream(b)) { z.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml")); z.write(s.append("</sheetData></worksheet>").toString().getBytes(StandardCharsets.UTF_8)); }
         return b.toByteArray();
     }
+    ResultActions ficha(long id, String cuerpo, String rol) throws Exception {
+        Usuario u = new Usuario(); u.nombre = "Prueba"; u.rol = rol;
+        return web.perform(put("/api/v1/propiedades/" + id + "/ficha21").contentType(MediaType.APPLICATION_JSON).content(cuerpo).with(csrf()).with(authentication(UsernamePasswordAuthenticationToken.authenticated(u, null, List.of(new SimpleGrantedAuthority("ROLE_" + rol))))));
+    }
+    @Test void soloDireccionAnotaLoQueDiceLaFichaYNoContradiceALaApi() throws Exception {
+        Asesor ana = asesor("Ana Uno", "7770000001"); Propiedad sin = propiedad("700001--656", null), con = propiedad("700002--656", ana);
+        ficha(sin.id, "{\"claveGi\":\"GI-1234567\"}", "MARKETING").andExpect(status().isForbidden()); ficha(sin.id, "{\"claveGi\":\"700001\"}", "DIRECCION").andExpect(status().isBadRequest());
+        ficha(sin.id, "{\"claveGi\":\"GI-1234567\",\"captadorId\":" + ana.id + "}", "DIRECCION").andExpect(status().isOk()); assertThat(propiedades.porClave("GI-1234567").orElseThrow()).satisfies(p -> { assertThat(p.id).isEqualTo(sin.id); assertThat(p.captadorId).isEqualTo(ana.id); });
+        ficha(con.id, "{\"captadorId\":" + ana.id + "}", "DIRECCION").andExpect(status().isBadRequest()); ficha(con.id, "{\"claveGi\":\"GI-1234567\"}", "DIRECCION").andExpect(status().isBadRequest()); assertThat(jdbc.queryForObject("select count(*) from auditoria where accion = 'FICHA_21'", Integer.class)).isEqualTo(1);
+    }
     ResultActions sube(byte[] b, String huella, boolean prueba, String rol) throws Exception {
         Usuario u = new Usuario(); u.nombre = "Prueba"; u.rol = rol; u.prueba = prueba;
         var q = multipart("/api/v1/propiedades/importacion" + (huella == null ? "" : "/aplicar")).file(new MockMultipartFile("archivo", "x.xlsx", MediaType.APPLICATION_OCTET_STREAM_VALUE, b));
