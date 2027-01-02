@@ -19,17 +19,17 @@ public class Supervision {
     private static final Logger LOG = LoggerFactory.getLogger(Supervision.class);
     /** De pie: todavía puede cambiar por sí solo. Lo demás solo se mueve si 21Online cambia. */
     static final String NUEVA = "select e.llave from espejo21 e left join asignacion a on a.lead_key = e.llave where e.tipo = 'Lead' and e.retirado_en is null and coalesce(e.datos->>'ContactMedium', '') <> 'Manual' and (e.datos->>'OriginalEntryTimestamp')::timestamptz >= ? and (a.id is null or a.huella is distinct from ";
-    private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Control control; private final Relaciones relaciones; private final Espejo21 espejo; private final Robot robot; private final Entradas21 entradas; private final Datos d; private final Recibidos recibidos;
+    private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final Control control; private final Relaciones relaciones; private final Espejo21 espejo; private final Robot robot; private final Entradas21 entradas; private final Datos d; private final Recibidos recibidos; private final Identificador cual;
     private final Repos.Asesores asesores; private final Repos.Propiedades propiedades; private final Repos.Guardias guardias; private final ObjectMapper json = new ObjectMapper();
-    public Supervision(JdbcTemplate jdbc, TransactionTemplate tx, Control control, Relaciones relaciones, Espejo21 espejo, Robot robot, Entradas21 entradas, Datos d, Repos.Asesores asesores, Repos.Propiedades propiedades, Repos.Guardias guardias, Recibidos recibidos) {
-        this.recibidos = recibidos;
+    public Supervision(JdbcTemplate jdbc, TransactionTemplate tx, Control control, Relaciones relaciones, Espejo21 espejo, Robot robot, Entradas21 entradas, Datos d, Repos.Asesores asesores, Repos.Propiedades propiedades, Repos.Guardias guardias, Recibidos recibidos, Identificador cual) {
+        this.recibidos = recibidos; this.cual = cual;
         this.jdbc = jdbc; this.tx = tx; this.control = control; this.relaciones = relaciones; this.espejo = espejo; this.robot = robot; this.entradas = entradas; this.d = d; this.asesores = asesores; this.propiedades = propiedades; this.guardias = guardias;
     }
     record Prospecto(String llave, String nombre, String medio, Instant entro, String responsable, String propiedad, List<String> ids) { }
 
     public void vuelta() {
         if (control.detenido()) return; if (control.activo("prioritario") && control.hayCupo()) espejo.prospectos();
-        if (control.activo("sombra")) { revisar(); calendario(); } 
+        if (control.activo("sombra")) { revisar(); calendario(); cual.verifica(); } 
     }
     /** Lo que escribe en 21Online, aparte: el navegador tarda y no debe frenar la comparación. */
     public void robot() { if (control.detenido()) return; robot.vuelta(); entradas.vuelta(); }

@@ -77,6 +77,21 @@ public class Identificador {
     private static final Pattern GI = Pattern.compile("(?i)(?<![\\w-])GI-\\d{5,9}(?!\\w)"), PAR = Pattern.compile("(?i)(?<![\\w-])(GI-\\d{5,9})\\s*\\|\\s*(\\d{6})(?!\\w)");
     /** El nombre de nuestros anuncios trae las dos claves. Lo que escriba un cliente no enseña nada. */
     private void aprende(String anuncio) { if (anuncio == null) return; Matcher m = PAR.matcher(anuncio); if (m.find() && inventario(m.group(1)) == null) propiedades.porClave(m.group(2)).filter(p -> !p.prueba).ifPresent(p -> guarda(m.group(1), p.id, "ANUNCIO")); }
+    /** Una GI queda verificada cuando alguien escribió solo esa y 21Online la ligó sola, siempre a la misma propiedad. Si ligó dos distintas, deja de estarlo. */
+    public void verifica() {
+        if (jdbc.update("""
+            insert into propiedad_clave as k (clave, propiedad_id, de, verificada_en)
+            select x.gi, min(x.casa), '21ONLINE', case when count(distinct x.casa) = 1 then max(x.en) end from (
+              select lower(m.gis[1]) gi, p.id casa, m.en from (
+                select right(c.telefono, 10) tel, s.en, array(select distinct upper(g[1]) from regexp_matches(s.texto, '(?<![\\w-])(GI-\\d{5,9})(?!\\w)', 'gi') g) gis
+                from piloto_mensaje s join piloto_caso c on c.id = s.caso_id where s.autor = 'CLIENTE' and not c.simulado and s.texto ~* 'GI-\\d{5}') m
+              join espejo21 e on e.tipo = 'Lead' and e.retirado_en is null and e.telefonos @> array[m.tel] and (e.datos->>'OriginalEntryTimestamp')::timestamptz between m.en - interval '10 minutes' and m.en + interval '10 minutes'
+              join propiedad p on not p.prueba and lower(split_part(p.clave, '--', 1)) = lower(e.datos->>'InterestListingKey')
+              where cardinality(m.gis) = 1 and not exists (select 1 from espejo21_cambio h where h.tipo = 'Lead' and h.llave = e.llave and h.campo = 'PROPIEDAD')) x
+            group by x.gi having count(distinct x.casa) = 1 or exists (select 1 from propiedad_clave y where y.clave = x.gi)
+            on conflict (clave) do update set verificada_en = excluded.verificada_en, de = case when excluded.verificada_en is null then k.de else '21ONLINE' end, propiedad_id = case when excluded.verificada_en is null then k.propiedad_id else excluded.propiedad_id end
+            where (k.verificada_en is null) <> (excluded.verificada_en is null) or excluded.verificada_en is not null and k.propiedad_id <> excluded.propiedad_id""") > 0) jdbc.update("update asignacion set huella = null where estado = 'INFORMACION_INSUFICIENTE'");
+    }
     /** Una persona dijo qué promueve el anuncio: desde ahí se conoce también su GI. */
     public void confirma(String anuncio, long propiedad, String quien) {
         if (anuncio == null) return; Matcher m = GI.matcher(anuncio); if (!m.find()) return; String k = m.group(); if (m.find() || propiedades.findByClaveIgnoreCase(k).isPresent()) return; guarda(k, propiedad, quien);

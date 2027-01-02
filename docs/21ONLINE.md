@@ -100,3 +100,7 @@ Contratada por Dirección ($200 MXN al mes por credencial). Variables `C21_LAT_C
 - Se comprueba en la base en cada consulta; por eso no hay una llave corta aparte y suspender o desvincular vale desde la siguiente (15 s). Cambia cada día, caduca a los 90 días sin uso y, si vuelve una ya cambiada, la televisión se desvincula sola.
 - Todo queda en `auditoria` (`TV_…`). Nada de esto consulta a 21Online.
 - Para volver atrás: publicar el commit anterior. La V33 (televisiones) solo agrega dos tablas, que se pueden quedar.
+
+## La clave que liga un mensaje
+
+21Online liga la propiedad cuando el primer mensaje trae su `GI-` de números. La API no entrega esa clave: se ve en la ficha de 21Online. Salvia la da por verificada solo si 21Online la ligó sola, siempre a la misma propiedad (`propiedad_clave.verificada_en`). La del nombre de un anuncio la escribió una persona y no es prueba: los enlaces y códigos QR no la usan y lo dicen.

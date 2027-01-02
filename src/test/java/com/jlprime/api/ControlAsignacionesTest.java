@@ -285,4 +285,13 @@ class ControlAsignacionesTest extends Base {
         jdbc.update("insert into propiedad_clave(clave, propiedad_id, de) values ('gi-1889365', ?, 'ANUNCIO')", propiedades.porClave("700001").orElseThrow().id); lead("l1", "m2", "700001"); dijo("GI-1889365", null);
         assertThat(evalua("l1").get("regla")).isNotEqualTo("PROPIEDAD_AMBIGUA"); assertThat(caso("l1")).containsEntry("propiedad_id", propiedades.porClave("700001").orElseThrow().id);
     }
+    /** Una GI solo sirve cuando 21Online la ligó sola: ni el nombre del anuncio ni una liga puesta después la prueban. */
+    @Autowired com.jlprime.api.asignacion.Identificador cual;
+    @Test void soloVerificaLaGiQueVeintiunoOnlineLigoSola() {
+        propiedad("700002--656", ana); long a = propiedades.porClave("700001").orElseThrow().id, b = propiedades.porClave("700002").orElseThrow().id; jdbc.update("insert into propiedad_clave(clave, propiedad_id, de) values ('gi-1889365', ?, 'ANUNCIO')", b); cual.verifica(); assertThat(gi()).as("el anuncio no prueba nada").isEqualTo(b + " false");
+        long caso = jdbc.queryForObject("insert into piloto_caso(conversacion_id, telefono, desde, creado_en) values ('gi', ?, now(), now()) returning id", Long.class, "+521" + T); jdbc.update("insert into piloto_mensaje(caso_id, externo_id, autor, texto, en) values (?, 'x1', 'CLIENTE', 'Informes de la casa (GI-1889365), por favor', '2026-12-16T16:00:05Z')", caso);
+        lead("l1", "m2", ""); cual.verifica(); assertThat(gi()).isEqualTo(b + " false"); lead("l1", "m2", "700001"); cual.verifica(); assertThat(gi()).as("la ligaron después").isEqualTo(b + " false");
+        jdbc.execute("truncate espejo21_cambio"); cual.verifica(); assertThat(gi()).as("corrige al anuncio").isEqualTo(a + " true"); lead("l2", "m2", "700002"); cual.verifica(); assertThat(gi()).as("ligó dos distintas").isEqualTo(a + " false");
+    }
+    private String gi() { return jdbc.queryForObject("select propiedad_id || ' ' || (verificada_en is not null) from propiedad_clave where clave = 'gi-1889365'", String.class); }
 }
