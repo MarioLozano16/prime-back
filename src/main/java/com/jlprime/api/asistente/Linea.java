@@ -48,11 +48,11 @@ public class Linea {
     private static final List<String> SUYOS = List.of("text", "audio", "image", "document", "video");
     /**
      * En el número compartido solo toma lo que escribe alguien a quien va a atender. Un botón, una reacción, la respuesta a una ficha
-     * o aviso y cualquier otra persona siguen el camino de las fichas, igual que si el asistente no existiera.
+     * y cualquier otra persona siguen el camino de las fichas, igual que si el asistente no existiera.
      */
     private boolean toca(String tel, String tipo, String citado) {
         if (!SUYOS.contains(tipo) || tel == null) return false; String modo = estado(); if (List.of("APAGADO", "PAUSA").contains(modo)) return false;
-        if (!citado.isEmpty() && jdbc.queryForObject("select count(*) from salida where wa_id = ? and para <> 'CLIENTE'", Integer.class, citado) > 0) return false;
+        if (!citado.isEmpty() && jdbc.queryForObject("select count(*) from salida where wa_id = ? and para = 'ASESOR'", Integer.class, citado) > 0) return false;
         Acceso a = accesos.porTelefono(tel).orElse(null); if (a == null || modo.equals("PRUEBAS") && !a.prueba()) return false; String no = accesos.impide(a); return no == null || no.equals("FUERA_DE_HORARIO");
     }
     /** Guarda un mensaje una sola vez. Devuelve false si no era para el asistente. */

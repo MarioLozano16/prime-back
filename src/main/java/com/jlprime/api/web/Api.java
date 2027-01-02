@@ -74,7 +74,8 @@ public class Api {
         }).toList();
     }
     /** Sin «todos», lo que se mueve aquí; con «todos», también el historial traído de 21Online. */
-    @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u, @RequestParam(defaultValue = "false") boolean todos) {
+    @GetMapping("/leads") public List<Fila> leads(@AuthenticationPrincipal Usuario u, @RequestParam(defaultValue = "false") boolean todos, @RequestParam(required = false) Long propiedad) {
+        if (propiedad != null) return filas(leads.dePropiedad(propiedad, u.prueba).stream().filter(l -> !esAsesor(u) || l.asesorId != null && l.asesorId.equals(u.asesorId)).toList());
         PageRequest p = PageRequest.of(0, todos ? 5000 : 500);
         return filas(!esAsesor(u) ? todos ? leads.recientes(u.prueba, p) : leads.vivos(u.prueba, p) : u.asesorId == null ? List.of() : leads.findByAsesorIdOrderByLlegoEnDesc(u.asesorId, p));
     }
@@ -175,8 +176,8 @@ public class Api {
 
     // ---------- Tablero ----------
     @GetMapping("/tablero") public Map<String, Object> tablero(@AuthenticationPrincipal Usuario u) {
-        List<Fila> todos = leads(u, false); Instant hoy = d.reloj.hoy();
-        List<Fila> deHoy = todos.stream().filter(l -> !l.llegoEn.isBefore(hoy)).toList();
+        List<Fila> todos = leads(u, false, null); Instant hoy = d.reloj.hoy();
+        List<Fila> deHoy = (esAsesor(u) ? todos : filas(leads.recibidos(u.prueba, hoy))).stream().filter(l -> !l.llegoEn.isBefore(hoy)).toList();
         OptionalDouble min = deHoy.stream().filter(l -> l.atendidoEn != null && !l.de21).mapToLong(l -> Horario.minutos(l.llegoEn, l.atendidoEn)).average();
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("llegaron", deHoy.size()); r.put("medibles", deHoy.stream().filter(l -> !l.de21).count()); r.put("atendidos", deHoy.stream().filter(l -> l.atendidoEn != null && !l.de21).count());
@@ -323,7 +324,7 @@ public class Api {
         Ajuste a = ajustes.findById(clave).orElseThrow(() -> new IllegalArgumentException("Ese ajuste no existe")); String v = x.valor.strip();
         boolean ok = List.of("bot_activo", "ia_acciones", "oficina_tarde", "faltas_institucionales", "aviso_tope_captador", "alertas_tecnicas", "seguimiento_negociacion").contains(clave) ? v.matches("si|no") : List.of("telefonos_equipo", "reportes_telefonos", "alertas_tecnicas_telefonos").contains(clave) ? v.matches("-|\\d{10}(, ?\\d{10})*") : clave.equals("guardia_telefono") ? v.matches("-|personal|\\d{10}") : clave.equals("whatsapp_institucional") ? v.matches("-|52[1-9]\\d{9}") : clave.equals("ia_tope_mes_usd") ? v.matches("1?[1-9]|10|20") : clave.endsWith("_recordatorios") ? v.matches("\\d{1,3}(,\\d{1,3})*") : clave.equals("saludo") || List.of("organizacion", "oficina", "moneda", "direccion_inversion", "direccion_quejas").contains(clave) && v.length() <= 200 || v.matches("[1-9]\\d{0,2}");
         if (!ok) throw new IllegalArgumentException("Ese valor no sirve para «" + a.nota + "»");
-        d.auditar(u, "AJUSTE", clave, a.valor + " → " + v); a.valor = v;
+        String era = a.valor + " → " + v; d.auditar(u, "AJUSTE", clave, clave.contains("telefono") || clave.contains("whatsapp") ? era.replaceAll("\\d(?=\\d{4})", "•") : era); a.valor = v;
     }
     @PreAuthorize(DIRIGE) @GetMapping("/prompts") public List<Prompt> prompts() { return prompts.findAllByOrderByClaveAscVersionDesc().stream().filter(p -> !p.clave.equals("GENERAL")).toList(); }
     public record Borrador(@NotBlank @Size(max = 12000) String contenido) { }

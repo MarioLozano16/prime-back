@@ -114,6 +114,11 @@ class OperacionesTest extends Base {
         assertThat(releva("1")).as("desactivado").isFalse(); jdbc.update("update asignacion_control set valor = 'SUPERVISION' where clave = 'modo'"); assertThat(releva("1")).isFalse(); releva("1"); assertThat(estados()).containsExactly("SIMULADA");
         escribe(); when(destino.falta()).thenReturn("El robot no está conectado"); assertThat(releva("2")).isFalse(); vueltas(2); verify(destino, never()).reasignar(any(), any(), any());
     }
+    @Test void loSimuladoNoSeHaceAlDarPermisoNiSePisaACambioDeUnaPersona() {
+        jdbc.update("update asignacion_control set valor = 'SUPERVISION' where clave = 'modo'"); releva("1"); escribe(); assertThat(releva("1")).as("se decidió cuando no había permiso").isFalse(); vueltas(2); verify(destino, never()).reasignar(any(), any(), any());
+        jdbc.update("insert into espejo21_cambio(tipo, llave, campo, antes, despues, visto_en) values ('Lead', 'l1', 'RESPONSABLE', 'm0', 'm1', ?)", java.sql.Timestamp.from(reloj.t)); assertThat(operaciones.relevar("l1", "m1", "m2", "entrega 9/0", 9L)).isFalse();
+        jdbc.update("delete from espejo21_cambio where llave = 'l1'"); assertThat(operaciones.relevar("l1", "m1", "m2", "entrega 9/0", 9L)).isTrue();
+    }
     @Test void sinConexionGuardaLoPendienteYLoHaceAlVolverSiSigueVigente() {
         autoriza("TURNO", "CITA_CREAR"); when(destino.falta()).thenReturn("El robot no está conectado"); Instant t = reloj.t.plus(Duration.ofHours(30));
         assertThat(pide(Operaciones.Tipo.TURNO, "2027-01-04", "miembro", "m1", "inicio", "09:00", "fin", "18:00")).isEqualTo("PENDIENTE"); assertThat(pide(Operaciones.Tipo.CITA_CREAR, "l1", "miembro", "m1", "inicio", "" + t, "fin", "" + t.plusSeconds(2700))).isEqualTo("PENDIENTE");

@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.*;
 /** Qué tan cubierto está el calendario de guardias. Solo lee lo capturado: no propone ni inventa turnos. */
 @RestController
 @RequestMapping("/api/v1/guardias/cobertura")
-@PreAuthorize(Api.MANDA)
 public class Calendario {
     public record Hueco(LocalTime desde, LocalTime hasta) { }
     /** turnos: los capturados. personas: quienes de verdad pueden cubrir ese día. inicio y fin: el horario de guardia de esa fecha. */
@@ -35,14 +34,16 @@ public class Calendario {
     private final Repos.Guardias guardias; private final JdbcTemplate jdbc; private final Datos d;
     public Calendario(Repos.Guardias guardias, JdbcTemplate jdbc, Datos d) { this.guardias = guardias; this.jdbc = jdbc; this.d = d; }
 
-    @Transactional(readOnly = true) @GetMapping public Cobertura ver(@RequestParam LocalDate desde, @RequestParam LocalDate hasta, @AuthenticationPrincipal Usuario u) {
+    @PreAuthorize(Api.MANDA) @Transactional(readOnly = true) @GetMapping public Cobertura ver(@RequestParam LocalDate desde, @RequestParam LocalDate hasta, @AuthenticationPrincipal Usuario u) { return cobertura(desde, hasta, u.prueba); }
+    /** Sin revisar sesión: quien lo llama desde dentro ya comprobó el permiso. */
+    Cobertura cobertura(LocalDate desde, LocalDate hasta, boolean prueba) {
         if (hasta.isBefore(desde) || hasta.isAfter(desde.plusDays(62))) throw new IllegalArgumentException("Revisen las fechas: se pueden ver hasta dos meses a la vez");
         Map<Long, Persona> gente = new HashMap<>();
         jdbc.query("select a.id, a.nombre, a.estado, a.recibe, exists(select 1 from espejo21 m where m.tipo = 'Member' and m.llave = a.externo_id and (m.retirado_en is not null or m.datos->>'MemberStatus' is distinct from 'Active')), r.participa, r.ausente_desde, r.ausente_hasta from asesor a left join asesor_reparto r on r.asesor_id = a.id where a.prueba = ?",
-            r -> { gente.put(r.getLong(1), new Persona(r.getString(2), r.getString(3), r.getBoolean(4), r.getBoolean(5), r.getObject(6, Boolean.class), r.getObject(7, LocalDate.class), r.getObject(8, LocalDate.class))); }, u.prueba);
+            r -> { gente.put(r.getLong(1), new Persona(r.getString(2), r.getString(3), r.getBoolean(4), r.getBoolean(5), r.getObject(6, Boolean.class), r.getObject(7, LocalDate.class), r.getObject(8, LocalDate.class))); }, prueba);
         LocalDate hoy = d.reloj.mx().toLocalDate(); List<Dia> mes = dias(desde, hasta, gente, hoy), sigue = dias(hoy, hoy.plusDays(29), gente, hoy);
         return new Cobertura(mes, Stream.of(7, 15, 30).map(n -> tramo(n, sigue.subList(0, n))).toList(),
-            jdbc.queryForObject("select max(g.fecha) from guardia g join asesor a on a.id = g.asesor_id where a.prueba = ? and g.fecha >= ?", LocalDate.class, u.prueba, hoy));
+            jdbc.queryForObject("select max(g.fecha) from guardia g join asesor a on a.id = g.asesor_id where a.prueba = ? and g.fecha >= ?", LocalDate.class, prueba, hoy));
     }
     private List<Dia> dias(LocalDate a, LocalDate b, Map<Long, Persona> gente, LocalDate hoy) {
         boolean hayActivas = gente.values().stream().anyMatch(Persona::activa);

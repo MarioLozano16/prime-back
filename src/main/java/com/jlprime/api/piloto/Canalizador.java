@@ -21,7 +21,7 @@ public class Canalizador {
     /** El prospecto más reciente de ese teléfono según la última lectura de 21Online. */
     static final String EN_21 = "from espejo21 e where e.tipo = 'Lead' and e.retirado_en is null and telefonos21(e.datos) @> array[right(", ULTIMO = ", 10)] order by e.datos->>'OriginalEntryTimestamp' desc nulls last limit 1";
     /** Quién lo tiene en 21Online: «clave» y «nombre». Vacío si no consta. */
-    Map<String, Object> en21(String telefono) {
+    public Map<String, Object> en21(String telefono) {
         return telefono == null ? Map.of() : jdbc.queryForList("select x.clave, m.datos->>'MemberFullName' nombre from (select e.datos->>'AssignedMemberKey' clave " + EN_21 + "?::text" + ULTIMO + ") x join espejo21 m on m.tipo = 'Member' and m.llave = x.clave", telefono).stream().findFirst().orElse(Map.of());
     }
     /** Su asesor lo abrió en Salvia: queda la hora de la primera vez. */
@@ -58,7 +58,7 @@ public class Canalizador {
     }
     /** Una por prueba. Mientras nadie la haya tomado, sigue a lo último que confirmó el cliente. */
     void preparar(Piloto.Caso c, List<Map<String, Object>> opciones) {
-        if (c.simulado()) return; Entrega e = de(c).orElse(null); if (e != null && !e.estado.equals("PENDIENTE_ASIGNACION") && !(e.estado.equals("ASIGNADO_EN_21ONLINE") && EL_21.equals(e.comprobo))) return;
+        if (c.simulado()) return; Entrega e = de(c).orElse(null); if (e != null && d.historico(e.creada)) return; if (e != null && !e.estado.equals("PENDIENTE_ASIGNACION") && !(e.estado.equals("ASIGNADO_EN_21ONLINE") && EL_21.equals(e.comprobo))) return;
         var r = simulador.decidir(c); String nota = simulador.nota(c, opciones); var ya = Piloto.ts(reloj.ahora());
         // Si 21Online ya lo muestra con alguien, el cambio de turno no se lo quita: solo su asesor anterior, la captadora de lo que confirmó o Dirección.
         boolean fijo = e != null && e.asesorId != null && !e.estado.equals("PENDIENTE_ASIGNACION") && !List.of(Simulador.SUYO, Simulador.CAPTO).contains(r.motivo()) && !r.quien().equals("Dirección");
@@ -122,7 +122,8 @@ public class Canalizador {
     private void falta(Entrega e, Piloto.Caso c, long total) {
         Instant ya = reloj.ahora(); if (c.telefono().equals(permiso.telefono())) return;
         if (!e.motivo.equals(Simulador.CAPTO) && Horario.tarde(e.turno.atZone(Horario.ZONA))) { anota(c, "SIN_FALTA", e.quien + ": lo recibió cuando la guardia ya había terminado: no cuenta"); return; }
-        String prueba = e.acepto != null ? "Aceptó la ficha y no le escribió al cliente" : jdbc.query("select s.estado, a.en from aviso_asesor a join salida s on s.id = a.salida_id where a.caso_id = ? and a.prueba = ? and a.asesor_id = ? and a.tipo in ('ASIGNACION','REASIGNACION') and s.estado in ('ENTREGADA','LEIDA') order by a.id", (r, i) -> Map.entry(r.getString(1), r.getTimestamp(2).toInstant()), e.caso, e.prueba, e.asesorId).stream().filter(x -> Horario.minutos(Horario.reloj(x.getValue()), ya) + 1 >= total).findFirst().map(x -> "WhatsApp marcó la ficha como " + (x.getKey().equals("LEIDA") ? "leída" : "entregada")).orElse(null);
+        if (d.ausente(e.asesorId) || Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_pausa where asesor_id = ? and desde < ? and coalesce(hasta, 'infinity') > ?)", Boolean.class, e.asesorId, Piloto.ts(ya), Piloto.ts(e.turno)))) { anota(c, "SIN_FALTA", e.quien + ": estuvo en un descanso o ausente mientras corría su tiempo: no cuenta"); return; }
+        String prueba = e.acepto != null ? "Aceptó la ficha y no le escribió al cliente" : jdbc.query("select s.estado, coalesce(s.entregada_en, a.en) from aviso_asesor a join salida s on s.id = a.salida_id where a.caso_id = ? and a.prueba = ? and a.asesor_id = ? and a.tipo in ('ASIGNACION','REASIGNACION') and s.estado in ('ENTREGADA','LEIDA') order by a.id", (r, i) -> Map.entry(r.getString(1), r.getTimestamp(2).toInstant()), e.caso, e.prueba, e.asesorId).stream().filter(x -> Horario.minutos(Horario.reloj(x.getValue()), ya) + 1 >= total).findFirst().map(x -> "WhatsApp marcó la ficha como " + (x.getKey().equals("LEIDA") ? "leída" : "entregada")).orElse(null);
         String que = e.quien + ": no atendió en " + total + " minutos"; if (prueba == null) { anota(c, "SIN_FALTA", que + ", pero no consta que recibiera la ficha a tiempo: no cuenta"); return; }
         if (!d.ajuste("faltas_institucionales").equals("si")) { anota(c, "FALTA_OBSERVADA", que + ". " + prueba + ". Las faltas están apagadas: no cuenta"); return; }
         var hoy = java.sql.Date.valueOf(reloj.mx().toLocalDate()); boolean cuenta = !Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from falta where asesor_id = ? and cuenta and not quitada and en > ?)", Boolean.class, e.asesorId, Piloto.ts(ya.minusSeconds(600))));       // varias en 10 minutos cuentan una
@@ -131,25 +132,31 @@ public class Canalizador {
         if (n == tope - 1 && a.avisos && a.whatsappValidadoEn != null) d.alInterno(a, "advertencia_faltas", List.of("" + n), "Llevas " + n + " faltas hoy. Con la siguiente quedas en pausa el resto del día.");
         if (n == tope) d.urgente("ASESOR_EN_PAUSA", a.nombre + " llegó a " + n + " faltas: hoy ya no se le proponen clientes nuevos. Conserva los suyos. Se puede quitar una falta en Asesores.");
     }
+    /** Su ficha todavía está por salir: tras una caída de Salvia se le da su tiempo, hasta diez minutos más. */
+    private boolean sinFicha(Entrega e) {
+        return e.acepto == null && Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor a cross join piloto_control z where a.id = ? and a.avisos and a.whatsapp_validado_en is not null and z.fichas_desde is not null) and not exists(select 1 from aviso_asesor v join salida s on s.id = v.salida_id where v.caso_id = ? and v.prueba = ? and v.asesor_id = ? and s.estado not in ('PENDIENTE','ENVIANDO'))", Boolean.class, e.asesorId, e.caso, e.prueba, e.asesorId));
+    }
     private void anota(Piloto.Caso c, String tipo, String que) { jdbc.update("insert into piloto_evento(caso_id, tipo, detalle, en) values (?,?,?,?)", c.id(), tipo, que, Piloto.ts(reloj.ahora())); }
     /**
      * 21Online no reasigna por su API ni releva a quien no contesta. Salvia lee quién lo tiene de verdad: el plazo corre desde que lo tiene quien toca y, si vence, elige a la guardia y Dirección hace el cambio.
      * Sin entrega comprobada no hay plazo, solo una alerta urgente que se quita sola. Si 21Online no contesta, no se afirma nada. Cuando contesta una persona pasa a ATENCION_HUMANA y esto ya no corre.
      */
     private String plazo(Entrega e, Piloto.Caso c) {
+        if (d.historico(e.creada)) return null;       // lo anterior a las reglas nuevas ni se releva ni se vuelve a decidir
         var f = jdbc.queryForMap("select etapa21, alerta_id from piloto_canalizacion where id = ?", e.id); Instant ya = reloj.ahora(), turno = e.turno; if (turno != null && (e.avisos > 0 || e.asesorId == null)) return null;
         String clave = e.asesorId == null ? null : asesores.findById(e.asesorId).map(a -> a.externoId).orElse(null); Object copia = en21(c.telefono()).get("clave"); boolean cree = clave != null && clave.equals(copia); Plazo p = turno == null ? null : corre(e);
-        boolean vencio = p != null && (e.noPuede || p.van >= p.total) && Horario.abierto(reloj.mx()); if (turno != null && !vencio && (copia == null || cree)) return null;
+        boolean vencio = p != null && (e.noPuede || p.van >= p.total && (p.van >= p.total + 10 || !sinFicha(e))) && Horario.abierto(reloj.mx()); if (turno != null && !vencio && (copia == null || cree)) return null;
         // Se pregunta cada vez menos para no gastar el cupo; si la copia de cada 15 minutos ya lo muestra, enseguida.
         boolean espera = turno != null && f.get("alerta_id") != null;       // venció sin guardia y ya se avisó: sigue con la siguiente
         long cada = espera && !Horario.guardias(reloj.mx()) ? 15 : cree || turno != null ? 1 : Math.clamp(java.time.Duration.between(e.creada, ya).toMinutes() / 4, 1, 30); if (ya.isBefore(leido.getOrDefault(e.id, Instant.EPOCH).plusSeconds(cada * 60))) return null; leido.put(e.id, ya);
         String tiene, etapa, lead; try { var x = lat.prospecto(c.telefono()).orElse(null); tiene = x == null ? "" : x.path("AssignedMemberKey").asString(""); etapa = x == null ? "" : x.path("Stage").asString(""); lead = x == null ? null : x.path("LeadKey").asString(null); } catch (Cliente21.Error z) { return null; }
         // Lo que le tocaba a la guardia, o que nadie pudo decidir, es de quien 21Online ya eligió con su propia regla: pedir otro cambio solo estorba.
-        if (turno == null && !tiene.isEmpty() && !tiene.equals(clave) && !e.quien.equals("Dirección") && !e.motivo.equals(Simulador.CAPTO) && !e.motivo.startsWith("Ya es")) {
-            String m = tiene; Asesor h = asesores.findAll().stream().filter(a -> !a.prueba && m.equals(a.externoId) && !e.relevados.contains(a.id)).findFirst().orElse(null);
+        if (turno == null && !tiene.isEmpty() && !tiene.equals(clave) && !e.quien.equals("Dirección") && !e.motivo.equals(Simulador.CAPTO) && (e.asesorId == null || !e.motivo.startsWith("Ya es"))) {
+            String m = tiene; Asesor h = asesores.findAll().stream().filter(a -> !a.prueba && m.equals(a.externoId) && !e.relevados.contains(a.id) && (a.recibe || !e.motivo.startsWith("Ya es"))).findFirst().orElse(null);
             if (h != null && jdbc.update("update piloto_canalizacion set asesor_id = ?, quien = ?, motivo = 'Guardia: se lo dio 21Online' where id = ? and asesor_id is not distinct from ? and estado <> 'ATENCION_HUMANA'", h.id, h.nombre, e.id, e.asesorId) > 0) { leido.remove(e.id); return plazo(jdbc.query(ENTREGA + "id = ?", Canalizador::fila, e.id).getFirst(), c); }
         }
-        boolean suyo = e.asesorId == null ? !tiene.isEmpty() : tiene.equals(clave); String quien = tiene.isEmpty() ? "nadie todavía" : jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, tiene).stream().findFirst().orElse("otra persona");
+        // Si su asesor anterior ya no recibe, que 21Online lo siga teniendo con esa persona no lo resuelve: falta que la oficina decida.
+        boolean suyo = e.asesorId == null ? !tiene.isEmpty() && !e.motivo.startsWith("Ya es") : tiene.equals(clave); String quien = tiene.isEmpty() ? "nadie todavía" : jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, tiene).stream().findFirst().orElse("otra persona");
         if (turno == null && suyo) {
             jdbc.update("update piloto_canalizacion set turno_en = ?, etapa21 = ?, asignado_en = ?, comprobo = ?, estado = 'ASIGNADO_EN_21ONLINE', detalle = 'Comprobado en 21Online', cambiado_en = ? where id = ? and asesor_id is not distinct from ? and estado <> 'ATENCION_HUMANA'", Piloto.ts(ya), etapa, Piloto.ts(ya), EL_21, Piloto.ts(ya), e.id, e.asesorId); resuelta(e.id); return null;
         }
@@ -158,7 +165,7 @@ public class Canalizador {
         if (turno == null) {
             boolean oficina = e.asesorId == null && !e.quien.equals("Dirección"); long van = Horario.minutos(Horario.reloj(e.creada), ya); int va = van >= d.numero("manual_alerta") ? 2 : 1;       // a la oficina se le recuerda a los 15 y, a los 30, otra vez
             if (oficina ? van < d.numero("manual_recordatorio") || e.recordatorios >= va : f.get("alerta_id") != null || van < 5) return null; if (oficina) jdbc.update("update piloto_canalizacion set recordatorios = ? where id = ?", va, e.id);
-            String m = oficina ? "Lleva " + van + " minutos sin asesor en 21Online (" + e.motivo + "). Asígnenlo en el Pipeline de 21Online." : "21Online lo tiene con " + quien + " y le toca a " + e.quien + persona(e.quien, c) + " (" + e.motivo + "). Cámbielo en el Pipeline de 21Online. El plazo no corre hasta que lo tenga."; alerta(e, c, m); return m; }
+            String m = oficina ? "Lleva " + van + (tiene.isEmpty() ? " minutos sin asesor en 21Online (" : " minutos con " + quien + " en 21Online y nadie que lo atienda (") + e.motivo + "). Asígnenlo en el Pipeline de 21Online." : "21Online lo tiene con " + quien + " y le toca a " + e.quien + persona(e.quien, c) + " (" + e.motivo + "). Cámbielo en el Pipeline de 21Online. El plazo no corre hasta que lo tenga."; alerta(e, c, m); return m; }
         if (!suyo) { cambia(e, "ATENCION_HUMANA", "En 21Online ahora lo tiene " + quien, 0); return "Alguien lo cambió en 21Online: ahora lo tiene " + quien + ". Salvia ya no mide el plazo."; }
         if (!vencio) return null; if (!etapa.equals(f.get("etapa21"))) { cambia(e, "ATENCION_HUMANA", e.quien + " lo movió a «" + etapa + "» en 21Online", 0); return e.quien + " ya lo trabaja en 21Online: no hay relevo."; }
         String que = e.noPuede ? " avisó que no puede" : (e.acepto != null ? " aceptó y no le escribió en " : " no contestó en ") + p.total + " minutos", m = e.quien + que + (e.noPuede || e.acepto != null ? "" : " desde que lo tuvo en 21Online"); var no = new HashSet<>(e.relevados); no.add(e.asesorId); boolean propio = e.motivo.startsWith(Simulador.SUYO); Asesor s = propio ? null : simulador.releva(no, e.caso).orElse(null); boolean turnoSuyo = s != null && simulador.enTurno(s.id), suyoYa = false;

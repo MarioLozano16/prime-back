@@ -90,17 +90,18 @@ public class OpenAi {
         } finally { soltar(max); }
     }
     private static BigDecimal costo(long in, long out, double[] p) { return BigDecimal.valueOf((in * p[0] + out * p[1]) / 1e6).setScale(6, RoundingMode.UP); }
-    public String transcribir(byte[] audio) {
+    public String transcribir(byte[] audio) { return transcribir(audio, "voz"); }
+    public String transcribir(byte[] audio, String uso) {
         var cuerpo = new LinkedMultiValueMap<String, Object>();
         cuerpo.add("model", cfg.modeloVoz()); cuerpo.add("languages[]", "es");
         cuerpo.add("file", new ByteArrayResource(audio) { @Override public String getFilename() { return "nota.ogg"; } });
         BigDecimal costo = BigDecimal.valueOf(Math.ceil(audio.length / 100_000.0) * VOZ_MINUTO);        // duración estimada por el tamaño
-        apartar("voz", costo);
+        apartar(uso, costo);
         try {
             JsonNode r = llamar(() -> http.post().uri("/audio/transcriptions").header("Authorization", "Bearer " + cfg.apiKey()).contentType(MediaType.MULTIPART_FORM_DATA).body(cuerpo).retrieve().body(JsonNode.class), false);
-            apuntar("voz", cfg.modeloVoz(), 0, 0, 0, costo);
+            apuntar(uso, cfg.modeloVoz(), 0, 0, 0, costo);
             return r.path("text").asString("").strip();
-        } catch (SinRespuesta e) { apuntar("voz", cfg.modeloVoz(), 0, 0, 0, costo); throw e; } finally { soltar(costo); }
+        } catch (SinRespuesta e) { apuntar(uso, cfg.modeloVoz(), 0, 0, 0, costo); throw e; } finally { soltar(costo); }
     }
     private JsonNode llamar(java.util.function.Supplier<JsonNode> x, boolean hayOtro) {
         try {

@@ -68,7 +68,7 @@ public class Guardias21 {
     }
     /** Prepara la captura en 21Online de los turnos que Salvia ya tiene en ese mes, tal cual. Sin permiso queda como simulación. */
     @Transactional public Map<String, Object> cargar(YearMonth mes, Usuario u) {
-        LocalDate hoy = d.reloj.mx().toLocalDate(), a = mes.atDay(1).isBefore(hoy) ? hoy : mes.atDay(1); var llave = asesores.findAll().stream().filter(x -> !x.prueba).collect(Collectors.toMap(x -> x.id, x -> Optional.ofNullable(x.externoId))); int van = 0, sin = 0; String estado = null;
+        LocalDate hoy = d.reloj.mx().toLocalDate(), a = mes.atDay(1).isBefore(hoy) ? hoy : mes.atDay(1); operaciones.sueltaTurnos(a, mes.atEndOfMonth()); var llave = asesores.findAll().stream().filter(x -> !x.prueba).collect(Collectors.toMap(x -> x.id, x -> Optional.ofNullable(x.externoId))); int van = 0, sin = 0; String estado = null;
         for (Guardia g : a.isAfter(mes.atEndOfMonth()) ? List.<Guardia>of() : guardias.findByFechaBetweenOrderByFechaAscInicioAscIdAsc(a, mes.atEndOfMonth())) {
             var m = llave.getOrDefault(g.asesorId, Optional.empty()); if (m.isEmpty()) { sin++; continue; }
             estado = operaciones.pedir(Operaciones.Tipo.TURNO, g.fecha.toString(), Map.of("miembro", m.get(), "inicio", g.inicio.toString(), "fin", g.fin.toString()), u.nombre); van++;

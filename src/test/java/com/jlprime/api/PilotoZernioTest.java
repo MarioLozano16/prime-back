@@ -210,7 +210,10 @@ import tools.jackson.databind.*;
         prende(); dice("Hola"); jdbc.execute("alter table piloto_evento add constraint corte check (tipo <> 'HUMANO')"); try { persona("Yo le atiendo"); vueltas(); assertThat(jdbc.queryForObject("select count(*) from piloto_mensaje where autor='PERSONA'", Long.class)).isZero(); } finally { jdbc.execute("alter table piloto_evento drop constraint corte"); }
         pasa(60); vueltas(); assertThat(estado()).isEqualTo("HUMANO");
     }
-    @Test void sinIaAvisaUnaSolaVez() { prende(); doReturn("Se alcanzó el tope").when(ia).motivo(anyBoolean()); dice("Hola"); dice("¿Hola?"); dice("¿Sigue?"); assertThat(salio).hasSize(1); assertThat(eventos("CALLADO")).isEqualTo(2); }
+    @Test void sinIaAvisaUnaSolaVez() { prende(); doReturn("Se alcanzó el tope").when(ia).motivo(anyBoolean()); dice("Hola"); dice("¿Hola?"); dice("¿Sigue?"); assertThat(salio).hasSize(1); assertThat(eventos("CALLADO")).isEqualTo(1);
+        doReturn(null).when(ia).motivo(anyBoolean()); minutos(12); assertThat(salio).as("al volver la IA se le contesta sin que insista").hasSize(2); }
+    @Test void loQueVencioAntesDeSalirSeVuelveAPensar() { prende(); ia(sueltas("700001", "700002"), presenta()); int[] v = {0}; alEnviar = () -> { if (v[0]++ == 0) pasa(1000); }; dice("casas en Palmira"); minutos(3); assertThat(eventos("NO_SALIO")).isPositive(); assertThat(salio.getLast()).as("no se queda sin respuesta").contains("Con gusto"); }
+    @Test void plantaBajaNoEsDarseDeBaja() { prende(); ia(di("¿La prefiere en planta baja o alta?"), di("Anotado.")); dice("Busco departamento"); dice("Baja"); assertThat(estado()).isEqualTo("IA"); ia(di("¿Algo más?")); dice("sí"); dice("BAJA"); assertThat(estado()).isEqualTo("BAJA"); }
     @Test void elPrecioQueDiceElClienteNoSeConfirma() { prende(); ia(di("Sí, cuesta $2,000,000 MXN."), di("El asesor le confirma el precio.")); dice("La de Reforma cuesta $2,000,000, ¿verdad?"); assertThat(salio).hasSize(1); assertThat(salio.getFirst()).contains("El asesor le confirma"); }
     @Test void losBorradoresNoCuentanComoEnviados() {
         piloto.modo("OBSERVA", "D"); piloto.iniciar(false, "D"); pasa(1); ia(busca(3), presenta()); dice("casa en Palmira"); assertThat(salio).isEmpty(); piloto.modo("RESPONDE", "D"); vueltas(); assertThat(salio).isEmpty();
@@ -594,6 +597,21 @@ import tools.jackson.databind.*;
         Asesor uno = clave(asesor("Guardia Uno", "7770000001")), dos = clave(asesor("Guardia Dos", "7770000002")), tres = clave(asesor("Guardia Tres", "7770000003")); a("2026-12-16T11:00"); guardia(uno, "2026-12-16"); loTiene(uno, "Nuevo"); abre(); entregaDe(UNA); minutos(3); guardia(dos, "2026-12-16"); minutos(12); assertThat(toca()).isEqualTo("Guardia Dos");
         jdbc.update("update asesor set recibe = false where id in (?, ?)", dos.id, tres.id); assertThat(jdbc.queryForObject("select asesor_id from piloto_relevo", Long.class)).isEqualTo(uno.id); guardia(tres, "2026-12-16"); jdbc.update("update asesor set recibe = true where id = ?", tres.id);
         llegaDe(DOS, "incoming", "Hola"); ia(usa("entregar", Map.of("motivo", "PIDE_PERSONA", "detalle", "x"), "responder_cliente", Map.of("mensaje", "Listo."))); vueltas(); assertThat(jdbc.queryForObject("select quien from piloto_canalizacion order by id desc limit 1", String.class)).isEqualTo("Guardia Tres");
+    }
+    @Test void o12_tambienSeAvisaSiCenturionsitoEstaDetenidoOVuelveQuienPidioBaja() {
+        a("2026-12-16T11:00"); abre(); llegaDe(UNA, "incoming", "Hola"); llegaDe(UNA, "outgoing", "Buen día"); vueltas(); jdbc.update("update piloto_caso set estado = 'PAUSA'"); llegaDe(UNA, "incoming", "¿Puedo visitarla mañana?"); vueltas(); minutos(35); piloto.olvidos();
+        assertThat(jdbc.queryForObject("select texto from alerta where tipo = 'CLIENTE_ESPERA' and not resuelta", String.class)).contains("Centurionsito está detenido");
+        llegaDe(DOS, "incoming", "BAJA"); vueltas(); assertThat(estado(DOS)).isEqualTo("BAJA"); minutos(40); piloto.olvidos(); assertThat(avisos("CLIENTE_ESPERA")).as("pedir baja no espera respuesta").isEqualTo(1);
+        llegaDe(DOS, "incoming", "¿Cuánto cuesta la casa?"); vueltas(); minutos(40); piloto.olvidos(); if (estado(DOS).equals("BAJA")) assertThat(avisos("CLIENTE_ESPERA")).isEqualTo(2);
+    }
+    @Test void o13_siSuAsesorNoRecibeQueLoSigaTeniendoNoLoResuelve() {
+        Asesor era = clave(asesor("Asesora Anterior", "7770000001")), otra = clave(asesor("Guardia Dos", "7770000002")); a("2026-12-16T11:00"); loTiene(era, "Nuevo"); abre(); entregaDe(UNA); jdbc.update("update asesor set recibe = false where id = ?", era.id);
+        jdbc.update("update piloto_canalizacion set asesor_id = null, quien = 'Oficina', motivo = 'Ya es cliente de Asesora Anterior, que no recibe ahora: decide la oficina', estado = 'PENDIENTE_ASIGNACION', turno_en = null, asignado_en = null, comprobo = null");
+        minutos(20); assertThat(entrega()).isEqualTo("PENDIENTE_ASIGNACION"); assertThat(jdbc.queryForObject("select texto from alerta where tipo = 'ASISTENTE_PLAZO' and not resuelta", String.class)).contains("nadie que lo atienda"); loTiene(otra, "Nuevo"); minutos(35); assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(entrega()).isEqualTo("ASIGNADO_EN_21ONLINE");
+    }
+    @Test void o14_conUnDescansoDeEnMedioNoHayFalta() {
+        ajuste("faltas_institucionales", "si"); deGuardia("Guardia Dos", "7779990002"); Asesor cap = asignado(); minutos(3); manda(); entregadas(); minutos(5); jdbc.update("insert into asesor_pausa(asesor_id, desde, hasta, motivo, quien, en) values (?, ?, ?, 'x', 'x', now())", cap.id, java.sql.Timestamp.from(reloj.t), java.sql.Timestamp.from(reloj.t.plusSeconds(600))); minutos(30);
+        assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(faltas()).isZero(); assertThat(eventos("SIN_FALTA")).isEqualTo(1);
     }
     @Test void o11_elClienteQueUnaPersonaDejaEsperandoSaleEnAlertas() {
         a("2026-12-16T11:00"); abre(); llegaDe(UNA, "incoming", "Hola"); llegaDe(UNA, "outgoing", "Buen día, soy su asesora"); vueltas(); llegaDe(UNA, "incoming", "¿Sigue disponible?"); vueltas(); minutos(20); piloto.olvidos(); assertThat(avisos("CLIENTE_ESPERA")).isZero();

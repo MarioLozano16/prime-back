@@ -38,7 +38,7 @@ public class Ejecutor {
 
     /** Aparta un caso para que otra copia de Salvia no lo tome. Uno que quedó a medias ya no se ordena: se verifica. */
     boolean uno() {
-        Instant ahora = d.reloj.ahora(); Orden o = tx.execute(t -> jdbc.query("update asignacion a set estado = case when a.estado = 'PENDIENTE_EJECUCION' then 'ASIGNANDO' else 'VERIFICANDO' end, apartado_hasta = ? where id = (select id from asignacion where estado in ('PENDIENTE_EJECUCION','ASIGNANDO','VERIFICANDO') and (apartado_hasta is null or apartado_hasta <= ?) order by ordenada_en limit 1 for update skip locked) returning a.id, a.lead_key, a.estado, a.asesor_id, a.actual_key, a.ordenada_en, (select (telefonos21(e.datos))[1] from espejo21 e where e.tipo = 'Lead' and e.llave = a.lead_key)",
+        Instant ahora = d.reloj.ahora(); Orden o = tx.execute(t -> jdbc.query("update asignacion a set estado = case when a.ejecuciones = 0 then 'ASIGNANDO' else 'VERIFICANDO' end, apartado_hasta = ? where id = (select id from asignacion where estado in ('PENDIENTE_EJECUCION','ASIGNANDO','VERIFICANDO') and (apartado_hasta is null or apartado_hasta <= ?) order by ordenada_en limit 1 for update skip locked) returning a.id, a.lead_key, a.estado, a.asesor_id, a.actual_key, a.ordenada_en, (select (telefonos21(e.datos))[1] from espejo21 e where e.tipo = 'Lead' and e.llave = a.lead_key)",
             (r, i) -> new Orden(r.getLong(1), r.getString(2), r.getTimestamp(6).toInstant().isBefore(ahora.minus(Duration.ofMinutes(control.numero("caducidad_minutos")))) && r.getString(3).equals("ASIGNANDO") ? "CADUCO" : r.getString(3), r.getLong(4), r.getString(5), r.getString(7)), Timestamp.from(ahora.plus(APARTADO)), Timestamp.from(ahora)).stream().findFirst().orElse(null));
         if (o == null) return false; if (o.estado.equals("CADUCO")) { fin(o, "CANCELADO", "Pasó demasiado tiempo: hay que volver a decidir"); return true; }
         Asesor a = asesores.findById(o.asesor).orElseThrow(); Destino21.Expediente x;
@@ -48,7 +48,7 @@ public class Ejecutor {
         if (o.estado.equals("VERIFICANDO")) { sinConfirmar(o, ahora, "Todavía no se confirma"); return true; }
         Asesor era = o.actual == null ? null : asesores.findAll().stream().filter(z -> o.actual.equals(z.externoId)).findFirst().orElse(null);
         if (x.atiende() || !Objects.equals(x.asesorId(), era == null ? null : era.id)) { fin(o, x.atiende() ? "CAMBIO_MANUAL_CONFIRMADO" : "CAMBIO_RESPONSABLE_DETECTADO", x.atiende() ? "Una persona ya lo atiende: no se toca" : "Cambió de responsable antes: se respeta"); return true; }
-        if (falta() != null || jdbc.update("update asignacion set ejecuciones = ejecuciones + 1 where id = ? and ejecuciones = 0 and estado = 'ASIGNANDO'", o.id) == 0) { espera(o, "VERIFICANDO", "Se detuvo antes de asignar"); return true; }
+        if (falta() != null || jdbc.update("update asignacion set ejecuciones = ejecuciones + 1, pedida_en = ? where id = ? and ejecuciones = 0 and estado = 'ASIGNANDO'", Timestamp.from(ahora), o.id) == 0) { espera(o, "VERIFICANDO", "Se detuvo antes de asignar"); return true; }
         try { destino.asignar(o.lead, o.actual, a); }
         catch (Destino21.Error e) {
             if (!e.nada) espera(o, "VERIFICANDO", "No se sabe si 21Online lo cambió: se va a comprobar"); else if (e.reintentar) { jdbc.update("update asignacion set ejecuciones = 0 where id = ?", o.id); espera(o, "PENDIENTE_EJECUCION", e.getMessage()); } else fin(o, "REQUIERE_REVISION", "No se hizo: " + e.getMessage()); return true;
@@ -57,8 +57,8 @@ public class Ejecutor {
         if (x != null && a.id.equals(x.asesorId())) { fin(o, "RESPONSABLE_CONFIRMADO", "21Online confirma que lo tiene " + a.nombre); conversacion(o, a); } else espera(o, "VERIFICANDO", "Se pidió el cambio; falta que 21Online lo confirme"); return true;
     }
     /** Mover al prospecto suele llevarse su conversación: se comprueba y, solo si se quedó atrás, se transfiere. */
-    private void conversacion(Orden o, Asesor a) { var m = new LinkedHashMap<String, String>(); m.put("de", o.actual); m.put("a", a.externoId); mas.pedir(Operaciones.Tipo.TRANSFERIR, o.lead, m, Robot.QUIEN); }
-    private void sinConfirmar(Orden o, Instant ahora, String detalle) { if (jdbc.queryForObject("select ordenada_en < ? from asignacion where id = ?", Boolean.class, Timestamp.from(ahora.minus(Duration.ofMinutes(15))), o.id)) fin(o, "ERROR_DEFINITIVO", "No se pudo confirmar: revísenlo en 21Online. No se vuelve a intentar"); else espera(o, "VERIFICANDO", detalle); }
+    private void conversacion(Orden o, Asesor a) { mas.conversacion(o.lead, o.actual, a.externoId); }
+    private void sinConfirmar(Orden o, Instant ahora, String detalle) { if (jdbc.queryForObject("select coalesce(pedida_en, ordenada_en) < ? from asignacion where id = ?", Boolean.class, Timestamp.from(ahora.minus(Duration.ofMinutes(15))), o.id)) fin(o, "ERROR_DEFINITIVO", "No se pudo confirmar: revísenlo en 21Online. No se vuelve a intentar"); else espera(o, "VERIFICANDO", detalle); }
     /** Quien llegó por Instagram o Messenger no tiene teléfono: se mira en su página. */
     private Destino21.Expediente ver(Orden o) {
         if (o.telefono == null) { String k = destino.responsable(o.lead); Asesor a = k == null ? null : asesores.findAll().stream().filter(z -> k.equals(z.externoId)).findFirst().orElse(null); return new Destino21.Expediente(o.lead, null, a == null ? null : a.id, a == null ? k : a.nombre, k != null && k.startsWith("?") || Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from canal_conversacion c join canal_mensaje m on m.conversacion = c.id where c.lead_key = ? and m.autor in ('PERSONA','DUDA'))", Boolean.class, o.lead)), List.of()); }

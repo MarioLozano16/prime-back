@@ -12,5 +12,5 @@ import java.util.UUID;
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON) public java.util.Map<String, Object> extra;
     public boolean automatica;
     public int intentos;
-    public Instant noAntes, venceEn, creadaEn;
+    public Instant noAntes, venceEn, creadaEn, entregadaEn;
 }

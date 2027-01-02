@@ -46,6 +46,9 @@ public interface Repos {
         List<Lead> enReparto();
         @Query("select count(l) from Lead l where l.asesorId = ?1 and l.etapa not in ('GANADO','PERDIDO')") long abiertosDe(Long asesor);
         @Query("select l from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 order by l.llegoEn desc") List<Lead> recientes(boolean prueba, Pageable p);
+        /** Los de ese día, también los traídos de 21Online que nadie ha movido aquí. */
+        @Query("select l from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 and l.llegoEn >= ?2 order by l.llegoEn desc") List<Lead> recibidos(boolean prueba, java.time.Instant desde);
+        @Query("select l from Lead l join Cliente c on c.id = l.clienteId where l.propiedadId = ?1 and c.prueba = ?2 order by l.llegoEn desc limit 200") List<Lead> dePropiedad(Long propiedad, boolean prueba);
         /** Lo que se mueve aquí: lo traído de 21Online cuenta cuando escribe o espera a alguien. */
         @Query("select l from Lead l join Cliente c on c.id = l.clienteId where c.prueba = ?1 and (l.externoId is null or l.reparto <> 'ATENDIDO' or exists (select 1 from Mensaje m where m.leadId = l.id)) order by l.llegoEn desc") List<Lead> vivos(boolean prueba, Pageable p);
         List<Lead> findByAsesorIdOrderByLlegoEnDesc(Long a, Pageable p);

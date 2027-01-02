@@ -10,7 +10,7 @@ const HORAS = /(\d\d:\d\d)\s*[–-]\s*(\d\d:\d\d)/;
 const pide = (x, ...ks) => { for (const k of ks) if (typeof x[k] !== "string" || !x[k].trim()) throw new Falla(`Falta ${k}`, { tipo: "NEGOCIO" }); };
 
 /** Un clic que guarda. Lo que falle después ya no se repite: SALVIA solo vuelve a mirar. */
-async function guarda(p, n, despues) { p.guardando = true; await p.toca(n); try { return await despues(); } catch (e) { e.pedido = e.tipo !== "NEGOCIO"; throw e; } }
+async function guarda(p, n, despues) { if (p.parado()) throw new Falla("El robot está detenido", { tipo: "PARO" }); p.guardando = true; await p.toca(n); try { return await despues(); } catch (e) { e.pedido = e.tipo !== "NEGOCIO"; throw e; } }
 
 async function prospecto(p, lead) {
   if (!/^[\w-]{8,64}$/.test(lead ?? "")) throw new Falla("Ese prospecto no es válido", { tipo: "NEGOCIO" });

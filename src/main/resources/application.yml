@@ -7,6 +7,7 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_MAX:5}
       minimum-idle: 1
+      data-source-properties: { logServerErrorDetail: false }   # los errores de la base no escriben teléfonos en los registros
   jpa:
     open-in-view: false
     hibernate.ddl-auto: validate

@@ -83,9 +83,11 @@ public class Asistente {
         trazas.add(Caja.mapa("herramienta", nombre, "argumentos", args, "ok", ok, "resultado", Formato.corta(ok ? json.writeValueAsString(r.datos()) : r.texto(), 600), "ms", (System.nanoTime() - t0) / 1_000_000)); return r;
     }
     /** Null si se puede usar la IA; si no, lo que se le dice a la persona. */
+    /** El presupuesto propio del asistente, del día o del mes. */
+    boolean agotado() { return gasto(d.reloj.hoy()).compareTo(linea.monto("presupuesto_dia_usd")) >= 0 || gasto(d.reloj.mx().toLocalDate().withDayOfMonth(1).atStartOfDay(com.jlprime.api.reparto.Horario.ZONA).toInstant()).compareTo(linea.monto("presupuesto_mes_usd")) >= 0; }
     private String impideIa(Persona p) {
         if (p.lequeda != null && p.lequeda.signum() <= 0) return "Llegaste a tu límite de IA de este mes. Todavía puedo buscar propiedades, darte enlaces y fichas.";
-        if (gasto(d.reloj.hoy()).compareTo(linea.monto("presupuesto_dia_usd")) >= 0 || gasto(d.reloj.mx().toLocalDate().withDayOfMonth(1).atStartOfDay(com.jlprime.api.reparto.Horario.ZONA).toInstant()).compareTo(linea.monto("presupuesto_mes_usd")) >= 0) return "Se alcanzó el presupuesto de IA del asistente. Todavía puedo buscar propiedades, darte enlaces y fichas.";
+        if (agotado()) return "Se alcanzó el presupuesto de IA del asistente. Todavía puedo buscar propiedades, darte enlaces y fichas.";
         return ia.motivo(false) == null ? null : "La inteligencia artificial no está disponible por ahora. Todavía puedo buscar propiedades, darte enlaces y fichas.";
     }
     /** Por qué no hay IA ahora mismo; null si responde. */

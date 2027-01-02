@@ -11,7 +11,7 @@ const casa = (t, q) => (q instanceof RegExp ? q.test(t) : t === q);
 
 /** Lee y toca 21Online por las etiquetas de accesibilidad que publica la propia página, no por posiciones. */
 export class Pantalla {
-  constructor(page, base) { this.page = page; this.base = base; this.guardando = false; }       // guardando: ya se iba a dar el clic que guarda
+  constructor(page, base, parado = () => false) { this.page = page; this.base = base; this.parado = parado; this.guardando = false; }       // guardando: ya se iba a dar el clic que guarda
 
   /** Siempre desde cero: así no queda abierta una lista de la operación anterior que reciba el siguiente clic. */
   async abrir(ruta, listo, que) {
@@ -32,9 +32,11 @@ export class Pantalla {
       }).filter((n) => n.t || n.rol === "button");
     });
   }
+  /** A tickets y soporte no se entra nunca, ni por un botón que 21Online haya cambiado. */
+  fuera() { if (/ticket|soporte|support|helpdesk/i.test(this.page.url())) throw new Falla("21Online llevó al robot a soporte: se detuvo sin tocar nada", { tipo: "NEGOCIO" }); }
   async espera(cumple, que, ms = 15_000) {
     for (const hasta = Date.now() + ms; ;) {
-      const xs = await this.leer(), r = cumple(xs); if (r) return r;
+      this.fuera(); const xs = await this.leer(), r = cumple(xs); if (r) return r;
       if (/#\/login/.test(this.page.url())) throw new Falla("La sesión de 21Online se cerró: hay que volver a entrar", { tipo: "SESION" });
       if (Date.now() > hasta && xs.some((n) => BLOQUEO.test(norma(n.t)))) throw new Falla("21Online bloqueó o limitó la cuenta: el robot se detiene hasta que Dirección la recupere", { tipo: "SESION" });
       if (Date.now() > hasta) throw new Falla(`21Online no mostró ${que}`, { reintentar: true }); await esp(250);
@@ -43,6 +45,7 @@ export class Pantalla {
   busca(q, rol) { return (xs) => xs.find((n) => casa(n.t, q) && (!rol || n.rol === rol)); }
   /** Solo toca si ese lugar sigue diciendo lo mismo. */
   async toca(n) {
+    this.fuera();
     const ok = await this.page.evaluate(([i, t]) => {
       const e = document.querySelectorAll("flt-semantics,flt-semantics input,flt-semantics textarea")[i]; if (!e) return false;
       const campo = e.matches("input,textarea"), dice = (e.getAttribute("aria-label") || (campo || e.querySelector("flt-semantics") ? "" : e.textContent) || "").trim(); if (dice !== t) return false; e.click(); return true;

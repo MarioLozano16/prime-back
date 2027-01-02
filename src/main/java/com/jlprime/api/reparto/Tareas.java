@@ -35,6 +35,9 @@ public class Tareas {
     @Scheduled(fixedDelay = 1_000, initialDelay = 20_000) public void piloto() { Thread.startVirtualThread(piloto::vuelta); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000) public void seguimientos() { agente.seguimientos(); agente.vigilar(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 55_000) public void olvidos() { buzon.alArrancar(); piloto.anotarPendientes(); piloto.olvidos(); }
+    @org.springframework.beans.factory.annotation.Autowired private com.jlprime.api.web.Prioridades prioridades;
+    /** Con lo último que se leyó de 21Online: sin consultas nuevas a su API y sin WhatsApp. */
+    @Scheduled(fixedDelay = 300_000, initialDelay = 90_000) public void prioridades() { prioridades.vuelta(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 50_000) public void alertas() { reportes.alertas(); }
     @Scheduled(fixedDelay = 60_000, initialDelay = 45_000) public void reportes() { reportes.vuelta(); }
     /** Se asoma cada cinco minutos y solo lee lo que ya toca: la frecuencia de cada cosa la decide Espejo21. */

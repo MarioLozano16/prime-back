@@ -106,6 +106,13 @@ class Espejo21Test extends Base {
         pasan(10); espejo.copiar(lat); assertThat(lecturas("Property")).isEqualTo(van + 1); pasan(15); espejo.copiar(lat); assertThat(lecturas("Property")).as("la segunda vez espera el doble").isEqualTo(van + 1); assertThat(vivos("Property")).isEqualTo(20); assertThat(espejo.listo("Property")).isFalse();
         pasan(150); assertThat(espejo.frescura().stream().filter(f -> f.tipo().equals("Property"))).allMatch(Espejo21.Frescura::vieja); codigo.clear(); da.put("Property", lista(null)); espejo.copiar(lat); assertThat(vivos("Property")).as("vacío no es una baja").isEqualTo(20);
     }
+    @Test void laTelevisionEncendidaNoCongelaLaLecturaTrasUnaFalla() {
+        da.put("Lead", muchos("Lead", 0, 20)); espejo.copiar(lat); codigo.put("Lead", 403); pasan(15); espejo.copiar(lat); codigo.clear(); int van = lecturas("Lead");
+        for (int i = 0; i < 20; i++) { pasan(1); jdbc.update("update espejo21_estado set intento_en = ? where tipo = 'Lead'", java.sql.Timestamp.from(reloj.t)); pasan(1); espejo.copiar(lat); } assertThat(lecturas("Lead")).as("la pantalla aparta su turno en intento_en").isGreaterThan(van); assertThat(de("Lead")).containsEntry("falla", null);
+    }
+    @Test void quitarAUnaPersonaDelEquipoPideOtraLectura() {
+        da.put("Member", muchos("Member", 0, 20)); espejo.copiar(lat); da.put("Member", muchos("Member", 0, 19)); pasan(721); espejo.copiar(lat); assertThat(vivos("Member")).isEqualTo(20); for (int i = 0; i < 80; i++) { pasan(15); espejo.copiar(lat); } assertThat(vivos("Member")).isEqualTo(19);
+    }
     @Test void unaLecturaQueSeCortaNoGuardaLaMitad() { da.put("Client", lista("/api/v1/external/Client?cursor=b", x("Client", "a"))); da.put("Client2", "<html>"); espejo.copiar(lat); assertThat(vivos("Client")).isZero(); assertThat(de("Client").get("completa")).isNull(); assertThat(espejo.listo("Client")).isFalse(); }
 
     // ---- El cupo

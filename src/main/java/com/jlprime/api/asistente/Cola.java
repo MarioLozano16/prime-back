@@ -49,8 +49,8 @@ public class Cola {
             Set<String> puede = accesos.permisos(a); BigDecimal previo = BigDecimal.ZERO; String texto = e.cuerpo.path("texto").asString("").strip(), tipo = e.cuerpo.path("tipo").asString("");
             if (tipo.equals("audio")) {
                 if (!linea.si("audios") || !puede.contains("ia.audios")) { contestar(e, a, puede, "Por ahora no puedo escuchar notas de voz. Escríbemelo, por favor.", "AUDIO"); return; }
-                if (ia.motivo(false) != null) { contestar(e, a, puede, "No puedo escuchar notas de voz en este momento. Escríbemelo, por favor.", "AUDIO"); return; }
-                try { byte[] b = linea.audio(e.cuerpo.path("audio").asString("")); texto = ia.transcribir(b); previo = BigDecimal.valueOf(Math.ceil(b.length / 100_000.0) * VOZ); } catch (RuntimeException x) { LOG.warn("Asistente interno, nota de voz: {}", x.getClass().getSimpleName()); texto = ""; }
+                if (ia.motivo(false) != null || asistente.agotado()) { contestar(e, a, puede, "No puedo escuchar notas de voz en este momento. Escríbemelo, por favor.", "AUDIO"); return; }
+                try { byte[] b = linea.audio(e.cuerpo.path("audio").asString("")); texto = ia.transcribir(b, "interno"); previo = BigDecimal.valueOf(Math.ceil(b.length / 100_000.0) * VOZ); } catch (RuntimeException x) { LOG.warn("Asistente interno, nota de voz: {}", x.getClass().getSimpleName()); texto = ""; }
                 if (texto.isBlank()) { contestar(e, a, puede, "No alcancé a entender la nota de voz. ¿Me lo escribes?", "AUDIO"); return; }
             }
             if (texto.isBlank()) { contestar(e, a, puede, "Por ahora solo leo texto. Escríbeme qué necesitas.", "SIN_TEXTO"); return; }

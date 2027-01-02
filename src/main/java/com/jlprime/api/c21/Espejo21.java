@@ -24,9 +24,10 @@ public class Espejo21 {
 
     public void vuelta() { if (lat.configurada()) copiar(lat); }
     /** Lo que quedó escrito de cada tipo: con esto se decide si toca leer, así que reiniciar no repite nada. */
-    private record Marca(Instant intento, Instant bien, Instant completa, Instant sospecha, int fallas, String falla) { }
+    /** fallo: la última falla, no el último intento: la televisión aparta su turno en intento_en y con eso nunca se cumplía la espera. */
+    private record Marca(Instant fallo, Instant bien, Instant completa, Instant sospecha, int fallas, String falla) { }
     private Marca marca(String tipo) {
-        return jdbc.query("select intento_en, bien_en, completa_en, sospecha_en, fallas_seguidas, falla from espejo21_estado where tipo = ?", (r, i) -> new Marca(en(r.getTimestamp(1)), en(r.getTimestamp(2)), en(r.getTimestamp(3)), en(r.getTimestamp(4)), r.getInt(5), r.getString(6)), tipo).stream().findFirst().orElse(new Marca(null, null, null, null, 0, null));
+        return jdbc.query("select falla_en, bien_en, completa_en, sospecha_en, fallas_seguidas, falla from espejo21_estado where tipo = ?", (r, i) -> new Marca(en(r.getTimestamp(1)), en(r.getTimestamp(2)), en(r.getTimestamp(3)), en(r.getTimestamp(4)), r.getInt(5), r.getString(6)), tipo).stream().findFirst().orElse(new Marca(null, null, null, null, 0, null));
     }
     private static Instant en(Timestamp t) { return t == null ? null : t.toInstant(); }
     /** Cada cuánto se lee. Al apretar el cupo se sacrifica primero lo que menos cambia; prospectos y propiedades, al final. */
@@ -42,7 +43,7 @@ public class Espejo21 {
     /** Los clientes y prospectos se releen completos dos veces al día: es la única forma de saber cuáles salieron. */
     private boolean tocaCompleta(String tipo, Marca m, Cupo21.Nivel n) { Instant ya = reloj.ahora(); return !PERSONALES.contains(tipo) || m.completa == null || !ya.isBefore(m.completa.plus(completa(n))) && (m.sospecha == null || !ya.isBefore(m.sospecha.plus(TRASLAPE))); }
     private boolean toca(String tipo, boolean soloNuevo, Marca m, Cupo21.Nivel n) {
-        Instant ya = reloj.ahora(); if (m.fallas > 0 && m.intento != null && ya.isBefore(m.intento.plus(Duration.ofMinutes(Math.min(120, 15L << Math.min(4, m.fallas - 1)))))) return false;      // lo que falla se insiste cada vez menos
+        Instant ya = reloj.ahora(); if (m.fallas > 0 && m.fallo != null && ya.isBefore(m.fallo.plus(Duration.ofMinutes(Math.min(120, 15L << Math.min(4, m.fallas - 1)))))) return false;      // lo que falla se insiste cada vez menos
         if (m.bien == null) return true; if (soloNuevo) return !ya.isBefore(m.bien.plusSeconds(60)); if (m.completa == null) return !ya.isBefore(m.bien.plus(TRASLAPE));      // lo que se acaba de leer se reutiliza
         return !ya.isBefore(m.bien.plus(cada(tipo, n))) || PERSONALES.contains(tipo) && tocaCompleta(tipo, m, n);
     }
@@ -86,7 +87,7 @@ public class Espejo21 {
             huellas(tipo, son.keySet()).forEach((k, h) -> { if (!era.containsKey(k)) trajo[0]++; else if (!h.equals(era.get(k))) trajo[1]++; });
             if (!todo) return new int[]{antes, 0};
             if (son.size() * 2 < antes) throw new Cliente21.Error("Llegaron " + son.size() + " y había " + antes + ": no se retira nada hasta revisarlo");
-            int faltan = faltan(tipo, inicio); if (faltan >= FALTAN_MIN && faltan * 10 >= antes && !confirmada(api, tipo, inicio, faltan, antes)) return null;
+            int faltan = faltan(tipo, inicio); if ((tipo.equals("Member") ? faltan > 0 : faltan >= FALTAN_MIN && faltan * 10 >= antes) && !confirmada(api, tipo, inicio, faltan, antes)) return null;
             return new int[]{antes, jdbc.update("update espejo21 set retirado_en = ?, datos = case when tipo in ('Client','Lead') then '{}'::jsonb else datos end where tipo = ? and retirado_en is null and visto_en < ?", ya, tipo, ya)};
         });
         long tardo = Duration.between(empezo, Instant.now()).toMillis();

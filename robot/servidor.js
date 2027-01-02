@@ -33,7 +33,7 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   async function conPagina(hace) {
     const mal = await salida(); if (mal) { await apaga(); throw new Falla(mal, { reintentar: true, tipo: "SALIDA" }); }       // sin la salida autorizada no se abre ni una página
     const v = version; let p, pantalla, reloj; enCurso = Date.now();
-    const trabaja = async () => { p = await pagina(); pantalla = new Pantalla(p, base); return hace(pantalla); };
+    const trabaja = async () => { p = await pagina(); pantalla = new Pantalla(p, base, () => paro); return hace(pantalla); };
     try { const r = await Promise.race([trabaja(), new Promise((_, no) => { reloj = setTimeout(() => { const f = new Falla("21Online tardó demasiado", { reintentar: true }); f.pedido = !!pantalla?.guardando; if (!p) void apaga(); no(f); }, plazoMs); })]); if (v === version) await guarda(JSON.stringify((sesion = await contexto.storageState({ indexedDB: true })))).catch((e) => log({ que: "GUARDAR", mal: e.code ?? "error" })); return r; }
     catch (e) { if (e.tipo === "SESION" && v === version) { falta = e.message; await cierraContexto(); } if (!(e instanceof Falla)) { log({ que: "NAVEGADOR", mal: String(e.message).split("\n")[0].slice(0, 120) }); await apaga(); const f = new Falla("El navegador del robot falló", { reintentar: true }); f.pedido = !!pantalla?.guardando; throw f; } throw e; }
     finally { clearTimeout(reloj); await Promise.race([p?.close().catch(() => {}), new Promise((r) => setTimeout(r, 10_000).unref())]); enCurso = 0; }       // cerrarla corta lo que hubiera quedado a medias
@@ -55,6 +55,7 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   }
   /** Entra una persona en su computadora y sube el archivo; aquí se vuelve a cifrar con el secreto del servicio. */
   async function recibe({ archivo: sobre, clave }) {
+    if (paro) throw new Falla(PARO, { tipo: "PARO" });
     if (typeof sobre !== "string" || typeof clave !== "string") throw new Falla("Faltan el archivo y su clave", { tipo: "NEGOCIO" }); let s; try { s = JSON.parse(abre(sobre, clave)); } catch (e) { throw new Falla(e instanceof SyntaxError ? "Ese archivo no es una sesión del robot" : e.message, { tipo: "NEGOCIO" }); }
     const suyo = new URL(base).hostname.split(".").slice(-2).join("."), es = (h) => h === suyo || h.endsWith(`.${suyo}`); if (!Array.isArray(s.cookies) || !Array.isArray(s.origins)) throw new Falla("Ese archivo no es una sesión del robot", { tipo: "NEGOCIO" });
     s.cookies = s.cookies.filter((c) => es(String(c.domain).replace(/^\./, ""))); s.origins = s.origins.filter((o) => es(new URL(o.origin).hostname)); const antes = [sesion, falta];

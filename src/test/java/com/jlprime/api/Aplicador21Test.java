@@ -37,6 +37,10 @@ class Aplicador21Test extends Base {
         assertThat(de("GI-ABC").captadorId).as("quien captó ya no está: no se queda el anterior").isNull(); assertThat(de("700009--656").captadorId).isEqualTo(ana.id); assertThat(de("700009--656").tipo).isEqualTo("Casa"); assertThat(de("700002--656").estado).isEqualTo("PENDIENTE");
         int veces = jdbc.queryForObject("select count(*) from auditoria", Integer.class); aplicador.aplicar(listo); assertThat(propiedades.count()).isEqualTo(4); assertThat(jdbc.queryForObject("select count(*) from auditoria", Integer.class)).as("sin cambios no se llena la bitácora").isEqualTo(veces);
     }
+    @Test void siDeGolpeLlegaSinPrecioOSinCaptadorNoSeAplica() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); for (int i = 0; i < 12; i++) casa("70010" + i, "m1", "Ana Uno", 3000000, i); aplicador.aplicar(listo); long con = propiedades.findAll().stream().filter(p -> p.captadorId != null).count(); assertThat(con).isEqualTo(12);
+        for (int i = 0; i < 8; i++) casa("70010" + i, null, "", 3000000, i); try { aplicador.aplicar(listo); } catch (com.jlprime.api.c21.Cliente21.Error e) { assertThat(e).hasMessageContaining("sin captador"); } assertThat(propiedades.findAll().stream().filter(p -> p.captadorId != null).count()).isEqualTo(12);
+    }
     @Test void siLaApiNoDiceQuienCaptoValeLoLeidoEnLaFicha() {
         Asesor ana = asesor("Ana Uno", "7770000001"), beto = asesor("Beto Dos", "7770000002"); persona("m1", "Ana Uno", "7770000001", "Active"); persona("m2", "Beto Dos", "7770000002", "Active"); Propiedad p = propiedad("700001--656", null); p.origenId = FOTO + "1"; propiedades.save(p);
         casa("700001", null, "", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).isNull();

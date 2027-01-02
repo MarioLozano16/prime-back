@@ -32,6 +32,14 @@ public class Operaciones {
     private static final Set<Tipo> DEL_PROSPECTO = EnumSet.of(Tipo.REASIGNAR, Tipo.TRANSFERIR, Tipo.ETAPA);
     /** Solo si consta que entró antes del corte. El que no está en la copia lo vuelve a revisar el robot antes de tocarlo. */
     boolean antiguo(String lead) { return jdbc.queryForList("select (datos->>'OriginalEntryTimestamp')::timestamptz from espejo21 where tipo = 'Lead' and llave = ? and datos->>'OriginalEntryTimestamp' is not null", Timestamp.class, lead).stream().anyMatch(t -> d.historico(t.toInstant())); }
+    private boolean movido(String lead) { return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from espejo21_cambio where tipo = 'Lead' and llave = ? and campo = 'RESPONSABLE' and nullif(antes, '') is not null)", Boolean.class, lead)); }
+    /** Cambió de asesor: su conversación debe irse con él. Si el robot no puede pasarla, lo revisa una persona. */
+    void conversacion(String lead, String de, String a) {
+        var x = new LinkedHashMap<String, String>(); x.put("de", de == null ? "" : de); x.put("a", a); if (antiguo(lead)) return;
+        if (pedir(Tipo.TRANSFERIR, lead, x, Robot.QUIEN).equals("SIMULADA")) d.aviso("ROBOT_SIN_HACER", "Un prospecto ya cambió de asesor en el Pipeline y el robot no tiene permiso de pasar su conversación. Revisen en Omnicanal que la tenga quien ahora lo atiende");
+    }
+    /** Al volver a cargar un mes: lo pendiente que ya no coincide con el calendario no se captura. */
+    void sueltaTurnos(LocalDate a, LocalDate b) { jdbc.update("update robot_operacion r set estado = 'CANCELADA', detalle = 'La guardia cambió en Salvia antes de capturarla', resuelto_en = ? where tipo = 'TURNO' and estado = 'PENDIENTE' and ejecuciones = 0 and objeto between ? and ? and not exists (select 1 from guardia g join asesor s on s.id = g.asesor_id where g.fecha = r.objeto::date and s.externo_id = r.datos->>'miembro' and g.inicio = (r.datos->>'inicio')::time and g.fin = (r.datos->>'fin')::time)", ts(d.reloj.ahora()), a.toString(), b.toString()); }
     /** Repetir el pedido no lo duplica. Devuelve si quedó como SIMULADA o PENDIENTE. Si solo falta que el robot se conecte, se guarda y espera. */
     public String pedir(Tipo tipo, String objeto, Map<String, ?> datos, String quien) {
         if (objeto == null || objeto.isBlank()) throw new IllegalArgumentException("Falta decir de qué prospecto, cita o fecha se trata"); var x = new TreeMap<String, Object>(datos); String que = describe(new Orden(0, tipo, objeto, x, "", null)), falta = sinPermiso(tipo.name()), espera = destino.falta(), estado = falta == null ? "PENDIENTE" : "SIMULADA";
@@ -40,12 +48,13 @@ public class Operaciones {
     }
     /**
      * A quien no contestó a tiempo se le releva. vuelta distingue un relevo de otro del mismo prospecto: cada uno se pide una sola vez, aunque se pregunte cada minuto.
+     * Lo que se simuló no se hace después, aunque ya haya permiso, y si alguien ya lo había cambiado de manos decide una persona.
      * Verdadero mientras el robot lo tenga en sus manos; si es falso, le toca a una persona. Con «Corregir con aprobación» el robot no lo pide solo.
      */
     public boolean relevar(String lead, String de, String a, String vuelta, Long entrega) {
-        if (lead == null || lead.isBlank() || a == null || control.valor("modo").equals("APROBACION") || control.valor("modo").equals("DESACTIVADO") || antiguo(lead)) return false; boolean puede = falta(Tipo.REASIGNAR.name()) == null;
+        if (lead == null || lead.isBlank() || a == null || control.valor("modo").equals("APROBACION") || control.valor("modo").equals("DESACTIVADO") || antiguo(lead) || entrega != null && vuelta.endsWith("/0") && movido(lead)) return false; boolean puede = falta(Tipo.REASIGNAR.name()) == null;
         var x = new TreeMap<String, Object>(); x.put("de", de == null ? "" : de); x.put("a", a); x.put("vuelta", vuelta); if (entrega != null) x.put("entrega", entrega);
-        if (jdbc.queryForObject("select count(*) from robot_operacion where tipo = 'REASIGNAR' and objeto = ? and datos->>'vuelta' = ? and datos->>'a' = ? and (estado <> 'SIMULADA' or not ?)", Integer.class, lead, vuelta, a, puede) == 0) pedir(Tipo.REASIGNAR, lead, x, Robot.QUIEN);
+        if (jdbc.queryForObject("select count(*) from robot_operacion where tipo = 'REASIGNAR' and objeto = ? and datos->>'vuelta' = ? and datos->>'a' = ?", Integer.class, lead, vuelta, a) == 0) pedir(Tipo.REASIGNAR, lead, x, Robot.QUIEN);
         return puede && jdbc.queryForObject("select count(*) from robot_operacion where tipo = 'REASIGNAR' and objeto = ? and datos->>'vuelta' = ? and estado in ('PENDIENTE','EJECUTANDO','VERIFICANDO')", Integer.class, lead, vuelta) > 0;
     }
     /** Valida y dice en palabras qué se haría. */
@@ -105,6 +114,7 @@ public class Operaciones {
     }
     /** Lo que cambió mientras tanto se respeta. */
     private String impide(Orden o) {
+        if (DEL_PROSPECTO.contains(o.tipo) && antiguo(o.objeto)) return HISTORICO;
         return switch (o.tipo) {
             case REASIGNAR -> !Objects.toString(destino.responsable(o.objeto), "").equals(o.s("de")) ? "Cambió de responsable antes: se respeta" : atendido(o) ? "Una persona ya lo atiende: no se toca" : null;
             case TURNO -> destino.turnos(turno(o).fecha(), turno(o).fecha()).stream().anyMatch(t -> t.miembro().equals(o.s("miembro")) && t.inicio().isBefore(turno(o).fin()) && turno(o).inicio().isBefore(t.fin())) ? "Ya tiene otro turno a esa hora en 21Online: revisen cuál vale" : null;
@@ -128,7 +138,7 @@ public class Operaciones {
     private List<Destino21.CitaAlla> suyas(Orden o) { return destino.citas(o.s("miembro"), o.t("inicio").atZone(Horario.ZONA).toLocalDate()).stream().filter(c -> !c.cancelada()).toList(); }
     private void espera(Orden o, String detalle) { jdbc.update("update robot_operacion set estado = case when ejecuciones = 0 then 'PENDIENTE' else 'VERIFICANDO' end, detalle = ?, apartado_hasta = ? where id = ?", detalle, ts(d.reloj.ahora().plus(APARTADO)), o.id); }
     /** Mover al prospecto suele llevarse su conversación: se comprueba y, solo si se quedó atrás, se transfiere. */
-    private void fin(Orden o, String estado, String detalle) { if (o.tipo == Tipo.REASIGNAR && estado.equals("CONFIRMADA")) pedir(Tipo.TRANSFERIR, o.objeto, Map.of("de", o.s("de"), "a", o.s("a")), Robot.QUIEN);
+    private void fin(Orden o, String estado, String detalle) { if (o.tipo == Tipo.REASIGNAR && estado.equals("CONFIRMADA")) conversacion(o.objeto, o.s("de"), o.s("a"));
         if (o.tipo == Tipo.REASIGNAR && o.s("entrega") == null && (estado.equals("ERROR") || detalle.startsWith("No se hizo") || detalle.startsWith("Pasó"))) d.aviso("ROBOT_SIN_HACER", "El robot no pudo pasar un prospecto a quien le toca: " + detalle + ". Cámbienlo en el Pipeline de 21Online");
         if (o.tipo == Tipo.TRANSFERIR && (estado.equals("ERROR") || detalle.startsWith("No se hizo") || detalle.startsWith("Pasó"))) d.aviso("ROBOT_SIN_HACER", "Un prospecto ya cambió de asesor en el Pipeline, pero su conversación no pasó con él: " + detalle + ". Transfiéranla en Omnicanal");
         jdbc.update("update robot_operacion set estado = ?, detalle = ?, apartado_hasta = null, resuelto_en = ? where id = ?", estado, detalle, ts(d.reloj.ahora()), o.id); }

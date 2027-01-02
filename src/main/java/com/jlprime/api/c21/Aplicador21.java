@@ -69,7 +69,7 @@ public class Aplicador21 {
                 if (!correos.isEmpty() && (a.correo == null || !correos.contains(a.correo.toLowerCase()))) a.correo = correos.iterator().next(); if (!v(m, "JobTitle").isEmpty()) a.puesto = v(m, "JobTitle"); a.leidoEn = d.reloj.ahora(); asesores.saveAndFlush(a);
             }
             long encendidos = gente.stream().filter(a -> a.externoId != null && !a.estado.equals("APAGADO")).count(); if (activos * 2L < encendidos) throw new Cliente21.Error("21Online solo da " + activos + " asesores activos y aquí hay " + encendidos + ": no se apaga a nadie");
-            for (Asesor a : gente) if (a.externoId != null && !vigentes.contains(a.externoId) && (a.recibe || !a.estado.equals("APAGADO"))) { a.estado = "APAGADO"; a.recibe = false; asesores.save(a); d.auditar(null, "ASESOR_BAJA", a.nombre, "Ya no está activo en 21Online"); bajas++; }
+            for (Asesor a : gente) if (a.externoId != null && !vigentes.contains(a.externoId) && (a.recibe || !a.estado.equals("APAGADO"))) { a.estado = "APAGADO"; a.recibe = false; asesores.save(a); d.auditar(null, "ASESOR_BAJA", a.nombre, "Ya no está activo en 21Online"); d.aviso("ASESOR_BAJA", a.nombre + " ya no aparece activo en 21Online: Salvia dejó de proponerle clientes. Si es un error, enciéndanlo otra vez en Equipo."); bajas++; }
             long sueltos = gente.stream().filter(a -> a.externoId == null).count(); return activos + " activos, " + nuevos + " nuevos, " + bajas + " bajas, " + sueltos + " que no están en 21Online";
         });
     }
@@ -86,6 +86,8 @@ public class Aplicador21 {
             f.put("asesor", v(x, "ListAgentFullName")); f.put("asesor id", v(x, "ListAgentKey")); fs.add(f); por.put(id, x);
         }
         long activas = nuestras.values().stream().filter(p -> p.estado.equals("ACTIVA") && p.origenId != null).count(); if (unidas * 2 < activas) throw new Cliente21.Error("Solo coinciden " + unidas + " propiedades y aquí hay " + activas + " activas");
+        // Si de golpe casi todas vienen sin precio o sin captador, falló la respuesta: aplicarla ocultaría precios y mandaría todo a la guardia.
+        for (var c : Map.of("precio", List.of("precio"), "moneda", List.of("moneda"), "captador", List.of("asesor", "asesor id")).entrySet()) { long sin = fs.stream().filter(f -> c.getValue().stream().allMatch(k -> f.get(k).isEmpty())).count(); if (fs.size() >= 10 && sin * 2 > fs.size()) throw new Cliente21.Error(sin + " de " + fs.size() + " propiedades llegaron sin " + c.getKey() + ": se conserva lo anterior"); }
         var plan = importador.revisar(fs); if (plan.cuenta().get("NUEVA") + plan.cuenta().get("CAMBIA") > 0) importador.aplicar(fs, null, "API", inicio, null); else importador.anotar("API", inicio, true, "Sin cambios");
         int[] c = tx.execute(t -> {
             d.cerrojo(); int textos = 0, fuera = 0;
@@ -115,6 +117,7 @@ public class Aplicador21 {
                 f.put("assigned user", nombres.getOrDefault(v(x, "AssignedMemberKey"), "")); f.put("created at", creado); f.put("source", medio.equals("Otro") ? "" : medio); f.put("last follow-up", l == null || l.seguimientoEn == null ? "" : l.seguimientoEn.toString()); f.put("last stage moved", movida(l, x, etapa, creado)); fs.add(f);
             }
             Map<String, Long> c = prospectos.plan(fs, gente, true).stream().collect(Collectors.groupingBy(Directorio.Renglon::accion, TreeMap::new, Collectors.counting())); leads.flush();
+            if (c.getOrDefault("ERROR", 0L) == 0) d.resolver("PROSPECTOS_21"); else avisa("PROSPECTOS_21", "Hay prospectos de 21Online que Salvia no pudo leer (" + c.get("ERROR") + "): traen una etapa o una fecha que no conoce. El detalle está en Ajustes.");
             int casas = jdbc.update("update lead l set propiedad_id = p.id, propiedad_21 = p.id, version = l.version + 1 from espejo21 e join propiedad p on not p.prueba and lower(regexp_replace(p.clave, '--\\d+$', '')) = lower(e.datos->>'InterestListingKey') where e.tipo = 'Lead' and e.retirado_en is null and l.externo_id = e.llave and l.propiedad_21 is distinct from p.id and (l.propiedad_id is null or l.propiedad_id = l.propiedad_21)");
             Set<String> hay = xs.stream().map(x -> v(x, "LeadKey")).collect(Collectors.toSet()); return xs.size() + " en 21Online, " + unidos + " ya estaban, " + c + ", " + casas + " ligados a su propiedad, " + ya.keySet().stream().filter(k -> !hay.contains(k)).count() + " de aquí ya no están allá";
         });
