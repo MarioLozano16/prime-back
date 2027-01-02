@@ -16,6 +16,8 @@ public final class Interprete {
         LARGA = Pattern.compile("\\b(redact\\w*|escrib\\w*|resum\\w*|explic\\w*|calcul\\w*|traduc\\w*|analiz\\w*|por que|como|descripcion|anuncio|post|publicacion|guion|mensaje|correo|recom\\w+|conviene|opinas|credito|enganche)\\b"),
         TERCERO = Pattern.compile("\\b(enviale|enviaselo|enviasela|mandale|mandaselo|mandasela|escribele|reenviale|reenviaselo|llamale|marcale)\\b|\\b(envia|manda|reenvia|escribe)\\b.*\\b(al? (mi |la |el |un |una |su |este )?(client[ea]|numero|prospecto|\\+?\\d))");
 
+    /** Pedir un cambio no es consultar ni buscar. */
+    private static final Pattern CAMBIO = Pattern.compile("(por favor )?(cambia|modifica|actualiza|edita|corrige|elimina|borra|asigna|reasigna|transfiere)(le|lo|la|r)?\\b.*\\b(precio|propiedad|prospecto|cliente|lead|cita|guardia|asesor|expediente|\\d{5,9})\\b.*");
     static List<String> referencias(String texto, Memoria m) {
         String t = Lectura.plano(texto); List<String> r = new ArrayList<>(), ve = m.aLaVista(); Matcher liga = ENLACE.matcher(texto); if (liga.find()) return List.of(liga.group()); Matcher solo = SOLO.matcher(t.strip()); if (solo.find()) return List.of(solo.group(1).toUpperCase());
         Matcher par = Pattern.compile("\\blas (dos|tres|2|3) primeras\\b").matcher(t); if (par.find()) return ve.subList(0, Math.min(ve.size(), par.group(1).matches("dos|2") ? 2 : 3));
@@ -38,7 +40,7 @@ public final class Interprete {
         if (t.matches("(hoy |manana )?(no podre|no voy a poder|no puedo) (asistir|ir|llegar)( hoy| manana| a la oficina| a la guardia)?.{0,80}|(estare|voy a estar) ausente.{0,80}")) return o("registrar_solicitud", "tipo", "AUSENCIA", "detalle", texto.strip());
         if (t.matches("(necesito|quiero) (ayuda|apoyo) con (un|una|mi|el|la) client[ea].{0,90}")) return o("registrar_solicitud", "tipo", "AYUDA", "detalle", texto.strip());
         Matcher quita = Pattern.compile("(cancela|quita|borra)(r)? (la |el )?(solicitud|recordatorio|tarea)?( numero| n º| no)? ?#?(\\d{1,6})").matcher(t); if (quita.matches() && quita.group(4) != null) return o("cancelar_solicitud", "numero", Long.valueOf(quita.group(6)));
-        if (t.matches("(por favor )?(cambia|modifica|actualiza|edita|corrige|elimina|borra|asigna|reasigna|transfiere)(le|lo|la|r)?\\b.*\\b(precio|propiedad|prospecto|cliente|lead|cita|guardia|asesor|expediente|\\d{5,9})\\b.*")) return o("DICE", "texto", "Desde aquí no cambio nada en 21Online ni en Salvia: solo consulto. Ese cambio lo hace una persona en 21Online. Si quieres, te doy los datos que necesitas para hacerlo.");
+        if (CAMBIO.matcher(t).matches()) return null;      // la IA lo anota como solicitud para Dirección
         if (TERCERO.matcher(t).find()) return o("DICE", "texto", "No puedo enviar mensajes a otras personas: solo te contesto a ti. Si quieres, te preparo el texto o la ficha para que tú lo envíes.");
         if (t.matches("(cuando (me toca|tengo) (la |mi )?guardia|(cuales son |dame |ver )?mis guardias)( esta semana| este mes)?")) return o("consultar_mis_guardias"); if (t.matches("(cuales son |dame |ver )?mis (propiedades captadas|captaciones|propiedades)")) return o("consultar_mis_captaciones");
         if (t.matches("(a quien|a quienes) no (le|les) he (contestado|respondido)|(que |cuales )?(clientes|prospectos|seguimientos|pendientes)? ?(tengo )?(pendientes|atrasados)|que tengo pendiente( hoy)?|mis pendientes")) return o("consultar_pendientes", "de", "PROPIOS"); if (t.matches("(cuantos (prospectos|clientes) tengo|como voy( este mes)?|mis (cifras|indicadores|numeros))")) return o("consultar_mis_indicadores", "dias", t.contains("este mes") ? java.time.LocalDate.now(com.jlprime.api.reparto.Horario.ZONA).getDayOfMonth() : null);
@@ -68,6 +70,6 @@ public final class Interprete {
     /** Solo cuando la IA no está disponible: lo que se alcance a entender de una búsqueda. */
     static Filtros busqueda(String texto, Memoria m) { return busqueda(texto, m, List.of()); }
     static Filtros busqueda(String texto, Memoria m, List<Origen.Casa> casas) {
-        Filtros solo = Buscador.leer(texto, null, casas); if (solo.vacios()) return null; boolean sigue = m.filtros != null && (solo.tipo == null || Lectura.plano(texto).matches("(?s).*\\b(ahora|mejor|tambien|pero|y si|cambia|que tenga|con)\\b.*") && solo.operacion == null); return sigue ? Buscador.leer(texto, m.filtros, casas) : solo;
+        if (CAMBIO.matcher(Lectura.plano(texto)).matches()) return null; Filtros solo = Buscador.leer(texto, null, casas); if (solo.vacios()) return null; boolean sigue = m.filtros != null && (solo.tipo == null || Lectura.plano(texto).matches("(?s).*\\b(ahora|mejor|tambien|pero|y si|cambia|que tenga|con)\\b.*") && solo.operacion == null); return sigue ? Buscador.leer(texto, m.filtros, casas) : solo;
     }
 }

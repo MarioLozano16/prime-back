@@ -45,6 +45,11 @@ class Espejo21Test extends Base {
         da.put("Member", lista("/api/v1/external/Member?cursor=x", x("Member", "a"))); da.put("Member2", lista("/api/v1/external/Member?cursor=x", x("Member", "b"))); pasan(30); espejo.copiar(lat);
         assertThat(espejo.estado().get(1).get("falla")).isEqualTo("La paginación no avanza"); assertThat(vivos("Member")).isEqualTo(3);
     }
+    @Test void siNoCambioNadaNoSeVuelveAAplicarTodo() {
+        java.util.function.Supplier<Boolean> toca = () -> jdbc.queryForObject("select aplicada_en is null or aplicada_en < bien_en from espejo21_estado where tipo = 'Lead'", Boolean.class);
+        da.put("Lead", muchos("Lead", 0, 5)); espejo.copiar(lat); assertThat(toca.get()).isTrue(); espejo.aplicada("Lead"); pasan(15); da.put("Lead", lista(null)); espejo.copiar(lat); assertThat(toca.get()).as("leyó y no había nada nuevo").isFalse();
+        pasan(15); da.put("Lead", muchos("Lead", 5, 6)); espejo.copiar(lat); assertThat(toca.get()).as("llegó uno").isTrue();
+    }
     @Test void sinPermisoDeProspectosLoDemasSigue() {
         codigo.put("Lead", 403); da.put("Office", lista(null, x("Office", "o"))); espejo.copiar(lat);
         assertThat(vivos("Office")).isEqualTo(1); assertThat(espejo.estado().getLast()).containsEntry("tipo", "Lead").containsEntry("falla", "Falta el permiso en 21Online");
@@ -105,6 +110,11 @@ class Espejo21Test extends Base {
         da.put("Property", muchos("Listing", 0, 20)); espejo.copiar(lat); assertThat(espejo.frescura()).noneMatch(Espejo21.Frescura::vieja); codigo.put("Property", 403); pasan(15); espejo.copiar(lat); int van = lecturas("Property"); pasan(5); espejo.copiar(lat); assertThat(lecturas("Property")).as("no insiste cada cinco minutos").isEqualTo(van);
         pasan(10); espejo.copiar(lat); assertThat(lecturas("Property")).isEqualTo(van + 1); pasan(15); espejo.copiar(lat); assertThat(lecturas("Property")).as("la segunda vez espera el doble").isEqualTo(van + 1); assertThat(vivos("Property")).isEqualTo(20); assertThat(espejo.listo("Property")).isFalse();
         pasan(150); assertThat(espejo.frescura().stream().filter(f -> f.tipo().equals("Property"))).allMatch(Espejo21.Frescura::vieja); codigo.clear(); da.put("Property", lista(null)); espejo.copiar(lat); assertThat(vivos("Property")).as("vacío no es una baja").isEqualTo(20);
+    }
+    @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(ints = {401, 403, 404, 429, 500, 502, 503, 200}) void ningunaFallaBorraElInventarioYAlVolverSeRecupera(int cual) {
+        da.put("Property", muchos("Listing", 0, 20)); espejo.copiar(lat); if (cual == 200) da.put("Property", "{\"value\": [{\"ListingKey\":"); else codigo.put("Property", cual); pasan(15); espejo.copiar(lat);
+        assertThat(vivos("Property")).isEqualTo(20); assertThat(de("Property").get("falla")).as("se dice que falló").isNotNull();
+        codigo.clear(); da.put("Property", muchos("Listing", 0, 20)); pasan(180); espejo.copiar(lat); assertThat(de("Property").get("falla")).isNull(); assertThat(vivos("Property")).isEqualTo(20);
     }
     @Test void laTelevisionEncendidaNoCongelaLaLecturaTrasUnaFalla() {
         da.put("Lead", muchos("Lead", 0, 20)); espejo.copiar(lat); codigo.put("Lead", 403); pasan(15); espejo.copiar(lat); codigo.clear(); int van = lecturas("Lead");

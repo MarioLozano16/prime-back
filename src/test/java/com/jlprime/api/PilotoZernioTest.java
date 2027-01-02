@@ -735,16 +735,24 @@ import tools.jackson.databind.*;
     // ---------- La apertura, minuto a minuto y con los ajustes de producción ----------
     @Autowired com.jlprime.api.bot.Reportes reportes; @Autowired com.jlprime.api.bot.Agente agente;
     /** Reloj de prueba, personas ficticias y ningún servicio real: de 8:30 a 10:30 de un sábado después de un día cerrado y de un domingo con una sola guardia. */
-    @ParameterizedTest @ValueSource(strings = {"2027-01-02", "2027-01-03"}) void z01_aLasNueveNadieRecibeDeMasNiSeCambiaNadaEn21Online(String dia) {
+    @ParameterizedTest @ValueSource(strings = {"2027-01-02", "2027-01-03"}) void z01_aLasNueveNadieRecibeDeMasNiSeCambiaNadaEn21Online(String dia) { apertura(dia, null); }
+    /** El servidor se apaga tres minutos justo ahí y al volver corre una vuelta doble, como cuando la versión nueva convive con la anterior. */
+    @ParameterizedTest @ValueSource(strings = {"08:59", "09:00", "09:01", "09:09"}) void z02_unReinicioAlAbrirNoRepiteNiPierdeNada(String cae) {
+        var con = apertura("2027-01-03", cae).stream().map(x -> x.substring(6)).toList();
+        assertThat(con).filteredOn(x -> !x.contains("recordatorio")).containsExactlyInAnyOrder("7779990001 ficha_prospecto_asignado_v2", "7779990009 reporte_noche_v3", "7779990009 alerta_direccion", "Salvia ASISTENTE_PLAZO"); assertThat(con).filteredOn(x -> x.contains("recordatorio")).hasSize(2);
+    }
+    private List<String> apertura(String dia, String cae) {
         String noche = java.time.LocalDate.parse(dia).minusDays(1) + "T21:00", jefa = "7779990009"; Asesor cap = listo(clave(asesor("Captadora Uno", "7770000001")), "7779990001"), g = listo(clave(asesor("Guardia Dos", "7770000002")), "7779990002"); de("700003", cap); guardia(g, dia); jdbc.update("update asesor set estado = 'APAGADO'");
         ajuste("guardia_telefono", "-"); ajuste("reportes_telefonos", jefa); doReturn(true).when(lat).permite(any()); doNothing().when(lat).nota(any(), any()); loTiene(cap, "Nuevo"); a(noche); abre(); interno();
         entregaDe(UNA); entregaDe(DOS); llegaDe(DOS, "outgoing", "Buenas noches, soy su asesora"); llegaDe(DOS, "incoming", "¿Me manda la ubicación, por favor?"); vueltas(); minutos(3); int alCliente = aQuien.size(); enviados.clear();
         var diario = new ArrayList<String>(); a(dia + "T08:30");
-        for (int i = 0; i <= 120; i++) { int van = enviados.size(); long avisos = alertas.count(); piloto.vuelta(); motor.vuelta(); agente.seguimientos(); agente.vigilar(); avisos(); reportes.vuelta(); reportes.alertas(); envia(); entregadas(); String hora = reloj.mx().toLocalTime().toString().substring(0, 5);
+        int apagado = 0;
+        for (int i = 0; i <= 120; i++) { if (cae != null && reloj.mx().toLocalTime().equals(java.time.LocalTime.parse(cae))) apagado = 3; if (apagado > 0) { if (--apagado == 0) { piloto.vuelta(); motor.vuelta(); avisos(); reportes.vuelta(); } pasa(60); continue; }
+            int van = enviados.size(); long avisos = alertas.count(); piloto.vuelta(); motor.vuelta(); agente.seguimientos(); agente.vigilar(); avisos(); reportes.vuelta(); reportes.alertas(); envia(); entregadas(); String hora = reloj.mx().toLocalTime().toString().substring(0, 5);
             enviados.subList(van, enviados.size()).forEach(x -> diario.add(hora + " " + x.telefono + " " + x.extra.get("plantilla"))); if (alertas.count() > avisos) jdbc.queryForList("select tipo from alerta order by id desc limit ?", String.class, alertas.count() - avisos).forEach(x -> diario.add(hora + " Salvia " + x)); pasa(60); }
         System.out.println("APERTURA " + dia + " " + diario);
-        assertThat(diario).filteredOn(x -> x.contains("7779990001")).as("la captadora no está de guardia y le toca su propiedad").first().asString().startsWith("09:00"); assertThat(diario).noneMatch(x -> x.startsWith("08:") || x.contains("7779990002")); assertThat(diario).filteredOn(x -> x.contains("reporte_noche")).hasSize(1);
-        assertThat(aQuien).as("al cliente no le sale nada solo").hasSize(alCliente); assertThat(faltas()).isZero(); assertThat(jdbc.queryForObject("select count(*) from falta", Long.class)).isZero(); verify(destino, never()).asignar(any(), any(), any()); verify(lat, never()).nota(any(), any());
+        assertThat(diario).filteredOn(x -> x.contains("7779990001")).as("la captadora no está de guardia y le toca su propiedad").first().asString().startsWith("09:0"); assertThat(diario).noneMatch(x -> x.startsWith("08:") || x.contains("7779990002")); assertThat(diario).filteredOn(x -> x.contains("reporte_noche")).hasSize(1);
+        assertThat(aQuien).as("al cliente no le sale nada solo").hasSize(alCliente); assertThat(faltas()).isZero(); assertThat(jdbc.queryForObject("select count(*) from falta", Long.class)).isZero(); verify(destino, never()).asignar(any(), any(), any()); verify(lat, never()).nota(any(), any()); return diario;
     }
     private void avisos() { avisos.vuelta(); piloto.olvidos(); }
     // ---------- Botones, faltas y relevo ----------
