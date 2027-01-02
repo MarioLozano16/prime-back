@@ -29,10 +29,11 @@ public class Ejecutor {
     }
     String conexion() { return destino.falta(); }
     public void ordenar(long id, String quien) {
-        String f = falta(); if (f != null) throw new IllegalArgumentException(f); Timestamp ya = Timestamp.from(d.reloj.ahora());
+        String f = falta(); if (f != null) throw new IllegalArgumentException(f); if (historico("select entro_en from asignacion where id = ?", id)) throw new IllegalArgumentException(Operaciones.HISTORICO); Timestamp ya = Timestamp.from(d.reloj.ahora());
         if (jdbc.update("update asignacion set estado = 'PENDIENTE_EJECUCION', ordenada_en = ?, ordenada_por = ?, clave_operacion = ? where id = ? and estado = 'EJECUCION_NO_DISPONIBLE' and ejecuciones = 0 and asesor_id is not null", ya, quien, UUID.randomUUID().toString(), id) == 0) throw new IllegalArgumentException("Ese caso ya no está pendiente de asignar");
         Supervision.evento(jdbc, d, id, "ORDEN", "Pidió asignarlo en 21Online", quien);
     }
+    private boolean historico(String sql, Object x) { return d.historico(jdbc.queryForList(sql, Timestamp.class, x).stream().findFirst().map(Timestamp::toInstant).orElse(null)); }
     public void vuelta() { for (int i = 0; i < 20 && falta() == null && uno(); i++) { } }
 
     /** Aparta un caso para que otra copia de Salvia no lo tome. Uno que quedó a medias ya no se ordena: se verifica. */

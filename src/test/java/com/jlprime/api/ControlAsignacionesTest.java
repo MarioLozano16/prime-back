@@ -198,9 +198,10 @@ class ControlAsignacionesTest extends Base {
         assertThat(evalua("l1")).containsEntry("estado", "INFORMACION_INSUFICIENTE").containsEntry("acerto", null).containsEntry("propiedad_id", null); assertThat((String) caso("l1").get("detalle")).contains("podría ser la 700001"); assertThat(jdbc.queryForList("select * from zernio_evento").toString()).doesNotContain("millones");
         supervision.corregir((Long) caso("l1").get("id"), "700001", "Lo confirmó por teléfono", "Gerencia"); assertThat(caso("l1")).containsEntry("toca_key", "m2").containsEntry("acerto", false);
     }
-    @Test void siPideVariasSoloSeDecideCuandoSonDeLaMismaCaptadora() throws Exception {
-        propiedad("700002--656", beto); zernio("a", mensaje("Info de la propiedad 700001", ""), "secreto-de-prueba", reloj.t); zernio("b", mensaje("y de la propiedad 700002", ""), "secreto-de-prueba", reloj.t); llego("WhatsApp", "m2", null); assertThat(evalua("l1")).containsEntry("toca_key", "m2").containsEntry("acerto", true);
-        propiedad("700003--656", ana); zernio("c", mensaje("también la propiedad 700003", ""), "secreto-de-prueba", reloj.t); assertThat(evalua("l1")).containsEntry("estado", "INFORMACION_INSUFICIENTE").containsEntry("regla", "PROPIEDAD_AMBIGUA");
+    @Test void siPideVariasLeTocaALaGuardia() throws Exception {
+        propiedad("700002--656", beto); zernio("a", mensaje("Info de la propiedad 700001", ""), "secreto-de-prueba", reloj.t); llego("WhatsApp", "m2", null); assertThat(evalua("l1")).containsEntry("toca_key", "m2");
+        zernio("b", mensaje("y de la propiedad 700002", ""), "secreto-de-prueba", reloj.t.plusSeconds(60)); assertThat(evalua("l1")).as("la conversación no se ve: no se afirma").containsEntry("toca_key", "m3").containsEntry("estado", "INFORMACION_INSUFICIENTE").containsEntry("propiedad_id", null);
+        jdbc.update("truncate zernio_evento"); zernio("c", mensaje("Info de la propiedad 700001 y de la propiedad 700002", ""), "secreto-de-prueba", reloj.t); assertThat(evalua("l1")).containsEntry("toca_key", "m3").containsEntry("regla", "GUARDIA").containsEntry("acerto", false); assertThat((String) caso("l1").get("decision").toString()).contains("700001, 700002", "VARIAS_PROPIEDADES");
     }
     @Test void elAnuncioTraeSuSugerencia() throws Exception { zernio("a", mensaje("Info", ",\"metadata\":{\"referral\":{\"headline\":\"Casa en Burgos $3,000,000\",\"source_id\":\"120009\"}}"), "secreto-de-prueba", reloj.t); web.perform(get("/api/v1/asignaciones/anuncios").with(como("OFICINA", false))).andExpect(jsonPath("$[0].parece").value("700001--656")).andExpect(jsonPath("$[0].propiedad").isEmpty()); }
 
@@ -235,6 +236,26 @@ class ControlAsignacionesTest extends Base {
             jdbc.update("update asignacion set estado = 'CANCELADO' where lead_key = 's1'"); assertThat(evalua("s3")).as("una cancelada libera su lugar").containsEntry("toca_key", "m2");
         } finally { jdbc.update("update ajuste set valor = '10' where clave = 'captador_tope_dia'"); }
     }
+    @Autowired Recibidos recibidos;
+    /** WhatsApp de la oficina, reparto propio de Salvia y lo que 21Online entregó por otros canales: un solo tope y cada persona una vez. */
+    @Test void elTopeEsUnoParaTodosLosCanalesYCadaPersonaCuentaUnaVez() {
+        beto.estado = "ACTIVO"; beto.recibe = true; beto = asesores.save(beto); caro.estado = "ACTIVO"; caro.recibe = true; asesores.save(caro); Instant dia = Instant.parse("2026-12-16T06:00:00Z");
+        otro("p1", "m2", "7772220001", "2026-12-16T15:01:00Z"); otro("p2", "m2", "7772220001", "2026-12-16T15:02:00Z"); assertThat(recibidos.de(beto, true, dia, reloj.t, List.of())).as("la misma persona por dos prospectos").isEqualTo(1);
+        long id = jdbc.queryForObject("insert into piloto_caso(conversacion_id, telefono, estado, desde, creado_en) values ('w1', '5217772220002', 'ENTREGADO', now(), now()) returning id", Long.class);
+        jdbc.update("insert into piloto_canalizacion(caso_id, prueba, asesor_id, quien, motivo, nota, no_antes, creado_en, cambiado_en) values (?, 0, ?, 'Beto', ?, '', now(), now(), now())", id, beto.id, Recibidos.CAPTO); assertThat(recibidos.de(beto, true, dia, reloj.t, List.of())).as("una propuesta no gasta").isEqualTo(1);
+        jdbc.update("update piloto_canalizacion set turno_en = ?", java.sql.Timestamp.from(reloj.t)); assertThat(recibidos.de(beto, true, dia, reloj.t, List.of())).isEqualTo(2); otro("p3", "m2", "7772220002", "2026-12-16T15:03:00Z"); assertThat(recibidos.de(beto, true, dia, reloj.t, List.of())).as("WhatsApp y 21Online dicen lo mismo de él").isEqualTo(2);
+        jdbc.update("update ajuste set valor = '2' where clave = 'captador_tope_dia'"); try { Lead l = llega("7772220009", "Info de la propiedad 700001", null); assertThat(de(l)).as("el reparto propio respeta lo que ya recibió por otros canales").isEqualTo("Caro Tres"); } finally { jdbc.update("update ajuste set valor = '10' where clave = 'captador_tope_dia'"); jdbc.execute("truncate piloto_caso cascade"); }
+    }
+    /** Lo de antes del corte se queda como estaba: ni se vuelve a decidir con reglas nuevas ni se puede mandar cambiar. */
+    @Test void loAnteriorAlCorteNoSeVuelveADecidirNiSeCambia() throws Exception {
+        compara(); propiedad("700002--656", beto); zernio("a", mensaje("Info de la propiedad 700001 y de la propiedad 700002", ""), "secreto-de-prueba", reloj.t); lead("l1", "m2", null); lead("l2", "m3", "7772220002", "700001", "2026-12-16T16:00:00Z", "2026-12-16T16:00:00Z", "Nuevo", "Portal X"); supervision.revisar(); assertThat(caso("l2")).containsEntry("estado", "EJECUCION_NO_DISPONIBLE"); String antes = jdbc.queryForList("select * from asignacion order by id").toString();
+        Object era = org.springframework.test.util.ReflectionTestUtils.getField(d, "corte"); org.springframework.test.util.ReflectionTestUtils.setField(d, "corte", Instant.parse("2026-12-16T18:00:00Z"));
+        try {
+            jdbc.update("update ajuste set valor = '11' where clave = 'captador_tope_dia'"); jdbc.update("update propiedad set captador_id = ?", ana.id); assertThat(supervision.revisar()).isZero(); assertThat(jdbc.queryForList("select * from asignacion order by id").toString()).isEqualTo(antes);
+            jdbc.update("update asignacion_control set valor = 'AUTOMATICO' where clave = 'modo'"); assertThat(operaciones.relevar("l2", "m3", "m2", "x", null)).isFalse(); assertThatThrownBy(() -> operaciones.pedir(Operaciones.Tipo.ETAPA, "l2", Map.of("de", "Nuevo", "a", "Contactado"), "Dirección")).hasMessageContaining("antes de las reglas nuevas"); assertThat(jdbc.queryForObject("select count(*) from robot_operacion where objeto = 'l2'", Integer.class)).isZero();
+        } finally { org.springframework.test.util.ReflectionTestUtils.setField(d, "corte", era); jdbc.update("update ajuste set valor = '10' where clave = 'captador_tope_dia'"); }
+    }
+    @Autowired Operaciones operaciones;
     @Test void poderRecibirloNoEsLoMismoQueQueLeTocara() {
         guardia(ana, "2026-12-16"); dijo(null, null); lead("l0", "m1", "7772220001", null, "2026-12-16T15:30:00Z", "2026-12-16T15:30:00Z", "Nuevo", "WhatsApp"); evalua("l0"); lead("l1", "m1", null);
         assertThat(evalua("l1")).as("Ana estaba de guardia, pero ya llevaba uno").containsEntry("acerto", true).containsEntry("justo", false).containsEntry("toca_key", "m3").containsEntry("estado", "ASIGNACION_CORRECTA");

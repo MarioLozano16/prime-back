@@ -13,14 +13,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class Motor {
+    public static final String OTRA_PROPIEDAD = "OTRA_PROPIEDAD";
     private static final Map<String, String> OPERACION = Map.of("COMPRADOR", "Compra", "ARRENDATARIO", "Renta", "VENDEDOR", "Quiere vender", "ARRENDADOR", "Quiere dar en renta", "INVERSIONISTA", "Inversión");
     private final Repos.Leads leads; private final Repos.Asesores asesores; private final Repos.Guardias guardias;
     private final Repos.Propiedades propiedades; private final Repos.Clientes clientes; private final Repos.Eventos eventos;
-    private final Repos.Faltas faltas; private final Repos.Salidas salidas; private final Datos d; private final Relaciones relaciones;
+    private final Repos.Faltas faltas; private final Repos.Salidas salidas; private final Datos d; private final Relaciones relaciones; private final Recibidos recibidos;
 
     public Motor(Repos.Leads leads, Repos.Asesores asesores, Repos.Guardias guardias, Repos.Propiedades propiedades, Repos.Clientes clientes,
-                 Repos.Eventos eventos, Repos.Faltas faltas, Repos.Salidas salidas, Datos d, Relaciones relaciones) {
-        this.relaciones = relaciones;
+                 Repos.Eventos eventos, Repos.Faltas faltas, Repos.Salidas salidas, Datos d, Relaciones relaciones, Recibidos recibidos) {
+        this.recibidos = recibidos; this.relaciones = relaciones;
         this.leads = leads; this.asesores = asesores; this.guardias = guardias; this.propiedades = propiedades;
         this.clientes = clientes; this.eventos = eventos; this.faltas = faltas; this.salidas = salidas; this.d = d;
     }
@@ -54,6 +55,7 @@ public class Motor {
             case DIRECCION -> direccion(l, "INVERSIONISTA", "Un inversionista espera a dirección");
             case ESPERAR -> { if (x.incidencias().contains("AVISAR_OFICINA")) d.alertaDeHoy(l, "TARDE_OFICINA", "Llegó un cliente después de la guardia: pueden asignarlo hoy; si no, mañana le toca a la guardia", true); }      // después de las 17:45 espera a la guardia de mañana
             case ASIGNAR -> {
+                if (x.incidencias().contains("TOPE_CAPTADOR")) propiedades.findById(l.propiedadId).ifPresent(p -> d.avisaTope(asesores.findById(p.captadorId).orElse(null), p.clave));
                 Asesor a = asesores.findById(x.asesorId()).orElseThrow(); dar(l, a, x.regla(), d.numero(x.regla().equals(Decisor.CAPTADOR) ? "captador_minutos" : "guardia_minutos"));
                 boolean deNoche = listas != null && l.llegoEn.isBefore(t.toLocalDate().atTime(Horario.ABRE).atZone(Horario.ZONA).toInstant());
                 if (deNoche && List.of(Decisor.GUARDIA, Decisor.MENOS).contains(x.regla())) listas.computeIfAbsent(a.id, k -> new ArrayList<>()).add(l);
@@ -72,13 +74,15 @@ public class Motor {
     }
     private Hechos hechos(Lead l, ZonedDateTime t, Relacion previa, Set<Long> pasaron) {
         Propiedad p = l.propiedadId == null ? null : propiedades.findById(l.propiedadId).orElseThrow(); boolean prueba = prueba(l);
-        Interes i = p == null ? Interes.NADA : new Interes(Casa.PROPIA, p.clave, p.estado, p.captadorId == null ? null : asesores.findById(p.captadorId).map(a -> persona(l, a)).orElse(null), null);
+        List<String> otras = p == null ? List.of() : otras(l); Interes i = p == null ? Interes.NADA : !otras.isEmpty() ? new Interes(Casa.VARIAS, p.clave + ", " + String.join(", ", otras), null, null, null) : new Interes(Casa.PROPIA, p.clave, p.estado, p.captadorId == null ? null : asesores.findById(p.captadorId).map(a -> persona(l, a)).orElse(null), null);
         return new Hechos(Horario.guardias(t), l.tipo.equals("INVERSIONISTA") ? Solicitud.DIRECCION : l.tipo.equals("VENDEDOR") || l.tipo.equals("ARRENDADOR") ? Solicitud.OFRECE : Solicitud.NORMAL, previa, i, pasaron, prueba || d.calendarioCargado(false),
                 () -> guardias.findByFechaOrderByInicioAscIdAsc(t.toLocalDate()).stream().filter(g -> !t.toLocalTime().isBefore(g.inicio) && t.toLocalTime().isBefore(g.fin)).map(g -> g.asesorId).distinct().map(id -> persona(l, asesores.findById(id).orElseThrow())).toList(),
                 () -> asesores.findAll().stream().filter(a -> a.prueba == prueba).map(a -> persona(l, a)).toList(), List.of());
     }
+    /** Las que pidió además de la primera, en orden. */
+    public List<String> otras(Lead l) { return eventos.findByLeadIdOrderByIdAsc(l.id).stream().filter(e -> e.tipo.equals(OTRA_PROPIEDAD)).map(e -> e.detalle).distinct().toList(); }
     private Persona persona(Lead l, Asesor a) {
-        Instant hoy = d.reloj.hoy(); return new Persona(a.id, a.externoId, a.nombre, recibe(l, a), a.recibe && !a.estado.equals("APAGADO"), a.estado.equals("PAUSA") ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : d.ausente(a.id) ? "Está ausente o no participa en el reparto" : "No recibe clientes en Salvia", "Verificada en Salvia", eventos.comoCaptador(a.id, hoy), eventos.recibidos(a.id, hoy), leads.abiertosDe(a.id), a.ultimoEn);
+        Instant hoy = d.reloj.hoy(); String t = clientes.findById(l.clienteId).orElseThrow().telefono; List<String> yo = List.of(t == null || t.isBlank() ? "lead:" + l.id : t); return new Persona(a.id, a.externoId, a.nombre, recibe(l, a), a.recibe && !a.estado.equals("APAGADO"), a.estado.equals("PAUSA") ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : d.ausente(a.id) ? "Está ausente o no participa en el reparto" : "No recibe clientes en Salvia", "Verificada en Salvia", recibidos.de(a, true, hoy, d.reloj.ahora(), yo), recibidos.de(a, false, hoy, d.reloj.ahora(), yo), leads.abiertosDe(a.id), a.ultimoEn);
     }
     /** Quién lo atendía antes de este caso: aquí, en 21Online o, si 21Online no conoce el teléfono, en la lista que cargó la oficina. */
     private Relacion relacion(Lead l, Set<Long> pasaron) {
@@ -136,7 +140,7 @@ public class Motor {
                 "Nuevo cliente: " + c.nombre + ". " + que + nota + ". Tienes " + l.plazoMin + " minutos para aceptarlo.", botones(l));
     }
     private String interes(Lead l, int largo) {
-        String t = l.propiedadId != null ? propiedades.findById(l.propiedadId).map(p -> p.clave + " · " + p.titulo).orElse("") : l.origen != null ? l.origen.replaceAll("\\s+", " ") : "Consulta general";
+        String t = l.propiedadId != null ? propiedades.findById(l.propiedadId).map(p -> p.clave + " · " + p.titulo + (otras(l).isEmpty() ? "" : ". También le interesa " + String.join(", ", otras(l)))).orElse("") : l.origen != null ? l.origen.replaceAll("\\s+", " ") : "Consulta general";
         return t.length() <= largo ? t : t.substring(0, largo - 1) + "…";
     }
     /** Al tocar «Acepto»: quién es, por qué casa pregunta, qué escribió y dónde contestarle. */

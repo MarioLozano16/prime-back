@@ -122,10 +122,11 @@ public class Coordinador {
     boolean permitido(Lead l, Cliente c) {
         return (c.ultimoCanal.equals("WHATSAPP") || redes.responde()) && (c.prueba || d.botActivo()) && !l.botPausado && !c.baja && !l.cerrado() && !hablaPersona(c.id);
     }
-    /** Se queda la primera propiedad; al captador de la segunda solo se le avisa. */
+    /** Todas quedan en su historia. Si pide otra antes de tener asesor, lo suyo es de la guardia; si ya lo tiene, no cambia y al captador de la otra solo se le avisa. */
     public void ligar(Lead l, Propiedad p) {
         if (l.propiedadId == null) { l.propiedadId = p.id; return; }
-        if (p.id.equals(l.propiedadId) || p.captadorId == null || p.captadorId.equals(l.asesorId)) return;
+        if (p.id.equals(l.propiedadId) || motor.otras(l).contains(p.clave)) return; d.evento(l, Motor.OTRA_PROPIEDAD, p.clave, "cliente");
+        if (l.asesorId == null || p.captadorId == null || p.captadorId.equals(l.asesorId)) return;
         d.alAsesor(l, asesores.findById(p.captadorId).orElseThrow(), "INFORMATIVO", "aviso_segunda_propiedad", List.of(p.clave), "Un cliente que ya tiene asesor preguntó también por " + p.clave + ".", Map.of());
     }
     public void baja(Lead l, Cliente c) {

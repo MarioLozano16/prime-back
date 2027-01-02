@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.time.*;
 import java.time.format.TextStyle;
 import java.util.*;
-import java.util.regex.Pattern;
+import java.util.regex.*;
 import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -45,6 +45,7 @@ public class Conversador {
         - En cuanto diga que una propiedad le interesa, le gustó o la quiere ver, regístralo con confirmar_interes o reaccionar. Que tú la hayas propuesto no es interés.
         - Si no hay opciones, primero ofrece una alternativa: subir el presupuesto, otra zona u otro tipo. Entrega por SIN_INVENTARIO solo si no la acepta. Nunca entregues en el mismo mensaje en que mandas propiedades.
         - Si pide una persona, entrega de inmediato, sin completar datos ni rondas. Si ya_tiene_asesor es verdadero, di que registraste su solicitud para que su asesor le dé seguimiento, sin dar su nombre.
+        - Si pide una más barata o más económica, usa recomendar enseguida, sin preguntar nada antes: el sistema ya sabe contra cuál comparar y solo elige entre las que cuestan menos.
         - Si nombra una propiedad, calle o edificio, usa buscar_por_nombre. Nunca digas que no hay algo sin haberlo buscado así y con recomendar.
         - Si las opciones vienen como adaptables, no son lo que pidió: dilo con claridad y nunca las presentes como si lo fueran.
         - nombre_en_whatsapp es como aparece su contacto. Puedes dirigirte así una vez, con naturalidad; si te da otro nombre, usa y registra ese.
@@ -231,17 +232,34 @@ public class Conversador {
         if (mesa.ronda > 0) return Map.of("nota", "Ya están elegidas en esta respuesta");
         Map<String, Object> p = perfil(c.id()); int van = rondas(opciones);
         if (van >= Recomendador.RONDAS) { nota(c.id(), "TRES_RONDAS", "Se alcanzó el máximo de rondas"); throw new IllegalArgumentException("Ya van 3 rondas: no hay una cuarta. Usa entregar con motivo TRES_RONDAS"); }
+        Propiedad cara = MAS_BARATA.matcher(mesa.dijo).find() ? referencia(c, mesa, p, opciones) : null; boolean zonaDeElla = cara != null && Recomendador.lista(p.get("zonas")).isEmpty();
+        if (cara != null) { p = new LinkedHashMap<>(p); p.putIfAbsent("operacion", cara.operacion); if (!cara.tipo.isBlank()) p.putIfAbsent("tipo_inmueble", cara.tipo); if (zonaDeElla) p.put("zonas", List.of(Recomendador.lugar(cara))); }
         if (p.get("operacion") == null) throw new IllegalArgumentException("Falta saber si busca comprar o rentar");
         if (p.get("presupuesto") == null && !Boolean.TRUE.equals(p.get("sin_maximo")) && !"COMERCIAL".equals(Busqueda.familia((String) p.get("tipo_inmueble"))) && Recomendador.lista(p.get("zonas")).isEmpty()) throw new IllegalArgumentException("Falta la zona o el presupuesto: pregunta uno de los dos");
         var vistas = new HashSet<Long>(); opciones.forEach(o -> vistas.add(((Number) o.get("propiedad_id")).longValue()));
-        var e = recomendador.elegir(p, vistas); int n = e.propiedades().size(); var r = new LinkedHashMap<String, Object>();
+        if (cara != null) vistas.add(cara.id); var primera = recomendador.elegir(p, vistas, cara); if (zonaDeElla && primera.propiedades().isEmpty()) { p.remove("zonas"); primera = recomendador.elegir(p, vistas, cara); }
+        var e = primera; int n = e.propiedades().size(); var r = new LinkedHashMap<String, Object>();
         mesa.opciones.removeIf(x -> e.propiedades().stream().anyMatch(y -> y.id.equals(x.id))); mesa.seleccion.addAll(e.propiedades()); if (n > 0) mesa.ronda = van + 1;
         r.put("opciones", e.propiedades().stream().map(this::ficha).toList()); r.put("cuantas", n); r.put("ronda", van + 1);
         if (n > 0 && n < Recomendador.POR_RONDA) r.put("nota", "Son todas las que cumplen: preséntalas sin decir que faltan ni ofrecer ampliar." + (ampliar(p, e).isEmpty() ? "" : " Solo si después ninguna le convence:" + ampliar(p, e)));
         if (e.adaptables() && !e.propiedades().isEmpty()) r.put("adaptables", "No hay «" + p.get("tipo_inmueble") + "» como tal. El anuncio de estas solo dice que podrían adaptarse: acláralo en «mensaje»");
         if (n == 0) r.put("nota", "No hay ninguna que cumpla. No inventes." + ampliar(p, e) + " También puedes preguntar qué requisito es flexible o entregar a un asesor para buscar en la red.");
+        if (cara != null) { r.put("mas_baratas_que", Map.of("clave", Recomendador.clave(cara), "precio", Recomendador.precio(cara))); if (n == 0) r.put("nota", "No hay otra más barata que la " + Recomendador.clave(cara) + " (" + Recomendador.precio(cara) + ") con lo que pidió: dilo así." + ampliar(p, e) + " Ofrece cambiar un solo criterio."); }
         if (e.propiedades().isEmpty()) nota(c.id(), "SIN_INVENTARIO", "Nada cumple el perfil"); return r;
     }
+    private static final Pattern MAS_BARATA = Pattern.compile("\\b(mas|algo|otra|opcion(es)?|una?) (mas )?(barat|economic|accesible)|\\bmenos (car|precio)|\\bmenor precio|\\bbaje de precio"), LA_NUMERO = Pattern.compile("\\b(?:la|el|opcion|numero) (?:numero |opcion )?(\\d{1,2})\\b");
+    /** Contra cuál compara «una más barata»: la que nombró, la que le gustó, la menos cara de las últimas que vio o la del anuncio por el que llegó. */
+    private Propiedad referencia(Piloto.Caso c, Mesa mesa, Map<String, Object> p, List<Map<String, Object>> opciones) {
+        var vale = new ArrayList<Propiedad>(); Matcher m = LA_NUMERO.matcher(mesa.dijo); int orden = mesa.dijo.contains("primera") ? 1 : mesa.dijo.contains("segunda") ? 2 : mesa.dijo.contains("tercera") ? 3 : 0, van = rondas(opciones), dicha = m.find() ? Integer.parseInt(m.group(1)) : 0;
+        Optional.ofNullable(Lectura.de(mesa.dijo).clave()).flatMap(propiedades::porClave).ifPresent(vale::add);
+        for (var o : opciones) if (((Number) o.get("numero")).intValue() == dicha || orden > 0 && ((Number) o.get("ronda")).intValue() == van && ((Number) o.get("lugar")).intValue() == orden) vale.add(de(o));
+        Recomendador.lista(p.get("confirmadas")).reversed().forEach(k -> propiedades.porClave(k).ifPresent(vale::add));
+        opciones.stream().filter(o -> "FAVORITA".equals(o.get("estado"))).map(this::de).forEach(vale::add);
+        opciones.stream().filter(o -> ((Number) o.get("ronda")).intValue() == van).map(this::de).filter(x -> x.precio != null).sorted(Comparator.comparing(x -> x.precio)).forEach(vale::add);
+        if (c.origen() != null) Optional.ofNullable(Lectura.de(String.join(" ", c.origen().values().stream().map(String::valueOf).toList())).clave()).flatMap(propiedades::porClave).ifPresent(vale::add);
+        return vale.stream().filter(x -> !x.prueba && x.precio != null && !x.precioOculto).findFirst().orElse(null);
+    }
+    private Propiedad de(Map<String, Object> opcion) { return propiedades.findById(((Number) opcion.get("propiedad_id")).longValue()).orElseThrow(); }
     private static String ampliar(Map<String, Object> p, Recomendador.Eleccion e) {
         return (e.enOtrasZonas() > 0 ? " En otras zonas hay " + e.enOtrasZonas() + ": pregunta si le interesan." : "") + (e.arriba() > 0 ? " Arriba de su presupuesto hay " + e.arriba() + ", desde $" + Recomendador.cifra(e.desde()) + ": pregunta si subiría o si no tiene un máximo." : "") + (e.porAdaptar() > 0 ? " Hay " + e.porAdaptar() + " que no son «" + p.get("tipo_inmueble") + "» pero su anuncio dice que podrían adaptarse: pregunta si quiere verlas (acepta_adaptables)." : "");
     }

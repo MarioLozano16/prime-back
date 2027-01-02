@@ -24,6 +24,7 @@ record Plantilla(String nombre, String texto, List<String> ejemplo, List<String>
             new Plantilla("advertencia_faltas", "Llevas {{1}} faltas hoy. Con la siguiente quedas en pausa el resto del día." + FIRMA, List.of("2"), List.of()),
             new Plantilla("resumen_cliente", "Resumen de tu cliente {{1}}:\n{{2}}" + FIRMA, List.of("Ana Prueba", "Busca casa en venta en Sumiya, hasta 5 millones"), List.of()),
             new Plantilla("aviso_segunda_propiedad", "Un cliente que ya tiene asesor preguntó también por tu propiedad {{1}}. Lo atiende su mismo asesor." + FIRMA, List.of("ABC-01"), List.of()),
+            new Plantilla("aviso_tope_captador", "Hoy ya recibiste {{1}} clientes por tus propiedades, que es el máximo del día. Un cliente que preguntó por la {{2}} pasa a la guardia." + FIRMA, List.of("10", "ABC-01"), List.of()),
             new Plantilla("cita_propuesta", "Le proponemos visitar el {{1}}. Lugar: {{2}}. ¿Le queda bien?" + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of("Sí, confirmo", "No puedo")),
             new Plantilla("cita_confirmada", "Su visita quedó confirmada: {{1}}. Lugar: {{2}}." + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of()),
             new Plantilla("cita_recordatorio", "Le recordamos su visita: {{1}}. Lugar: {{2}}." + FIRMA, List.of("sábado 10 de enero, 11:00", "Oficina de JL Prime"), List.of()),

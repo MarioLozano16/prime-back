@@ -28,9 +28,14 @@ public class Operaciones {
     String falta(String operacion) { return destino.falta() != null ? destino.falta() : sinPermiso(operacion); }
     private String sinPermiso(String operacion) { return control.detenido() ? "Está puesto el paro de emergencia" : control.activo("pausa") ? "El robot está en pausa" : !control.ejecuta() ? "El robot no está en un modo que escriba" : !(operacion.equals("REASIGNAR") ? !control.valor("autorizacion").equals("-") : control.autoriza(operacion)) ? "El permiso escrito no cubre esta operación" : null; }
 
+    static final String HISTORICO = "Este prospecto llegó antes de las reglas nuevas: Salvia lo conserva como está";
+    private static final Set<Tipo> DEL_PROSPECTO = EnumSet.of(Tipo.REASIGNAR, Tipo.TRANSFERIR, Tipo.ETAPA);
+    /** Solo si consta que entró antes del corte. El que no está en la copia lo vuelve a revisar el robot antes de tocarlo. */
+    boolean antiguo(String lead) { return jdbc.queryForList("select (datos->>'OriginalEntryTimestamp')::timestamptz from espejo21 where tipo = 'Lead' and llave = ? and datos->>'OriginalEntryTimestamp' is not null", Timestamp.class, lead).stream().anyMatch(t -> d.historico(t.toInstant())); }
     /** Repetir el pedido no lo duplica. Devuelve si quedó como SIMULADA o PENDIENTE. Si solo falta que el robot se conecte, se guarda y espera. */
     public String pedir(Tipo tipo, String objeto, Map<String, ?> datos, String quien) {
         if (objeto == null || objeto.isBlank()) throw new IllegalArgumentException("Falta decir de qué prospecto, cita o fecha se trata"); var x = new TreeMap<String, Object>(datos); String que = describe(new Orden(0, tipo, objeto, x, "", null)), falta = sinPermiso(tipo.name()), espera = destino.falta(), estado = falta == null ? "PENDIENTE" : "SIMULADA";
+        if (DEL_PROSPECTO.contains(tipo) && antiguo(objeto)) throw new IllegalArgumentException(HISTORICO);
         jdbc.update("insert into robot_operacion(tipo, objeto, datos, huella, estado, detalle, quien, en) values (?, ?, ?::jsonb, ?, ?, ?, ?, ?) on conflict do nothing", tipo.name(), objeto, json.writeValueAsString(x), tipo + "|" + objeto + "|" + json.writeValueAsString(x), estado, falta == null ? espera == null ? que : que + ". Espera al robot: " + espera : que + ". No se cambió nada: " + falta, quien, ts(d.reloj.ahora())); return estado;
     }
     /**
@@ -38,7 +43,7 @@ public class Operaciones {
      * Verdadero mientras el robot lo tenga en sus manos; si es falso, le toca a una persona. Con «Corregir con aprobación» el robot no lo pide solo.
      */
     public boolean relevar(String lead, String de, String a, String vuelta, Long entrega) {
-        if (lead == null || lead.isBlank() || a == null || control.valor("modo").equals("APROBACION") || control.valor("modo").equals("DESACTIVADO")) return false; boolean puede = falta(Tipo.REASIGNAR.name()) == null;
+        if (lead == null || lead.isBlank() || a == null || control.valor("modo").equals("APROBACION") || control.valor("modo").equals("DESACTIVADO") || antiguo(lead)) return false; boolean puede = falta(Tipo.REASIGNAR.name()) == null;
         var x = new TreeMap<String, Object>(); x.put("de", de == null ? "" : de); x.put("a", a); x.put("vuelta", vuelta); if (entrega != null) x.put("entrega", entrega);
         if (jdbc.queryForObject("select count(*) from robot_operacion where tipo = 'REASIGNAR' and objeto = ? and datos->>'vuelta' = ? and datos->>'a' = ? and (estado <> 'SIMULADA' or not ?)", Integer.class, lead, vuelta, a, puede) == 0) pedir(Tipo.REASIGNAR, lead, x, Robot.QUIEN);
         return puede && jdbc.queryForObject("select count(*) from robot_operacion where tipo = 'REASIGNAR' and objeto = ? and datos->>'vuelta' = ? and estado in ('PENDIENTE','EJECUTANDO','VERIFICANDO')", Integer.class, lead, vuelta) > 0;

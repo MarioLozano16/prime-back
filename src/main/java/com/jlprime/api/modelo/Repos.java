@@ -56,8 +56,6 @@ public interface Repos {
         List<LeadEvento> findByLeadIdOrderByIdAsc(Long lead);
         @Query("select e.asesorId from LeadEvento e where e.leadId = ?1 and e.tipo = 'ASIGNADO' and e.id > coalesce((select max(r.id) from LeadEvento r where r.leadId = ?1 and r.tipo = 'AL_REPARTO'), 0)")
         List<Long> yaPasaron(Long lead);
-        @Query("select count(e) from LeadEvento e where e.asesorId = ?1 and e.tipo = 'ASIGNADO' and e.en >= ?2") long recibidos(Long asesor, Instant desde);
-        @Query("select count(e) from LeadEvento e where e.asesorId = ?1 and e.tipo = 'ASIGNADO' and e.detalle like 'CAPTADOR%' and e.en >= ?2") long comoCaptador(Long asesor, Instant desde);
     }
     interface Faltas extends JpaRepository<Falta, Long> {
         List<Falta> findByAsesorIdAndFechaAndQuitadaFalseOrderByIdAsc(Long a, LocalDate f); List<Falta> findByFechaAndQuitadaFalseOrderByIdAsc(LocalDate f);

@@ -9,7 +9,7 @@ import java.util.function.Supplier;
  * No lee la base, no avisa y no asigna: con los mismos hechos siempre contesta lo mismo.
  */
 public final class Decisor {
-    public static final String VERSION = "2026-12-31";
+    public static final String VERSION = "2027-01-02";
     private Decisor() { }
 
     /** ESPERAR: le toca al siguiente turno. REVISAR: faltan datos y adivinar sería peor. */
@@ -23,7 +23,7 @@ public final class Decisor {
     public enum Lazo { NINGUNO, VIGENTE, VENCIDO, INSUFICIENTE }
     /** firme: es de este mismo caso, así que vale aunque ya se le haya ofrecido a otros. */
     public record Relacion(Lazo lazo, Persona quien, boolean firme, String evidencia, List<String> otras) { public static final Relacion NADA = new Relacion(Lazo.NINGUNO, null, false, null, List.of()); }
-    public enum Casa { NINGUNA, PROPIA, EXTERNA, DESCONOCIDA, AMBIGUA }
+    public enum Casa { NINGUNA, PROPIA, EXTERNA, DESCONOCIDA, AMBIGUA, VARIAS }
     public record Interes(Casa que, String clave, String estado, Persona captador, String evidencia) { public static final Interes NADA = new Interes(Casa.NINGUNA, null, null, null, null); }
     public enum Solicitud { NORMAL, OFRECE, DIRECCION }
     /** turno y equipo se piden solo si hacen falta. equipo = null: no se sabe quiénes participan en el reparto por carga. */
@@ -67,6 +67,7 @@ public final class Decisor {
                 case NINGUNA -> paso("No ha confirmado interés en una propiedad: las que solo se le mostraron no cuentan");
                 case EXTERNA -> paso("La " + k + " es de otra oficina: va con la guardia");
                 case AMBIGUA -> { faltan.add(i.evidencia); return sin(Que.REVISAR, "PROPIEDAD_AMBIGUA", "Oficina", "No está claro cuál propiedad le interesa"); }
+                case VARIAS -> { paso("Confirmó interés en varias propiedades: " + k + ". Siendo cliente nuevo, va con la guardia"); incidencias.add("VARIAS_PROPIEDADES"); }
                 case DESCONOCIDA -> { faltan.add("La clave " + k + " no está en el inventario de Salvia"); return sin(Que.REVISAR, "PROPIEDAD_DESCONOCIDA", "Oficina", "La propiedad que pidió no está en el inventario"); }
                 case PROPIA -> {
                     if (i.evidencia != null) paso(i.evidencia); Persona c = i.captador;

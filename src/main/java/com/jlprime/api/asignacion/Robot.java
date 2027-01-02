@@ -64,7 +64,7 @@ public class Robot {
     /** Solo con una lectura reciente de 21Online, y solo lo que llegó después de encender el modo: nunca corrige lo acumulado. */
     private List<Map<String, Object>> claros(int n) {
         Instant ya = d.reloj.ahora(); if (jdbc.queryForObject("select count(*) from espejo21_estado where tipo = 'Lead' and bien_en >= ?", Integer.class, Timestamp.from(ya.minus(Campana.SIN_LECTURA))) == 0) return List.of();
-        return jdbc.queryForList(CLAROS + "order by a.id limit " + n, Timestamp.from(desde()), Timestamp.from(ya.minus(FRESCO)));
+        return jdbc.queryForList(CLAROS + "order by a.id limit " + n, Timestamp.from(desde()), Timestamp.from(ya.minus(FRESCO).isBefore(d.corte()) ? d.corte() : ya.minus(FRESCO)));
     }
 
     public Map<String, Object> ver() {

@@ -31,6 +31,10 @@ class DecisorTest {
     @Test void propiedadAmbiguaDesconocidaOExterna() {
         assertThat(decidir(h(Relacion.NADA, new Interes(Casa.AMBIGUA, null, null, null, "dos"), CARO), R).que()).isEqualTo(Que.REVISAR); assertThat(decidir(h(Relacion.NADA, new Interes(Casa.DESCONOCIDA, "9", null, null, null), CARO), R).que()).isEqualTo(Que.REVISAR); assertThat(decidir(h(Relacion.NADA, new Interes(Casa.EXTERNA, "9", null, null, null), CARO), R).quien()).isEqualTo("Caro");
     }
+    @Test void variasPropiedadesVanALaGuardiaSalvoQueYaTengaAsesor() {
+        Interes varias = new Interes(Casa.VARIAS, "1, 2", null, null, null); assertThat(decidir(h(Relacion.NADA, varias, CARO), ESTRICTAS)).satisfies(d -> { assertThat(d.regla()).isEqualTo(GUARDIA); assertThat(d.quien()).isEqualTo("Caro"); assertThat(d.certeza()).isEqualTo(Certeza.ALTA); });
+        assertThat(decidir(h(suya(ANA), varias, CARO), R).quien()).isEqualTo("Ana"); assertThat(decidir(h(true, Solicitud.DIRECCION, Relacion.NADA, varias, Set.of(), List.of(CARO), null), R).que()).isEqualTo(Que.DIRECCION);
+    }
     @Test void sinCaptadorVisibleSoloSeRevisaAlSupervisar() { assertThat(decidir(h(Relacion.NADA, casa(null), CARO), R).quien()).isEqualTo("Caro"); assertThat(decidir(h(Relacion.NADA, casa(null), CARO), ESTRICTAS).regla()).isEqualTo("CAPTADOR_NO_VISIBLE"); }
     @Test void quienOfreceSuCasaVaALaGuardiaAunqueNombreUnaPropiedad() { assertThat(decidir(h(true, Solicitud.OFRECE, Relacion.NADA, casa(BETO), Set.of(), List.of(CARO), null), R).quien()).isEqualTo("Caro"); }
     @Test void direccionVaPrimero() { assertThat(decidir(h(true, Solicitud.DIRECCION, suya(ANA), casa(BETO), Set.of(), List.of(CARO), null), R).que()).isEqualTo(Que.DIRECCION); }

@@ -33,12 +33,14 @@ public class Recomendador {
     @SuppressWarnings("unchecked") static List<String> lista(Object o) { return o instanceof List<?> l ? (List<String>) l : o == null ? List.of() : List.of(o.toString()); }
 
     /** Hasta tres. El máximo del cliente se respeta; solo con su permiso se sube hasta 10 %. */
-    public Eleccion elegir(Map<String, Object> q, Set<Long> vistas) {
+    public Eleccion elegir(Map<String, Object> q, Set<Long> vistas) { return elegir(q, vistas, null); }
+    /** menosQue: solo lo que cuesta menos que esa, en su misma moneda. El máximo del cliente sigue mandando. */
+    public Eleccion elegir(Map<String, Object> q, Set<Long> vistas, Propiedad menosQue) {
         BigDecimal tope = numero(q.get("presupuesto")), max = tope == null ? BigDecimal.valueOf(1_000_000_000_000L) : Boolean.TRUE.equals(q.get("acepta_exceder")) ? tope.multiply(new BigDecimal("1.1")) : tope;
         String moneda = String.valueOf(q.getOrDefault("moneda", "MXN")), tipo = q.get("tipo_inmueble") == null ? null : q.get("tipo_inmueble").toString();
         List<String> zonas = lista(q.get("zonas")).stream().map(Busqueda::zona).toList(), no = lista(q.get("descarta")).stream().map(Lectura::plano).toList(), gustos = Stream.concat(lista(q.get("indispensables")).stream(), lista(q.get("deseables")).stream()).map(Lectura::plano).toList();
         List<Propiedad> candidatas = propiedades.opciones(q.get("operacion").toString(), BigDecimal.ZERO, BigDecimal.valueOf(1_000_000_000_000L), false, PageRequest.of(0, 500)).stream()
-            .filter(p -> impedimento(p) == null && !vistas.contains(p.id) && (tope == null || p.moneda.equals(moneda)))
+            .filter(p -> impedimento(p) == null && !vistas.contains(p.id) && (tope == null || p.moneda.equals(moneda)) && (menosQue == null || p.moneda.equals(menosQue.moneda) && p.precio.compareTo(menosQue.precio) < 0))
             .filter(p -> cabe(q.get("recamaras"), p.recamaras == null ? null : BigDecimal.valueOf(p.recamaras)) && cabe(q.get("banos"), p.banos) && cabe(q.get("superficie_m2"), p.superficieM2) && cajones(q.get("estacionamientos"), p))
             .filter(p -> no.stream().noneMatch(x -> x.length() > 3 && Lectura.plano(p.titulo + " " + p.zona).contains(x))).toList();
         // Si hay lo que pide, no se mezcla con lo que solo podría adaptarse.

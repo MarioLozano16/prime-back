@@ -25,13 +25,20 @@ class AmbienteTest extends Base {
     }
 
     @Test void cadaFechaTieneSuTemaYRegresaSola() {
-        String[][] son = {{"2027-01-01", "anio_nuevo"}, {"2027-01-04", "anio_nuevo"}, {"2027-01-05", "reyes"}, {"2027-01-07", "normal"}, {"2027-02-14", "san_valentin"}, {"2027-03-08", "mujer"}, {"2027-03-20", "primavera"},
+        String[][] son = {{"2027-01-01", "anio_nuevo"}, {"2027-01-04", "anio_nuevo"}, {"2027-01-05", "reyes"}, {"2027-01-07", "inicio_anio"}, {"2027-02-01", "normal"}, {"2027-02-05", "constitucion"}, {"2027-02-24", "bandera"}, {"2028-02-29", "normal"}, {"2027-03-18", "normal"}, {"2027-05-01", "trabajo"}, {"2027-02-14", "san_valentin"}, {"2027-03-08", "mujer"}, {"2027-03-20", "primavera"},
             {"2027-03-21", "semana_santa"}, {"2027-03-28", "semana_santa"}, {"2027-03-29", "primavera"}, {"2027-04-30", "nino"}, {"2027-05-10", "madres"}, {"2027-05-15", "maestro"}, {"2027-06-20", "padre"}, {"2027-06-21", "normal"}, {"2027-07-15", "verano"},
-            {"2027-09-16", "patrias"}, {"2027-10-15", "otono"}, {"2027-10-29", "otono"}, {"2027-10-31", "muertos"}, {"2027-11-02", "muertos"}, {"2027-11-20", "revolucion"}, {"2027-12-24", "navidad"}, {"2027-12-31", "fin_de_anio"}, {"2028-01-01", "anio_nuevo"}, {"2028-04-16", "semana_santa"}, {"2028-06-18", "padre"}};
+            {"2027-09-01", "patrias"}, {"2027-09-15", "independencia"}, {"2027-09-16", "independencia"}, {"2027-09-17", "patrias"}, {"2027-10-15", "otono"}, {"2027-10-29", "otono"}, {"2027-10-31", "muertos"}, {"2027-11-02", "muertos"}, {"2027-11-20", "revolucion"}, {"2027-11-25", "cierre_anio"}, {"2027-12-15", "navidad"}, {"2027-12-16", "posadas"}, {"2027-12-24", "navidad"}, {"2027-12-31", "fin_de_anio"}, {"2028-01-01", "anio_nuevo"}, {"2028-04-16", "semana_santa"}, {"2028-06-18", "padre"}};
         for (String[] x : son) assertThat(tema(x[0])).as(x[0]).isEqualTo(x[1]);
         a("2027-01-01T00:00"); assertThat(ambiente.hoy().titulo()).isEqualTo("¡Feliz Año Nuevo 2027!"); assertThat(ambiente.hoy().mensaje()).isEqualTo("CENTURY 21 JL Prime les desea un excelente 2027."); assertThat(ambiente.hoy().hasta()).isEqualTo("2027-01-04");
         a("2026-12-31T23:59"); assertThat(ambiente.hoy().tema()).as("cambia a medianoche de México").isEqualTo("fin_de_anio");
         assertThat(Horario.cerrado(LocalDate.parse("2027-03-26"))).as("un tema no cierra la oficina").isFalse();
+    }
+    @Test void elCalendarioCubreCadaDiaDelAnio() throws Exception {
+        for (int y = 2027; y <= 2040; y++) { var dias = ambiente.anio(y); assertThat(dias).hasSize(Year.of(y).length()).allSatisfy(x -> assertThat(x.tema()).isNotBlank()); assertThat(dias).filteredOn(x -> x.tema().equals("padre")).hasSize(3); assertThat(dias).filteredOn(x -> x.tema().equals("semana_santa")).as("" + y).hasSize(8); }
+        pone(0, AUTO.formatted("", "{'nombre':'Aniversario','tema':'aniversario','desde':'2028-02-29','hasta':'2028-02-29','prioridad':80,'activo':true}"), "DIRECCION").andExpect(status().isOk());
+        web.perform(get("/api/v1/televisiones/ambiente/2028").with(TelevisoresTest.como(TelevisoresTest.usuario("DIRECCION", false)))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(366)).andExpect(jsonPath("$[59].titulo").value("Aniversario")).andExpect(jsonPath("$[60].tema").value("normal"));
+        web.perform(get("/api/v1/televisiones/ambiente/1").with(TelevisoresTest.como(TelevisoresTest.usuario("DIRECCION", false)))).andExpect(status().is4xxClientError());
+        web.perform(get("/api/v1/televisiones/ambiente/2028").with(TelevisoresTest.como(TelevisoresTest.usuario("ASESOR", false)))).andExpect(status().isForbidden());
     }
     @Test void direccionDecideYElOrdenEsSiempreElMismo() throws Exception {
         a("2027-10-31T12:00"); String dos = "{'nombre':'Zeta','tema':'meta','desde':'2027-10-31','hasta':'2027-10-31','prioridad':70,'activo':true},{'nombre':'Alfa','tema':'aniversario','desde':'2027-10-31','hasta':'2027-10-31','prioridad':70,'activo':true}";

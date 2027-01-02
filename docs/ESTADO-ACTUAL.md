@@ -1,11 +1,11 @@
 # Estado actual
 
-1 de enero de 2027.
+2 de enero de 2027.
 
 - La API oficial es la única fuente de 21Online. La anterior solo corre si alguien enciende `C21_LEGACY_ENABLED`.
 - Robot de 21Online: en su propio servidor (Contabo, 9 USD al mes), conectado a Salvia sin puertos abiertos. Se recupera solo si se cae o si el servidor reinicia (probado el 31-dic-2026). Todavía no entra a 21Online: falta la cuenta y la IP autorizada. No corrige nada mientras dure la supervisión (13-ene-2027). Se va a mudar a un servidor en Ciudad de México. Ver `ROBOT.md`.
 - Instagram, Messenger y formularios de Meta: se leen por Zernio cada 2 minutos, sin contestar. Entran al mismo reparto, plazos, relevo y fichas que WhatsApp. Se ven en Control de asignaciones › Canales.
-- Televisión de la oficina (`/tv`): prospectos en tiempo real con su estado, tablero, guardia, cierres y captaciones, con temas por temporada que se administran en Gestión de televisiones. Ver `TELEVISION.md`.
+- Televisión de la oficina (`/tv`): prospectos en tiempo real con su estado, tablero, guardia, cierres y captaciones, con un ambiente para cada día del año que se administra en Gestión de televisiones. Ver `TELEVISION.md`.
 - Guardias de enero 2027: capturadas también en 21Online. Febrero en adelante hay que capturarlo allá.
 
 - API: `https://jlprime-api.onrender.com` (plan `0.5c-512mb`, de pago: ya no se duerme).

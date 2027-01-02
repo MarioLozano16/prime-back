@@ -13,16 +13,21 @@ public class Datos {
     public record Cambio() { }
     private final Repos.Ajustes ajustes; private final Repos.Eventos eventos; private final Repos.Alertas alertas;
     private final Repos.Salidas salidas; private final Repos.Auditorias auditorias; private final JdbcTemplate jdbc;
-    private final ApplicationEventPublisher bus; public final Reloj reloj;
+    private final ApplicationEventPublisher bus; public final Reloj reloj; private final Instant corte;
 
     public Datos(Repos.Ajustes ajustes, Repos.Eventos eventos, Repos.Alertas alertas, Repos.Salidas salidas, Repos.Auditorias auditorias,
-                 JdbcTemplate jdbc, ApplicationEventPublisher bus, Reloj reloj) {
+                 JdbcTemplate jdbc, ApplicationEventPublisher bus, Reloj reloj, @org.springframework.beans.factory.annotation.Value("${jlprime.corte-historico}") String corte) {
+        this.corte = Instant.parse(corte);
         this.ajustes = ajustes; this.eventos = eventos; this.alertas = alertas; this.salidas = salidas;
         this.auditorias = auditorias; this.jdbc = jdbc; this.bus = bus; this.reloj = reloj;
     }
 
     /** Un solo cambio de reparto a la vez, aunque haya dos copias de la app encendidas. Dura lo que la transacción. */
     public void cerrojo() { jdbc.query("select pg_advisory_xact_lock(7117)", rs -> { }); }
+
+    /** La última versión autorizada antes de las reglas nuevas. Lo que entró antes se consulta y se informa; Salvia no lo cambia ni lo vuelve a decidir. Sin fecha clara, se conserva. */
+    public Instant corte() { return corte; }
+    public boolean historico(Instant entro) { return entro == null || entro.isBefore(corte); }
 
     public String ajuste(String clave) { return ajustes.findById(clave).orElseThrow().valor; }
     public int numero(String clave) { return Integer.parseInt(ajuste(clave).trim()); }
@@ -119,6 +124,11 @@ public class Datos {
     public Salida alInterno(Asesor a, String plantilla, java.util.List<String> parametros, String cuerpo) {
         Salida s = new Salida(); s.para = "ASESOR"; s.asesorId = a.id; s.telefono = a.whatsapp; s.tipo = "PLANTILLA"; s.cuerpo = cuerpo; s.uso = com.jlprime.api.piloto.Avisos.USO; s.extra = Map.of("plantilla", plantilla, "parametros", parametros); s.automatica = true;
         s.creadaEn = s.noAntes = reloj.ahora(); s.venceEn = s.creadaEn.plusSeconds(3600); return salidas.saveAndFlush(s);
+    }
+    /** Al captador que llegó a su máximo del día: a quién no le llegó, sin datos del cliente. Apagado hasta que Dirección lo apruebe. */
+    public void avisaTope(Asesor a, String clave) {
+        if (a == null || a.prueba || !a.avisos || a.whatsappValidadoEn == null || !ajuste("aviso_tope_captador").equals("si")) return; int n = numero("captador_tope_dia");
+        alInterno(a, "aviso_tope_captador", java.util.List.of("" + n, clave), "Hoy ya recibiste " + n + " clientes por tus propiedades, que es el máximo del día. Un cliente que preguntó por la " + clave + " pasa a la guardia.");
     }
     /** Lo que escribió el cliente mientras lo atiende una persona, a su asesor. Fuera de sus 24 horas va como plantilla. */
     public void reenviar(Lead l, Asesor a, Cliente c, String texto) {

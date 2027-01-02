@@ -19,7 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** PostgreSQL 17 real y aislado, reloj de prueba y personas ficticias. Nada sale a internet. */
-@SpringBootTest(properties = {"jlprime.tareas=false", "jlprime.jwt-secret=solo-para-pruebas-0123456789-0123456789", "jlprime.bootstrap-token=codigo-de-prueba", "jlprime.cookie-secure=false", "jlprime.oficina-ficticia=true",
+@SpringBootTest(properties = {"jlprime.tareas=false", "jlprime.jwt-secret=solo-para-pruebas-0123456789-0123456789", "jlprime.bootstrap-token=codigo-de-prueba", "jlprime.cookie-secure=false", "jlprime.oficina-ficticia=true", "jlprime.corte-historico=2020-01-01T00:00:00Z",
         "jlprime.whatsapp.enabled=true", "jlprime.whatsapp.token=falso", "jlprime.whatsapp.phone-id=100", "jlprime.whatsapp.verify-token=verifica", "jlprime.whatsapp.app-secret=secreto", "jlprime.whatsapp.version=v0"})
 @AutoConfigureMockMvc
 public abstract class Base {

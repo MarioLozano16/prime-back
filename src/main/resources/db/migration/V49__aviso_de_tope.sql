@@ -1,0 +1,1 @@
+insert into ajuste(clave, valor, nota) values ('aviso_tope_captador', 'no', 'Avisar al captador, por el número interno, cuando llega a su máximo del día y un cliente pasa a la guardia. En no: solo queda anotado');

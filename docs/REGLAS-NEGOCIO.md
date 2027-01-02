@@ -7,7 +7,7 @@
 | Función original | Estado | Dónde |
 |---|---|---|
 | Su asesor primero; hasta 12 meses (ajuste `cartera_meses`; cumplidos exactos todavía cuentan); nunca se lo quitan y se avisa a dirección. Los 12 meses vienen del primer código de Salvia: no consta que Dirección los haya aprobado ni que 21Online use el mismo plazo | Probada | `Datos.diasDeCartera`, `Motor.suAsesor`, `volvio` |
-| Captador: 25 min, avisos a los 10 y 18, máximo 10 al día. En el número institucional solo cuentan clientes distintos que sí le llegaron: ni propuestas, ni pruebas, ni repetidos | Probada | `Motor.asignar` |
+| Captador: 25 min, avisos a los 10 y 18, máximo 10 al día **sumando todos los canales**: personas distintas que sí le llegaron; ni propuestas, ni fallas, ni pruebas, ni la misma persona dos veces. Del 11 en adelante va la guardia. Avisarle al captador está listo y apagado (`aviso_tope_captador`) | Probada | `Recibidos`, `Decisor` |
 | Guardia 9:00–17:45 (los domingos, hasta las 20:00) por quien recibió menos hoy; aviso a los 5; pasa a los 10 | Probada | `Motor.asignar` |
 | Entre las 17:45 y las 20:00 (lun–sáb) lo nuevo espera a la guardia siguiente. Con el ajuste `oficina_tarde` en sí, además se avisa a la oficina por si quiere asignarlo; no cambia a quién le toca. De fábrica está en no | Probada | `Decisor`, `Motor.asignar` |
 | En el número institucional, Instagram y Messenger, un plazo que vence después de la guardia se avisa a Dirección y el relevo pasa a la guardia siguiente. Lo que alguien recibe cuando la guardia ya terminó no le cuenta como falta | Probada con 21Online simulado | `Canalizador.plazo`, `Canales.vence` |
@@ -29,7 +29,9 @@
 | Los avisos a todos los asesores llegan al dispositivo de guardia (ajuste `guardia_telefono`), con el nombre de cada quien; nunca a su teléfono personal. Lo que se responde ahí cuenta para el asesor del mensaje citado. Sin ese número no se avisa a nadie y dirección se entera | Probada con envíos simulados | `Datos.telefono`, `Recepcion.mensaje` |
 | El asesor atiende desde su WhatsApp: al aceptar, responde al bot y su texto llega al cliente con su nombre; lo que diga el cliente le regresa. Aceptar no cuenta como atender. Con varios clientes debe citar el mensaje | Probada con envíos simulados | `Recepcion.delAsesor`, `Datos.reenviar` |
 | Mismo cliente por teléfono o correo, nunca por nombre | Probada | `Coordinador.llega` |
-| Dos propiedades: se queda el primero, se avisa al segundo captador | Implementada | `Coordinador.llega` |
+| Cliente nuevo que confirma interés en **dos o más propiedades**: guardia, aunque las haya captado la misma persona (Dirección, 2-ene-2027; antes se quedaba el primer captador). Con una sola, su captador. Las que solo se le mostraron no cuentan. Todas quedan en la ficha | Probada | `Decisor` (`VARIAS`), `Simulador`, `Supervision.varias` |
+| Ya atendido por un asesor, si pide otra propiedad no cambia de responsable; al captador de la otra solo se le avisa | Probada | `Coordinador.ligar`, `Avisos.coordina` |
+| **Corte del histórico**: lo que entró antes del 2-ene-2027 05:32:08 UTC (versión `3d0b4aa`) no se reasigna, no cambia de etapa y no se vuelve a decidir con reglas nuevas. Si ese cliente vuelve a escribir, se atiende la actividad nueva | Probada | `jlprime.corte-historico`, `Datos.historico` |
 | Quejas, gerencia e inversionistas: a dirección, sin reloj | Probada | `Motor.direccion` |
 | Dirección escribe y no detiene el reloj | Probada | `Api.escribir` |
 | Dos revisiones a la vez no asignan doble | Probada | `Datos.cerrojo` |

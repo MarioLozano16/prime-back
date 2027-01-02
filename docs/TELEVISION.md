@@ -19,7 +19,11 @@ Prospectos de las últimas 24 horas, y los entregados sin atender hasta 7 días.
 
 ## Temas (`tv/Ambiente.java`)
 
-Solo decoración: no cambian guardias, horarios ni días cerrados. Automático, tema fijo (con último día) o sin festividades. Si coinciden varios gana la prioridad más alta; en empate, un evento de la oficina, luego el más corto, el que empezó después y el orden alfabético. Semana Santa y Día del Padre se calculan cada año. Halloween nace apagado. Aniversarios, cumpleaños y metas no vienen capturados: los agrega Dirección. Sin conexión, el tema también termina en su día.
+Solo decoración: no cambian guardias, horarios ni días cerrados. Automático, tema fijo (con último día) o sin festividades. Si coinciden varios gana la prioridad más alta; en empate, un evento de la oficina, luego el más corto, el que empezó después y el orden alfabético. Semana Santa y Día del Padre se calculan cada año. Halloween y Expropiación Petrolera nacen apagados. Aniversarios, cumpleaños y metas no vienen capturados: los agrega Dirección. Sin conexión, el tema también termina en su día.
+
+Hay tema para Año Nuevo, Reyes, inicio de año, Constitución, San Valentín, Bandera, Mujer, primavera, Semana Santa, Niño, Trabajo, Madres, Maestro, Padre, verano, mes patrio, Independencia, otoño, Muertos, Revolución, temporada de fin de año, Navidad, Posadas y fin de año. **Los demás días no están vacíos**: se turnan doce ambientes de arquitectura y geometría, con cinco luces y tres dorados.
+
+El dibujo de cada día sale solo de la fecha (`temas.js`, `deDia`): no cambia durante el día, no depende de la conexión y se sabe desde antes. Las escenas están en `public/tv/js/escenas.js`; para agregar una, basta su trazo y nombrarla en el tema. El **calendario del año** en Gestión de televisiones usa esos mismos archivos y `GET /televisiones/ambiente/{anio}`: enseña los 365 o 366 días con lo guardado, deja ver cualquiera y programarle un evento.
 
 La vista previa (`/tv#previa=…`) usa datos de ejemplo, lo dice en pantalla y no pide nada al servidor.
 

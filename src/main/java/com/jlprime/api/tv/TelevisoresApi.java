@@ -19,6 +19,7 @@ public class TelevisoresApi {
     public record Cambio(@Min(0) int version, @NotNull @Valid Ambiente.Ajustes ajustes) { }
 
     @GetMapping("/ambiente") public Map<String, Object> ambiente() { return ambiente.ver(); }
+    @GetMapping("/ambiente/{anio}") public List<Ambiente.Dia> calendario(@PathVariable int anio) { if (anio < 2026 || anio > 2099) throw new IllegalArgumentException("Elijan un año entre 2026 y 2099"); return ambiente.anio(anio); }
     @PutMapping("/ambiente") public Map<String, Object> ambientar(@Valid @RequestBody Cambio x, @AuthenticationPrincipal Usuario u) { return ambiente.guardar(u, x.version, x.ajustes); }
     @GetMapping public Map<String, Object> todas() { return Map.of("alDia", pantalla.enVivo(), "televisiones", tv.todas()); }
     @PostMapping("/solicitud") public Map<String, Object> buscar(@Valid @RequestBody Codigo x, @AuthenticationPrincipal Usuario u) { return tv.buscar(u, x.codigo); }

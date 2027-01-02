@@ -89,6 +89,16 @@ import tools.jackson.databind.*;
         ia(usa("registrar_perfil", Map.of("propietario", Map.of("ocupacion", "rentada"))), di("Entendido.")); dice("está rentada"); assertThat(perfil()).contains("Reforma", "rentada");
         ia(usa("registrar_perfil", Map.of("olvidar", List.of("recamaras"))), di("Entendido.")); dice("las recámaras ya no importan"); assertThat(perfil()).doesNotContain("\"recamaras\"");
     }
+    /** Cuánto es «más barata» lo decide el sistema: con la que vio, en su moneda y sin pasar su máximo. */
+    @Test void unaMasBarataSoloTraeMasBaratasQueLaDeReferencia() {
+        propiedades.findAll().forEach(p -> { if (p.clave.equals("700016")) { p.moneda = "USD"; p.precio = new BigDecimal(100_000); propiedades.save(p); } });
+        prende(); ia(busca(3), presenta()); dice("casa en Palmira hasta 3.8, 3 recámaras"); BigDecimal menor = jdbc.queryForObject("select min(precio) from piloto_opcion", BigDecimal.class);
+        ia(usa("recomendar", Map.of()), presenta()); dice("¿tienes una más barata?"); assertThat(jdbc.queryForObject("select count(*) from piloto_opcion where ronda = 2", Integer.class)).isEqualTo(3); assertThat(jdbc.queryForObject("select max(precio) from piloto_opcion where ronda = 2", BigDecimal.class)).isLessThan(menor); assertThat(jdbc.queryForList("select split_part(p.clave, '--', 1) from piloto_opcion o join propiedad p on p.id = o.propiedad_id", String.class)).doesNotContain("700016");
+    }
+    @Test void masBarataQueLaQueNombraSinHaberDadoPresupuesto() {
+        prende(); ia(usa("recomendar", Map.of()), presenta()); dice("vi la propiedad 700003, ¿tienes algo más económico?"); assertThat(jdbc.queryForList("select split_part(p.clave, '--', 1) from piloto_opcion o join propiedad p on p.id = o.propiedad_id order by 1", String.class)).containsExactly("700001", "700002");
+        ia(usa("recomendar", Map.of()), di("No hay otra más barata por ahora. ¿Le busco en otra zona?")); dice("¿y más barata que la 700001?"); assertThat(vistos.getLast()).contains("No hay otra más barata que la 700001"); assertThat(listadas()).isEqualTo(2);
+    }
     @Test void e10a15_tresRondasDeTresSinRepetirYNoHayCuarta() {
         prende(); ia(busca(3), presenta()); dice("Casa en Palmira hasta 3.8, 3 recámaras"); assertThat(listadas()).isEqualTo(3); assertThat(salio).hasSize(1); assertThat(salio.getFirst()).contains("Estas opciones", "*1. Palmira*", "Ver las tres propiedades", "/seleccion/" + liga(), "Ninguna me convenció");
         ia(usa("reaccionar", Map.of("numero", 2, "reaccion", "FAVORITA", "motivo", "el jardín"), "recomendar", Map.of("cantidad", 9)), presenta()); dice("me gustó la segunda, ¿hay parecidas?"); assertThat(listadas()).isEqualTo(6); assertThat(salio.toString()).contains("*6. Palmira*");
@@ -263,8 +273,8 @@ import tools.jackson.databind.*;
         Asesor cap = asesor("Captador Ausente", "7770000001"); cap.estado = "PAUSA"; asesores.save(cap); Asesor g = asesor("Guardia Dos", "7770000002"); de("700003", cap); prende(); interesa("700003");
         assertThat(asigna()).contains("Pasaría a: Oficina", "Captador Ausente, que captó la 700003, no está disponible", "No hay calendario de guardias"); guardia(g, "2026-12-16"); assertThat(asigna()).contains("Se propondría a: Guardia Dos", "Asesor de guardia");
     }
-    @Test void s05_variasFavoritasRespondeLaPrimeraConfirmada() {
-        Asesor a = asesor("Captadora A", "7770000001"), b = asesor("Captador B", "7770000002"); de("700003", a); de("700005", b); prende(); interesa("700005", "700003"); assertThat(asigna()).contains("Se propondría a: Captador B", "se avisaría también a Captadora A");
+    @Test void s05_variasFavoritasVanALaGuardia() {
+        Asesor a = asesor("Captadora A", "7770000001"), b = asesor("Captador B", "7770000002"); de("700003", a); de("700005", b); prende(); guardia(asesor("Guardia Tres", "7770000003"), "2026-12-16"); interesa("700005", "700003"); assertThat(asigna()).contains("Se propondría a: Guardia Tres", "Confirmó interés en varias propiedades: 700005, 700003");
     }
     @Test void s06_quejaInversionYDuenoNoVanConCaptador() {
         Asesor cap = asesor("Captadora Uno", "7770000001"); de("700003", cap); prende(); interesa("700003"); ia(usa("registrar_perfil", Map.of("motivo_contacto", "INVERTIR")), di("Claro.")); dice("quiero invertir"); assertThat(asigna()).contains("Pasaría a: Dirección");
