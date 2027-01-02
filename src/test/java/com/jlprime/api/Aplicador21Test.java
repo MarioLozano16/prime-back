@@ -41,6 +41,7 @@ class Aplicador21Test extends Base {
         Asesor ana = asesor("Ana Uno", "7770000001"), beto = asesor("Beto Dos", "7770000002"); persona("m1", "Ana Uno", "7770000001", "Active"); persona("m2", "Beto Dos", "7770000002", "Active"); Propiedad p = propiedad("700001--656", null); p.origenId = FOTO + "1"; propiedades.save(p);
         casa("700001", null, "", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).isNull();
         jdbc.update("insert into captador_ficha(propiedad_id, asesor_id, de) values (?, ?, 'Dirección')", p.id, ana.id); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).isEqualTo(ana.id);
+        casa("700001", null, "JL Prime", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).as("la API pone el nombre de la oficina").isEqualTo(ana.id);
         casa("700001", "m2", "Beto Dos", 3500000, 1); aplicador.aplicar(listo); assertThat(de("700001--656").captadorId).as("si la API lo dice, manda la API").isEqualTo(beto.id);
     }
     @Test void siLasClavesNoCoincidenNoTocaElInventario() {

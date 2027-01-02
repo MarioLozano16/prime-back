@@ -80,7 +80,7 @@ public class Importador {
                 } else { r.add(new Renglon(n, id, clave, vieja == null ? "" : vieja.titulo, "ERROR", mal, List.of())); continue; }
             }
             boolean api = f.containsKey("asesor id"); Long cap = api && !v(f, "asesor id").isEmpty() ? ids21.get(v(f, "asesor id")) : gente.get(llano(v(f, "asesor")));
-            if (api && vieja != null && v(f, "asesor id").isEmpty() && v(f, "asesor").isEmpty()) cap = ficha.get(vieja.id);       // no lo dice, que no es lo mismo que no tener: vale lo que se leyó en la ficha
+            if (cap == null && api && vieja != null && v(f, "asesor id").isEmpty()) cap = ficha.get(vieja.id);       // no lo dice, o pone el nombre de la oficina: vale lo que se leyó en la ficha
             if (cap == null && VIGENTES.contains(estado) && !v(f, "asesor").isEmpty()) sinAlta.add(v(f, "asesor"));
             if (VIGENTES.contains(estado) && lugares.get(lugar(f)) > 1) notas.add("Posible duplicado: otra vigente tiene la misma dirección y operación");
             p.origenId = id; p.captadorId = cap != null || api ? cap : vieja == null ? null : vieja.captadorId;        // la API dice quién es hoy: el anterior no se conserva
