@@ -80,10 +80,10 @@ jlprime:
     enabled: ${INTERNAL_ASSISTANT_ENABLED:false}
     envia: ${INTERNAL_ASSISTANT_SEND_ENABLED:false}
     pruebas: ${INTERNAL_ASSISTANT_TEST_MODE:true}
-    phone-id: ${INTERNAL_ASSISTANT_PHONE_NUMBER_ID:}
+    phone-id: ${INTERNAL_ASSISTANT_PHONE_NUMBER_ID:}      # vacío con SHARED_NUMBER = el mismo de WHATSAPP_PHONE_NUMBER_ID
     token: ${INTERNAL_ASSISTANT_ACCESS_TOKEN:}      # vacío = el mismo de WHATSAPP_ACCESS_TOKEN
-    # Solo si su número es el mismo del bot de clientes: el bot deja de contestar ahí.
-    sustituye-bot: ${INTERNAL_ASSISTANT_REPLACES_BOT:false}
+    # Comparte el número interno con las fichas: los botones y las respuestas a una ficha siguen su camino de siempre.
+    comparte: ${INTERNAL_ASSISTANT_SHARED_NUMBER:false}
   # Piloto en el número institucional por Zernio. Todo apagado: además hay que encenderlo en Salvia.
   zernio:
     enabled: ${ZERNIO_ENABLED:false}

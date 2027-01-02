@@ -1,15 +1,14 @@
 # Despliegue y activación
 
-El código ya va en `main`, apagado. La migración `V24` solo agrega tablas y un disparador que observa.
+El código va en `main`, apagado. `V53` agrega permisos, roles y la tabla de solicitudes; no toca datos comerciales.
 
 Para encenderlo, en este orden:
 
-1. Confirmar el número (`16-PENDIENTES.md`) y que esté en la misma aplicación de Meta que el webhook.
-2. En Salvia: dar de alta uno o dos accesos y marcarlos «de prueba». Probar sus preguntas en el simulador.
-3. En Render: `INTERNAL_ASSISTANT_PHONE_NUMBER_ID` y `INTERNAL_ASSISTANT_ENABLED=true`. Si es el número del bot de clientes, también `INTERNAL_ASSISTANT_REPLACES_BOT=true`.
-4. En Salvia: Modo de pruebas. Escribir desde un acceso de prueba: la respuesta aparece como «retenido» y no sale.
-5. En Render: `INTERNAL_ASSISTANT_SEND_ENABLED=true`. En Salvia: Permitir envíos. Escribir otra vez y comprobar que llega.
-6. Comprobar que en Salvia no apareció ningún cliente ni prospecto nuevo por esos mensajes.
-7. Para todo el equipo: `INTERNAL_ASSISTANT_TEST_MODE=false` y Activar.
+1. En Salvia: Personas y accesos → dar de alta **un** teléfono de prueba, Activo y «de prueba».
+2. En Render: `INTERNAL_ASSISTANT_ENABLED=true`, `INTERNAL_ASSISTANT_SHARED_NUMBER=true`, `INTERNAL_ASSISTANT_SEND_ENABLED=true`, `INTERNAL_ASSISTANT_TEST_MODE=true`.
+3. En Salvia: Resumen → Modo de pruebas → Permitir envíos.
+4. Desde el teléfono de prueba, escribir «hola» al número de las fichas. Comprobar que contesta una sola vez.
+5. Comprobar que una ficha con sus botones sigue igual y que no apareció ningún prospecto nuevo.
+6. Para más personas: darlas de alta una por una. Después, `INTERNAL_ASSISTANT_TEST_MODE=false` y Activar.
 
-**Detener de inmediato:** panel → Detener envíos, o Apagar. **Quitar por completo:** `INTERNAL_ASSISTANT_ENABLED=false`; si sustituía al bot, el bot vuelve a atender ese número.
+**Detener de inmediato:** panel → Detener envíos, o Apagar. Con Apagar, el número queda como antes: fichas, botones y reportes siguen. **Quitar por completo:** `INTERNAL_ASSISTANT_ENABLED=false`. No hace falta regresar `V53`: sin el asistente, nadie lee esas tablas.

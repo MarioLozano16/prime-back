@@ -44,15 +44,19 @@ public class Webhook {
             if (!mensajes || !numero.equals(cfg.phoneId())) { LOG.warn("Webhook de otro número o campo ({}): no se procesa", ch.path("field").asString("").replaceAll("\\W", "")); continue; }
             LOG.info("Webhook: {} mensajes, {} estados", v.path("messages").size(), v.path("statuses").size());
             for (JsonNode m : v.path("messages")) {
-                if (equipo && interno.recibe(m)) continue;
+                if (equipo && suyo(() -> interno.recibe(m))) { escribio(m); continue; }
                 String nombre = "";
                 for (JsonNode c : v.path("contacts")) if (c.path("wa_id").asString("").equals(m.path("from").asString(""))) nombre = c.at("/profile/name").asString("");
                 guardar(m.path("id").asString(""), "MENSAJE", json.writeValueAsString(Map.of("nombre", nombre, "m", m)));
             }
-            for (JsonNode s : v.path("statuses")) if (!equipo || !interno.estado(s)) guardar(s.path("id").asString("") + ":" + s.path("status").asString(""), "ESTADO", json.writeValueAsString(s));
+            for (JsonNode s : v.path("statuses")) if (!equipo || !suyo(() -> interno.estado(s))) guardar(s.path("id").asString("") + ":" + s.path("status").asString(""), "ESTADO", json.writeValueAsString(s));
         }
         return ResponseEntity.ok().build();
     }
+    /** Una falla del asistente nunca detiene una ficha ni un reporte: lo que no pudo tomar sigue su camino de siempre. */
+    private static boolean suyo(java.util.function.BooleanSupplier x) { try { return x.getAsBoolean(); } catch (RuntimeException e) { LOG.error("Asistente interno, webhook: {}", e.getClass().getSimpleName()); return false; } }
+    /** Escribirle al asistente también abre las 24 horas en que su ficha puede ir sin plantilla. */
+    private void escribio(JsonNode m) { suyo(() -> jdbc.update("insert into aviso_contacto(telefono, escribio_en) values (?, ?) on conflict (telefono) do update set escribio_en = excluded.escribio_en", com.jlprime.api.bot.Coordinador.telefono(m.path("from").asString("")), java.sql.Timestamp.from(reloj.ahora())) > 0); }
     /** Mensajes directos, formularios de anuncios y comentarios de la página. */
     private void redes(String objeto, JsonNode e) {
         String canal = redes.canal(objeto, e.path("id").asString(""));

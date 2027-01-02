@@ -23,7 +23,7 @@ public class Reportes {
     private static final Map<String, String> CANALES = Map.of("WHATSAPP", "WhatsApp", "FACEBOOK", "Facebook", "INSTAGRAM", "Instagram", "FORMULARIO", "Formulario de Meta", "LLAMADA", "Llamada", "PORTAL", "Portal", "OFICINA", "Oficina", "OTRO", "Otro");
     private static final String FIRMA = "\n\nCENTURY 21 JL Prime · reporte automático";
     /** Un cliente de la jornada. atendido = primer mensaje de su asesor antes del corte; medible: se ve su conversación, así que «sin mensaje» es cierto. */
-    private record Caso(long id, String cliente, String canal, boolean cerrado, String asesor, Instant llego, Instant atendido, long asesores, boolean de21, boolean medible) { }
+    private record Caso(long id, String cliente, String canal, boolean cerrado, String asesor, Instant llego, Instant atendido, long asesores, boolean de21, boolean medible, String miembro) { }
     private record Jornada(List<Caso> casos, long faltas) {
         List<Caso> atendidos() { return casos.stream().filter(c -> c.atendido != null).toList(); }
         long medibles() { return casos.stream().filter(Caso::medible).count(); }
@@ -156,22 +156,26 @@ public class Reportes {
                 select l.id, c.nombre, l.canal, l.etapa in ('GANADO','PERDIDO') cerrado, s.nombre asesor, l.llego_en, (select min(e.en) from lead_evento e where e.lead_id = l.id and e.tipo = 'ATENDIDO' and e.en >= l.llego_en and e.en < ?) atendido,
                   (select count(distinct e.asesor_id) from lead_evento e where e.lead_id = l.id and e.tipo = 'ASIGNADO' and e.en < ?) asesores
                 from lead l join cliente c on c.id = l.cliente_id and not c.prueba left join asesor s on s.id = l.asesor_id where l.llego_en >= ? and l.llego_en < ? and l.externo_id is null and l.etapa <> 'OTRO' order by l.llego_en, l.id""",
-                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8), false, true), ts(a), ts(a), ts(de), ts(a));
-        cs = new ArrayList<>(cs); cs.addAll(de21(ts(de), ts(a)));
+                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8), false, true, null), ts(a), ts(a), ts(de), ts(a));
+        cs = new ArrayList<>(cs); cs.addAll(de21(ts(de), ts(a), null));
         return new Jornada(cs, n("select count(*) from falta f join asesor s on s.id = f.asesor_id and not s.prueba where f.cuenta and not f.quitada and f.en >= ? and f.en < ?", ts(de), ts(a)));
     }
     /** Los que entraron a 21Online. En Instagram hay mensajes que no se sabe si los mandó una persona: con esos no se afirma que nadie contestó. */
-    private List<Caso> de21(Timestamp x, Timestamp y) {
+    private List<Caso> de21(Timestamp x, Timestamp y, String miembro) {
         return jdbc.query("""
                 select coalesce((select l.id from lead l where l.externo_id = e.llave), 0) id, coalesce(nullif(btrim(concat_ws(' ', e.datos->>'FirstName', e.datos->>'LastName')), ''), 'Sin nombre') cliente, coalesce(nullif(e.datos->>'ContactMedium', ''), 'Sin dato') canal, coalesce(e.datos->>'Stage', '') like 'Cerrado%' cerrado,
                   (select m.datos->>'MemberFullName' from espejo21 m where m.tipo = 'Member' and m.llave = e.datos->>'AssignedMemberKey') asesor, z.llego, least(w.persona, r.persona) atendido, 1 + (select count(*) from espejo21_cambio k where k.tipo = 'Lead' and k.llave = e.llave and k.campo = 'RESPONSABLE' and nullif(k.antes, '') is not null and k.visto_en < ?) asesores,
-                  least(w.persona, r.persona) is not null or coalesce(w.hay, false) or coalesce(r.hay and not r.duda, false) medible
+                  least(w.persona, r.persona) is not null or coalesce(w.hay, false) or coalesce(r.hay and not r.duda, false) medible, e.datos->>'AssignedMemberKey' miembro
                 from espejo21 e cross join lateral (select (e.datos->>'OriginalEntryTimestamp')::timestamptz llego) z
                 left join lateral (select count(*) > 0 hay, min(p.en) filter (where p.autor = 'PERSONA') persona from piloto_mensaje p join piloto_caso c on c.id = p.caso_id and not c.simulado where right(c.telefono, 10) = any(e.telefonos) and p.en >= z.llego - interval '2 minutes' and p.en < ?) w on true
                 left join lateral (select count(*) > 0 hay, coalesce(bool_or(q.autor = 'DUDA'), false) duda, min(q.en) filter (where q.autor = 'PERSONA') persona from canal_mensaje q join canal_conversacion c on c.id = q.conversacion where c.lead_key = e.llave and q.en >= z.llego - interval '2 minutes' and q.en < ?) r on true
-                where e.tipo = 'Lead' and e.retirado_en is null and coalesce(e.datos->>'ContactMedium', '') <> 'Manual' and z.llego >= ? and z.llego < ? and not coalesce(right(?, 10) = any(e.telefonos), false) order by z.llego, e.llave""",
-                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8), true, rs.getBoolean(9)), y, y, y, x, y, permiso.telefono());
+                where e.tipo = 'Lead' and e.retirado_en is null and coalesce(e.datos->>'ContactMedium', '') <> 'Manual' and z.llego >= ? and z.llego < ? and not coalesce(right(?, 10) = any(e.telefonos), false) and (cast(? as text) is null or e.datos->>'AssignedMemberKey' = ?) order by z.llego, e.llave""",
+                (rs, i) -> new Caso(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getLong(8), true, rs.getBoolean(9), rs.getString(10)), y, y, y, x, y, permiso.telefono(), miembro, miembro);
     }
+    /** miembro: el identificador de 21Online de quien lo tiene; null, todos. */
+    public record SinRespuesta(String cliente, String canal, String asesor, String miembro, Instant llego) { }
+    /** Abiertos en los que se ve la conversación y no consta que una persona haya contestado. Una llamada o una visita no se ven. */
+    public List<SinRespuesta> sinRespuesta(Instant de, Instant a, String miembro) { return de21(Timestamp.from(de), Timestamp.from(a), miembro).stream().filter(c -> c.medible && !c.cerrado && c.atendido == null).map(c -> new SinRespuesta(c.cliente, c.canal, c.asesor, c.miembro, c.llego)).toList(); }
     /** Como antes: a quien escribió con la oficina cerrada se le cuenta desde las 9:10 en que se reparte, no desde que escribió. */
     private static double minutos(Caso c) {
         ZonedDateTime t = c.llego.atZone(Horario.ZONA);

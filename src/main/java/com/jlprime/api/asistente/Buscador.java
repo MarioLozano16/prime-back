@@ -79,6 +79,15 @@ public final class Buscador {
         casi.sort(Comparator.comparingInt((Hallazgo h) -> h.difiere().size() * 2 + h.porConfirmar().size()).thenComparing(lugar).thenComparing(cerca).thenComparing(h -> h.casa().p().id));
         return new Resultado(si, casi);
     }
+    /** Cuando nada cumple: qué condición lo impide. Cuántas habría si se quitara esa sola, de la que más estorba a la que menos. */
+    public static List<Map.Entry<String, Integer>> estorba(List<Casa> casas, Filtros f) {
+        List<Map.Entry<String, Integer>> r = new ArrayList<>(); Object[] era = {f.zona, f.tipo, f.max, f.min, f.recamaras, f.banos, f.cajones, f.construccion, f.terreno, f.exclusiva}; String[] que = {"la zona", "el tipo", "el presupuesto", "el precio mínimo", "las recámaras", "los baños", "el estacionamiento", "los m² de construcción", "los m² de terreno", "la exclusividad"};
+        for (int i = 0; i < era.length; i++) if (era[i] != null) { pon(f, i, null); cuenta(casas, f, que[i], r); pon(f, i, era[i]); }
+        for (String x : List.copyOf(f.caracteristicas)) { List<String> todas = f.caracteristicas; f.caracteristicas = new ArrayList<>(todas); f.caracteristicas.remove(x); cuenta(casas, f, x, r); f.caracteristicas = todas; }
+        r.sort(Map.Entry.<String, Integer>comparingByValue().reversed()); return r;
+    }
+    private static void cuenta(List<Casa> casas, Filtros f, String que, List<Map.Entry<String, Integer>> r) { int n = buscar(casas, f).exactas().size(); if (n > 0) r.add(Map.entry(que, n)); }
+    private static void pon(Filtros f, int i, Object v) { switch (i) { case 0 -> f.zona = (String) v; case 1 -> f.tipo = (String) v; case 2 -> f.max = (BigDecimal) v; case 3 -> f.min = (BigDecimal) v; case 4 -> f.recamaras = (Integer) v; case 5 -> f.banos = (Integer) v; case 6 -> f.cajones = (Integer) v; case 7 -> f.construccion = (BigDecimal) v; case 8 -> f.terreno = (BigDecimal) v; default -> f.exclusiva = (Boolean) v; } }
     /** El sitio de la oficina escribe «Cuernavaca, Morelos»: el estado no es el municipio. */
     public static String municipio(Propiedad p) { String z = Lectura.plano(p.zona == null ? "" : p.zona).replaceAll(",\\s*(morelos|mexico)\\s*$", ""); return z.substring(z.lastIndexOf(',') + 1).strip(); }
     private static void minimo(Number pide, Number hay, String que, List<String> duda, List<String> no, List<String> si) {

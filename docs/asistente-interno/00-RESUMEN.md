@@ -1,11 +1,12 @@
-# Asistente interno de WhatsApp: resumen
+# Centurionsito interno: resumen
 
-Ayuda privada para el equipo de la oficina. Busca en el inventario, da enlaces y fichas, contesta dudas y consulta documentos aprobados. Solo responde a los números que Dirección autorice.
+Ayuda privada para el equipo de la oficina. Busca en el inventario, da enlaces, claves GI verificadas y fichas, dice a cada asesor sus pendientes, prepara reportes para Dirección, consulta documentos aprobados y anota solicitudes y recordatorios. Solo responde a los números que Dirección autorice.
 
-**Estado, 29 de diciembre de 2026: programado, probado y apagado.** No tiene número conectado y no envía nada. El simulador del panel ya funciona.
+**Estado, 2 de enero de 2027: programado, con pruebas simuladas y apagado.** Usará el mismo número de las fichas. Falta encenderlo en Render y la prueba real con un teléfono autorizado. El simulador del panel ya funciona.
 
 - Panel: CRM → Inteligencia → Asistente interno (Administración y Dirección).
-- Código: paquete `com.jlprime.api.asistente`, migración `V24`, pantalla `app/inteligencia/asistente`.
+- Código: paquete `com.jlprime.api.asistente`, migraciones `V24` y `V53`, pantalla `app/inteligencia/asistente`.
+- No es Centurionsito comercial, que atiende clientes en el número institucional.
 - No crea clientes ni prospectos, no reparte, no escribe en 21Online y no usa el número institucional ni Zernio.
 - Para encenderlo: `13-DESPLIEGUE.md`. Lo que falta decidir: `16-PENDIENTES.md`.
 
@@ -27,3 +28,6 @@ Ayuda privada para el equipo de la oficina. Busca en el inventario, da enlaces y
 | 14 | Manual del administrador |
 | 15 | Manual para asesores |
 | 16 | Pendientes |
+| 17 | Matriz de permisos |
+| 18 | Convivencia con las fichas |
+| 19 | Preguntas de ejemplo |

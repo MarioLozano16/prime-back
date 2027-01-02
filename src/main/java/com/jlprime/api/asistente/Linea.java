@@ -19,20 +19,21 @@ import tools.jackson.databind.*;
 @Component
 public class Linea {
     static final List<String> ESTADOS = List.of("APAGADO", "PRUEBAS", "ACTIVO", "PAUSA", "MANTENIMIENTO");
-    private final boolean enabled, envia, pruebas, sustituye; private final String numero, bot; private final Whatsapp wa; private final boolean conLlave; private final JdbcTemplate jdbc; private final ObjectMapper json; private final Datos d;
+    private final boolean enabled, envia, pruebas, comparte; private final String numero, bot; private final Whatsapp wa; private final boolean conLlave; private final JdbcTemplate jdbc; private final ObjectMapper json; private final Datos d; private final Accesos accesos;
     public Linea(Config cfg, @Value("${jlprime.asistente.enabled:false}") boolean enabled, @Value("${jlprime.asistente.envia:false}") boolean envia, @Value("${jlprime.asistente.pruebas:true}") boolean pruebas, @Value("${jlprime.asistente.phone-id:}") String numero,
-                 @Value("${jlprime.asistente.token:}") String token, @Value("${jlprime.asistente.sustituye-bot:false}") boolean sustituye, JdbcTemplate jdbc, ObjectMapper json, Datos d) {
-        this.enabled = enabled; this.envia = envia; this.pruebas = pruebas; this.sustituye = sustituye; this.numero = numero.strip(); this.jdbc = jdbc; this.json = json; this.d = d;
-        var w = cfg.whatsapp(); this.bot = w.phoneId() == null ? "" : w.phoneId(); String llave = token.isBlank() ? w.token() : token.strip();
+                 @Value("${jlprime.asistente.token:}") String token, @Value("${jlprime.asistente.comparte:false}") boolean comparte, JdbcTemplate jdbc, ObjectMapper json, Datos d, Accesos accesos) {
+        this.enabled = enabled; this.envia = envia; this.pruebas = pruebas; this.comparte = comparte; this.jdbc = jdbc; this.json = json; this.d = d; this.accesos = accesos;
+        var w = cfg.whatsapp(); this.bot = w.phoneId() == null ? "" : w.phoneId(); this.numero = numero.isBlank() && comparte ? bot : numero.strip(); String llave = token.isBlank() ? w.token() : token.strip();
         var suyo = new Config.Whatsapp(true, llave, this.numero, null, null, w.appSecret(), w.version(), null); this.conLlave = suyo.listo();
         this.wa = new Whatsapp(new Config(null, null, null, false, null, null, false, suyo, null, null, null, null), "https://graph.facebook.com", "");
     }
-    /** Con el mismo número del bot de clientes no se enciende por accidente: hay que pedir expresamente que lo sustituya. */
-    private boolean choca() { return numero.equals(bot) && !sustituye; }
+    /** En el número de las fichas no se enciende por accidente: hay que pedir expresamente que lo compartan. */
+    private boolean choca() { return numero.equals(bot) && !comparte; }
+    public boolean compartido() { return !numero.isEmpty() && numero.equals(bot); }
     public boolean encendida() { return enabled && !numero.isEmpty() && !choca(); }
     public boolean esSuyo(String phoneId) { return encendida() && numero.equals(phoneId); }
     public List<String> faltan() {
-        List<String> f = new ArrayList<>(); if (!enabled) f.add("INTERNAL_ASSISTANT_ENABLED"); if (numero.isEmpty()) f.add("INTERNAL_ASSISTANT_PHONE_NUMBER_ID"); else if (choca()) f.add("INTERNAL_ASSISTANT_REPLACES_BOT"); if (!envia) f.add("INTERNAL_ASSISTANT_SEND_ENABLED"); if (!conLlave && !numero.isEmpty()) f.add("WHATSAPP_ACCESS_TOKEN"); return f;
+        List<String> f = new ArrayList<>(); if (!enabled) f.add("INTERNAL_ASSISTANT_ENABLED"); if (numero.isEmpty()) f.add("INTERNAL_ASSISTANT_PHONE_NUMBER_ID"); else if (choca()) f.add("INTERNAL_ASSISTANT_SHARED_NUMBER"); if (!envia) f.add("INTERNAL_ASSISTANT_SEND_ENABLED"); if (!conLlave && !numero.isEmpty()) f.add("WHATSAPP_ACCESS_TOKEN"); return f;
     }
     public boolean pruebasFijas() { return pruebas; }
     public String valor(String clave) { return jdbc.queryForObject("select valor from asistente_config where clave = ?", String.class, clave); }
@@ -44,11 +45,20 @@ public class Linea {
     public String estado() { String e = valor("estado"); return e.equals("ACTIVO") && pruebas ? "PRUEBAS" : e; }
     public boolean envia() { return encendida() && envia && conLlave && si("envios") && !List.of("APAGADO", "PAUSA").contains(estado()); }
 
-    /** Guarda un mensaje una sola vez. Devuelve false si no era para el asistente: solo pasa cuando ocupa el número del bot y alguien contesta un aviso de la operación. */
+    private static final List<String> SUYOS = List.of("text", "audio", "image", "document", "video");
+    /**
+     * En el número compartido solo toma lo que escribe alguien a quien va a atender. Un botón, una reacción, la respuesta a una ficha
+     * o aviso y cualquier otra persona siguen el camino de las fichas, igual que si el asistente no existiera.
+     */
+    private boolean toca(String tel, String tipo, String citado) {
+        if (!SUYOS.contains(tipo) || tel == null) return false; String modo = estado(); if (List.of("APAGADO", "PAUSA").contains(modo)) return false;
+        if (!citado.isEmpty() && jdbc.queryForObject("select count(*) from salida where wa_id = ? and para <> 'CLIENTE'", Integer.class, citado) > 0) return false;
+        Acceso a = accesos.porTelefono(tel).orElse(null); if (a == null || modo.equals("PRUEBAS") && !a.prueba()) return false; String no = accesos.impide(a); return no == null || no.equals("FUERA_DE_HORARIO");
+    }
+    /** Guarda un mensaje una sola vez. Devuelve false si no era para el asistente. */
     public boolean recibe(JsonNode m) {
         String id = m.path("id").asString(""), tipo = m.path("type").asString(""), citado = m.at("/context/id").asString("");
-        if (numero.equals(bot) && (tipo.equals("button") || tipo.equals("interactive") || !citado.isEmpty() && jdbc.queryForObject("select count(*) from salida where wa_id = ? and para <> 'CLIENTE'", Integer.class, citado) > 0)) return false;
-        String tel = Accesos.e164(m.path("from").asString("")); if (id.isBlank() || tel == null) return true;
+        String tel = Accesos.e164(m.path("from").asString("")); if (compartido() && (id.isBlank() || !toca(tel, tipo, citado))) return false; if (id.isBlank() || tel == null) return true;
         String t = m.at("/text/body").asString(""); Map<String, Object> c = new LinkedHashMap<>(); c.put("tipo", tipo); c.put("texto", t.substring(0, Math.min(4000, t.length()))); c.put("audio", m.at("/audio/id").asString(""));
         jdbc.update("insert into asistente_entrada(externo, telefono, cuerpo, recibida_en) values (?, ?, ?::jsonb, ?) on conflict (externo) do nothing", id, tel, json.writeValueAsString(c), Timestamp.from(d.reloj.ahora())); return true;
     }
@@ -69,7 +79,7 @@ public class Linea {
     public void leido(String waId) { wa.leido(waId, true); }
 
     private static final Map<String, String> FORMA = Map.ofEntries(Map.entry("modelo", "AUTO|ECONOMICO|AVANZADO"), Map.entry("presupuesto_dia_usd", "\\d{1,2}(\\.\\d{1,2})?"), Map.entry("presupuesto_mes_usd", "\\d{1,3}(\\.\\d{1,2})?"), Map.entry("limite_dia", "\\d{1,5}"), Map.entry("limite_persona_dia", "\\d{1,4}"), Map.entry("limite_persona_mes", "\\d{1,5}"), Map.entry("memoria", "si|no"),
-        Map.entry("memoria_horas", "[1-9]|[1-9]\\d|1[0-5]\\d|16[0-8]"), Map.entry("resultados", "[345]"), Map.entry("audios", "si|no"), Map.entry("retencion_dias", "[1-9]\\d{0,2}"), Map.entry("mensaje_mantenimiento", "(?s).{5,500}"), Map.entry("herramientas_apagadas", "[a-z_, ]{0,1000}"));
+        Map.entry("memoria_horas", "[1-9]|[1-9]\\d|1[0-5]\\d|16[0-8]"), Map.entry("resultados", "[345]"), Map.entry("audios", "si|no"), Map.entry("retencion_dias", "[1-9]\\d{0,2}"), Map.entry("mensaje_mantenimiento", "(?s).{5,500}"), Map.entry("herramientas_apagadas", "[a-z_, ]{0,2000}"));
     public List<Map<String, Object>> configuracion() { return jdbc.queryForList("select clave, valor, nota from asistente_config order by clave"); }
     public void configurar(String clave, String valor, Usuario u) {
         String v = valor == null ? "" : valor.strip(); if (!FORMA.containsKey(clave)) throw new IllegalArgumentException("Eso no se cambia aquí"); if (!v.matches(FORMA.get(clave))) throw new IllegalArgumentException("Ese valor no es válido");

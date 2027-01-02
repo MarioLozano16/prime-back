@@ -1,19 +1,12 @@
 # WhatsApp
 
-Se usa la misma aplicación de Meta y el mismo webhook. Meta indica en cada mensaje a qué número llegó (`phone_number_id`), y con eso se separa antes de cualquier paso comercial.
+Se usa la misma aplicación de Meta, el mismo webhook y el mismo número propio de las fichas. No se tocan las suscripciones de Meta. El número institucional no pasa por aquí.
 
-| Número | ID en Meta | Quién lo atiende |
-|---|---|---|
-| Bot propio | Está en `META-WHATSAPP.md` | Bot de clientes, abierto al público desde el 23 de diciembre |
-| Número de prueba de Meta | Está en `META-WHATSAPP.md` | Nadie |
-| Institucional | No pasa por aquí | 21Online y el piloto por Zernio |
-| Asistente interno | **Por confirmar** | Nadie todavía |
-
-**No se da por hecho que el número de prueba y el del bot sean el mismo.** Si se pone el ID del bot de clientes, el asistente no enciende hasta poner además `INTERNAL_ASSISTANT_REPLACES_BOT=true`. Con eso, el bot deja de contestar en ese número; los botones y las respuestas a avisos de la operación siguen por su camino.
-
-Un número de prueba de Meta solo puede escribir a los teléfonos que se registren en Meta como destinatarios.
+Con `INTERNAL_ASSISTANT_SHARED_NUMBER=true` y sin otro número, toma el de las fichas. Sin esa variable, no enciende en ese número. Quién atiende cada mensaje: `18-CONVIVENCIA-CON-LAS-FICHAS.md`.
 
 - Un mensaje repetido por Meta se atiende una vez.
 - Solo se contesta al número que escribió, nunca a otro.
 - Un envío se reintenta solo cuando es seguro que no salió.
-- Notas de voz: apagadas. Imágenes y documentos: preparados, sin activar.
+- Un número desconocido recibe lo de siempre: una vez al día, el número de la oficina. No gasta IA y no se registra.
+- Recordatorios: WhatsApp solo deja escribir a quien escribió en las últimas 24 horas. Si no, el recordatorio sale cuando esa persona vuelva a escribir.
+- Notas de voz: programadas, solo para quien tenga permiso y apagadas en Configuración. Imágenes y documentos: no se leen; lo dice.

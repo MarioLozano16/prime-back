@@ -4,6 +4,7 @@ import com.jlprime.api.modelo.Propiedad;
 import com.jlprime.api.piloto.Recomendador;
 import com.jlprime.api.reparto.Reloj;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.LoggerFactory;
@@ -34,6 +35,14 @@ public class Calidad {
             jdbc.update("insert into calidad_revision(en, quien, nuevas, cerradas, sin_revisar) values (?, ?, ?, ?, ?)", ahora(), quien, nuevas, cerradas, no.isEmpty() ? null : String.join(", ", no));
         } finally { corriendo.set(false); }
     }
+    public record Abierta(String que, String categoria, String prioridad, long total, String explicacion, String accion, List<String> ejemplos) { }
+    /** Lo que sigue por revisar, agrupado por regla y con hasta cinco ejemplos. categoria vacía: todas. */
+    public List<Abierta> abiertas(String categoria) {
+        return jdbc.query("select regla, categoria, prioridad, count(*), (array_agg(titulo || ': ' || evidencia order by desde desc, id))[1:5] from calidad_incidencia where estado in ('POR_REVISAR','EN_REVISION') and (? = '' or categoria = ?) group by 1, 2, 3 order by case prioridad when 'ALTA' then 0 when 'MEDIA' then 1 else 2 end, 4 desc",
+            (r, i) -> { Regla x = Regla.POR_ID.get(r.getString(1)); return new Abierta(x == null ? "Revisión anterior" : x.titulo(), r.getString(2), r.getString(3), r.getLong(4), x == null ? "" : x.explicacion(), x == null ? "" : x.accion(), List.of((String[]) r.getArray(5).getArray())); }, categoria, categoria);
+    }
+    /** Cuándo se revisó por última vez; null si nunca. */
+    public Instant revisada() { Timestamp t = jdbc.queryForObject("select max(en) from calidad_revision", Timestamp.class); return t == null ? null : t.toInstant(); }
     private Timestamp ahora() { return Timestamp.from(reloj.ahora()); }
 
     private int[] una(Regla r) {

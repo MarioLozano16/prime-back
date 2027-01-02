@@ -7,9 +7,9 @@ En Render. Sin ellas, todo queda apagado:
 | `INTERNAL_ASSISTANT_ENABLED` | `false` | Recibir mensajes |
 | `INTERNAL_ASSISTANT_SEND_ENABLED` | `false` | Permitir respuestas |
 | `INTERNAL_ASSISTANT_TEST_MODE` | `true` | Contestar solo a accesos «de prueba» |
-| `INTERNAL_ASSISTANT_PHONE_NUMBER_ID` | vacía | ID del número en Meta (no es el teléfono) |
+| `INTERNAL_ASSISTANT_PHONE_NUMBER_ID` | vacía | Solo si algún día tiene un número aparte |
 | `INTERNAL_ASSISTANT_ACCESS_TOKEN` | la de WhatsApp | Solo si el número está en otra cuenta |
-| `INTERNAL_ASSISTANT_REPLACES_BOT` | `false` | Confirmar que sustituye al bot de clientes |
+| `INTERNAL_ASSISTANT_SHARED_NUMBER` | `false` | Usar el número de las fichas |
 
 No están en `render.yaml` a propósito: se agregan a mano el día que se decida.
 

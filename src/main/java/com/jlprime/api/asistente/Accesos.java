@@ -1,6 +1,6 @@
 package com.jlprime.api.asistente;
 
-import com.jlprime.api.bot.Coordinador;
+import com.jlprime.api.bot.*;
 import com.jlprime.api.modelo.Usuario;
 import com.jlprime.api.reparto.*;
 import java.math.BigDecimal;
@@ -15,7 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Quién puede usar el asistente interno, con qué permisos y hasta cuánto. Se consulta en cada mensaje: revocar tiene efecto inmediato. */
 @Component
 public class Accesos {
-    public record Rol(String rol, String nombre, List<String> permisos, Integer limiteDia, Integer limiteMes, BigDecimal presupuestoMesUsd) { }
+    public record Rol(String rol, String nombre, List<String> permisos, Integer limiteDia, Integer limiteMes, BigDecimal presupuestoMesUsd, boolean propio) { }
     static final List<String> ESTADOS = List.of("ACTIVO", "SUSPENDIDO", "PENDIENTE", "VENCIDO", "REVOCADO");
     private final JdbcTemplate jdbc; private final ObjectMapper json; private final Datos d;
     public Accesos(JdbcTemplate jdbc, ObjectMapper json, Datos d) { this.jdbc = jdbc; this.json = json; this.d = d; }
@@ -34,10 +34,20 @@ public class Accesos {
     public Optional<Acceso> porTelefono(String e164) { return e164 == null ? Optional.empty() : jdbc.query("select * from asistente_acceso where telefono = ?", fila, e164).stream().findFirst(); }
     public Optional<Acceso> ver(Long id) { return jdbc.query("select * from asistente_acceso where id = ?", fila, id).stream().findFirst(); }
     public List<Acceso> todos() { return jdbc.query("select * from asistente_acceso order by nombre, apellidos, id", fila); }
-    @SuppressWarnings("unchecked") public List<Rol> roles() { return jdbc.query("select * from asistente_rol order by case rol when 'ADMINISTRADOR' then 0 when 'DIRECCION' then 1 when 'GERENCIA' then 2 when 'ASESOR' then 3 when 'PERSONALIZADO' then 9 else 5 end, rol", (r, i) ->
-            new Rol(r.getString("rol"), r.getString("nombre"), json.readValue(r.getString("permisos"), List.class), r.getObject("limite_dia", Integer.class), r.getObject("limite_mes", Integer.class), r.getBigDecimal("presupuesto_mes_usd"))); }
+    @SuppressWarnings("unchecked") public List<Rol> roles() { return jdbc.query("select * from asistente_rol order by case rol when 'ADMINISTRADOR' then 0 when 'DIRECCION' then 1 when 'GERENCIA' then 2 when 'ADMINISTRACION' then 2 when 'ASESOR' then 3 when 'PERSONALIZADO' then 9 else 5 end, rol", (r, i) ->
+            new Rol(r.getString("rol"), r.getString("nombre"), json.readValue(r.getString("permisos"), List.class), r.getObject("limite_dia", Integer.class), r.getObject("limite_mes", Integer.class), r.getBigDecimal("presupuesto_mes_usd"), r.getBoolean("propio"))); }
     public Rol rol(String cual) { return roles().stream().filter(r -> r.rol().equals(cual)).findFirst().orElseThrow(() -> new IllegalArgumentException("Ese rol no existe")); }
     public Set<String> permisos(Acceso a) { return Permisos.efectivos(rol(a.rol()).permisos(), a.permisos()); }
+
+    /** Cambia si cambia lo que puede ver o de quién son «sus» datos: una respuesta escrita con la anterior ya no sale. */
+    String huella(Acceso a, Set<String> puede) { return Permisos.huella(puede) + ":" + a.asesorId(); }
+    /** ¿Ese acceso es de quien está cambiándolo? Por su cuenta, su asesor, su correo o su nombre completo. */
+    private static boolean suyo(Acceso a, Usuario u) { return a != null && (u.id != null && u.id.equals(a.usuarioId()) || u.asesorId != null && u.asesorId.equals(a.asesorId()) || a.correo() != null && a.correo().strip().equalsIgnoreCase(u.correo) || Lectura.plano(a.completo()).strip().equals(Lectura.plano(Objects.toString(u.nombre, "")).strip())); }
+    /** Nadie se da permisos a sí mismo. Una cuenta de Dirección ya tiene esa autoridad; las demás necesitan que otra persona lo haga. */
+    private static void ajeno(boolean suyo, Usuario u) { if (suyo && !u.rol.equals("DIRECCION")) throw new IllegalArgumentException("No puedes cambiar tu propio acceso: lo hace otra persona con cuenta de Dirección"); }
+    /** El número no cambia aunque cambie el nombre: así se encuentra todo su historial. */
+    static String marca(Acceso a) { return a.completo() + " · n.º " + a.id(); }
+    public List<Map<String, Object>> historial(Long id) { return jdbc.queryForList("select quien, accion, detalle, en from auditoria where accion like 'ASISTENTE\\_%' and objeto like ? order by id desc limit 50", "% · n.º " + id); }
 
     /** Por qué no se le puede atender ahora; null si se puede. Se pregunta al recibir y otra vez justo antes de enviar. */
     public String impide(Acceso a) {
@@ -64,7 +74,8 @@ public class Accesos {
         if (x.nombre() == null || x.nombre().isBlank() || x.nombre().length() > 120) throw new IllegalArgumentException("Falta el nombre");
         if (tel == null) throw new IllegalArgumentException("El teléfono no es válido: escríbelo completo, a 10 dígitos o con el código del país");
         Rol rol = rol(x.rol()); Map<String, Boolean> ps = x.permisos() == null ? Map.of() : x.permisos(); Permisos.validar(ps.keySet());
-        if (!u.rol.equals("ADMIN") && (rol.permisos().contains("*") || antes != null && rol(antes.rol()).permisos().contains("*") || ps.entrySet().stream().anyMatch(e -> e.getKey().startsWith("admin.") && Boolean.TRUE.equals(e.getValue()) && (antes == null || !Boolean.TRUE.equals(antes.permisos().get(e.getKey())))))) throw new IllegalArgumentException("Solo un administrador puede dar permisos de administración");
+        if (!u.rol.equals("ADMIN") && (rol.permisos().contains("*") || (antes == null || !antes.rol().equals(x.rol())) && rol.permisos().stream().anyMatch(p -> p.startsWith("admin.")) || antes != null && rol(antes.rol()).permisos().contains("*") || ps.entrySet().stream().anyMatch(e -> e.getKey().startsWith("admin.") && Boolean.TRUE.equals(e.getValue()) && (antes == null || !Boolean.TRUE.equals(antes.permisos().get(e.getKey())))))) throw new IllegalArgumentException("Solo un administrador puede dar permisos de administración");
+        ajeno(suyo(x, u) || suyo(antes, u), u); if (x.rol().equals("TEMPORAL") && x.vence() == null) throw new IllegalArgumentException("Un usuario temporal necesita fecha de vencimiento");
         String estado = x.estado() == null ? "PENDIENTE" : x.estado(); if (!ESTADOS.contains(estado)) throw new IllegalArgumentException("Estado desconocido");
         if (x.inicia() != null && x.vence() != null && x.vence().isBefore(x.inicia())) throw new IllegalArgumentException("El vencimiento es anterior al inicio");
         if (x.desdeHora() != null && x.hastaHora() != null && !x.desdeHora().isBefore(x.hastaHora())) throw new IllegalArgumentException("El horario termina antes de empezar");
@@ -77,21 +88,32 @@ public class Accesos {
         if (id == null) r = jdbc.queryForObject("insert into asistente_acceso(nombre, apellidos, telefono, correo, puesto, departamento, oficina, usuario_id, asesor_id, rol, permisos, estado, inicia, vence, desde_hora, hasta_hora, dias, limite_dia, limite_mes, presupuesto_mes_usd, prueba, notas, actualizado_en, creado_por, creado_en) values (?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id",
                 Long.class, mas(v, u.nombre, ya));
         else jdbc.update("update asistente_acceso set nombre=?, apellidos=?, telefono=?, correo=?, puesto=?, departamento=?, oficina=?, usuario_id=?, asesor_id=?, rol=?, permisos=?::jsonb, estado=?, inicia=?, vence=?, desde_hora=?, hasta_hora=?, dias=?, limite_dia=?, limite_mes=?, presupuesto_mes_usd=?, prueba=?, notas=?, actualizado_en=? where id=?", mas(v, id));
-        if (antes != null && !antes.telefono().equals(tel)) olvidar(id);       // otro teléfono puede ser otra persona
-        d.auditar(u, id == null ? "ASISTENTE_ALTA" : "ASISTENTE_CAMBIO", x.nombre().strip(), "Rol " + rol.nombre() + ", " + estado.toLowerCase() + ", " + tapado(tel) + (ps.isEmpty() ? "" : ", " + ps.size() + " permisos propios")); return r;
+        if (antes != null && !(antes.telefono().equals(tel) && antes.rol().equals(x.rol()) && antes.permisos().equals(ps) && Objects.equals(antes.asesorId(), x.asesorId()) && Objects.equals(antes.usuarioId(), x.usuarioId()))) olvidar(id);       // otra persona u otros permisos: empieza de cero
+        d.auditar(u, id == null ? "ASISTENTE_ALTA" : "ASISTENTE_CAMBIO", (x.nombre().strip() + " " + nada(x.apellidos())).strip() + " · n.º " + r, (antes == null || antes.rol().equals(x.rol()) ? "Rol " + rol.nombre() : "Rol " + rol(antes.rol()).nombre() + " → " + rol.nombre()) + ", " + estado.toLowerCase() + ", " + tapado(tel) + (x.vence() == null ? "" : ", vence " + x.vence()) + propios(ps) + (antes == null || Objects.equals(antes.asesorId(), x.asesorId()) ? "" : ", cambió su asesor")); return r;
     }
     public void estado(Long id, String estado, Usuario u) {
-        if (!ESTADOS.contains(estado)) throw new IllegalArgumentException("Estado desconocido"); Acceso a = ver(id).orElseThrow();
+        if (!ESTADOS.contains(estado)) throw new IllegalArgumentException("Estado desconocido"); Acceso a = ver(id).orElseThrow(); if (estado.equals("ACTIVO")) ajeno(suyo(a, u), u);
         if (rol(a.rol()).permisos().contains("*") && !u.rol.equals("ADMIN")) throw new IllegalArgumentException("Solo un administrador puede cambiar a otro");
         jdbc.update("update asistente_acceso set estado = ?, actualizado_en = ? where id = ?", estado, Timestamp.from(d.reloj.ahora()), id);
-        if (estado.equals("REVOCADO")) olvidar(id); d.auditar(u, "ASISTENTE_ESTADO", a.completo(), estado.toLowerCase());
+        if (estado.equals("REVOCADO")) olvidar(id); d.auditar(u, "ASISTENTE_ESTADO", marca(a), estado.toLowerCase());
     }
     public void rol(String cual, List<String> permisos, Integer dia, Integer mes, BigDecimal gasto, Usuario u) {
         Rol r = rol(cual); if (r.permisos().contains("*")) throw new IllegalArgumentException("El rol Administrador siempre tiene todo"); Permisos.validar(permisos);
-        if (permisos.contains("*") || !u.rol.equals("ADMIN") && permisos.stream().anyMatch(p -> p.startsWith("admin.") && !r.permisos().contains(p))) throw new IllegalArgumentException("Solo un administrador puede dar permisos de administración");
+        ajeno(todos().stream().anyMatch(a -> a.rol().equals(cual) && suyo(a, u)), u); if (permisos.contains("*") || !u.rol.equals("ADMIN") && permisos.stream().anyMatch(p -> p.startsWith("admin.") && !r.permisos().contains(p))) throw new IllegalArgumentException("Solo un administrador puede dar permisos de administración");
         jdbc.update("update asistente_rol set permisos = ?::jsonb, limite_dia = ?, limite_mes = ?, presupuesto_mes_usd = ? where rol = ?", json.writeValueAsString(new TreeSet<>(permisos)), dia, mes, gasto, cual);
         d.auditar(u, "ASISTENTE_ROL", r.nombre(), permisos.size() + " permisos");
     }
+    /** Un rol de la oficina: nace con los permisos de otro, o sin ninguno, y se ajusta después. */
+    public String crear(String nombre, String como, Usuario u) {
+        String n = nombre == null ? "" : nombre.strip(); if (n.length() < 3 || n.length() > 40) throw new IllegalArgumentException("El nombre va de 3 a 40 letras"); if (roles().stream().anyMatch(r -> Lectura.plano(r.nombre()).equals(Lectura.plano(n)))) throw new IllegalArgumentException("Ya hay un rol con ese nombre");
+        Rol de = rol(como == null || como.isBlank() ? "PERSONALIZADO" : como); if (de.permisos().contains("*") || !u.rol.equals("ADMIN") && de.permisos().stream().anyMatch(p -> p.startsWith("admin."))) throw new IllegalArgumentException("Solo un administrador puede dar permisos de administración");
+        String clave = "PROPIO_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(); jdbc.update("insert into asistente_rol(rol, nombre, permisos, limite_dia, limite_mes, presupuesto_mes_usd, propio) values (?,?,?::jsonb,?,?,?,true)", clave, n, json.writeValueAsString(de.permisos()), de.limiteDia(), de.limiteMes(), de.presupuestoMesUsd()); d.auditar(u, "ASISTENTE_ROL", n, "Rol nuevo, copiado de " + de.nombre()); return clave;
+    }
+    public void quitar(String cual, Usuario u) {
+        Rol r = rol(cual); if (!r.propio()) throw new IllegalArgumentException("Los roles de origen no se quitan"); if (todos().stream().anyMatch(a -> a.rol().equals(cual))) throw new IllegalArgumentException("Hay personas con ese rol: cámbiales el rol primero");
+        jdbc.update("delete from asistente_rol where rol = ? and propio", cual); d.auditar(u, "ASISTENTE_ROL", r.nombre(), "Rol quitado");
+    }
+    private static String propios(Map<String, Boolean> ps) { if (ps.isEmpty()) return ""; List<String> si = new ArrayList<>(), no = new ArrayList<>(); new TreeMap<>(ps).forEach((k, v) -> (Boolean.TRUE.equals(v) ? si : no).add(Permisos.TODOS.get(k).nombre())); return Formato.corta((si.isEmpty() ? "" : ". Además: " + String.join(", ", si)) + (no.isEmpty() ? "" : ". Negado: " + String.join(", ", no)), 600); }
     /** Borra lo que el asistente recuerda de la persona; el registro de sus mensajes se conserva para auditoría. */
     public void olvidar(Long id) { jdbc.update("delete from asistente_memoria where quien = ?", "a:" + id); }
     static String tapado(String tel) { return tel == null || tel.length() < 4 ? "sin teléfono" : "••" + tel.substring(tel.length() - 4); }

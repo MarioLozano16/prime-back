@@ -21,7 +21,9 @@ public class Operacion {
     public Operacion(JdbcTemplate jdbc, Reloj reloj, Piso piso, Estado estado) { this.jdbc = jdbc; this.reloj = reloj; this.piso = piso; this.estado = estado; }
 
     @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
-    @GetMapping("/api/v1/direccion/operacion") public List<Asunto> ver() {
+    @GetMapping("/api/v1/direccion/operacion") public List<Asunto> ver() { return asuntos(); }
+    /** Sin revisar sesión: quien lo llama desde dentro ya comprobó el permiso. */
+    public List<Asunto> asuntos() {
         Timestamp dia = Timestamp.from(reloj.ahora().minus(Duration.ofDays(1))), hoy = Timestamp.from(reloj.hoy()), pasado = Timestamp.from(reloj.hoy().plus(Duration.ofDays(2)));
         return List.of(
             intenta("Prospectos recientes", "/bandeja", () -> { var t = piso.ver(); var m = new EnumMap<Va, Long>(Va.class); t.cuantos().forEach((e, n) -> m.merge(va(e), n, Long::sum)); return new Object[]{"Hoy llegaron " + t.hoy() + ". Confirmada: ya los atiende una persona", m}; }),
@@ -40,7 +42,7 @@ public class Operacion {
     }
     @SuppressWarnings("unchecked") private Object[] conexiones() {
         var m = new EnumMap<Va, Long>(Va.class); var mal = new ArrayList<String>();
-        for (Estado.Pieza p : (List<Estado.Pieza>) estado.ver().get("piezas")) { Va v = switch (p.estado()) { case CONECTADO -> Va.CONFIRMADA; case ATRASADO -> Va.PENDIENTE; case FALLA -> Va.FALLIDA; case APAGADO -> Va.SUSPENDIDA; case SIN_COMPROBAR -> Va.DESCONOCIDO; default -> Va.REQUIERE; }; m.merge(v, 1L, Long::sum); if (v == Va.FALLIDA || v == Va.REQUIERE) mal.add(p.nombre()); }
+        for (Estado.Pieza p : (List<Estado.Pieza>) estado.leer().get("piezas")) { Va v = switch (p.estado()) { case CONECTADO -> Va.CONFIRMADA; case ATRASADO -> Va.PENDIENTE; case FALLA -> Va.FALLIDA; case APAGADO -> Va.SUSPENDIDA; case SIN_COMPROBAR -> Va.DESCONOCIDO; default -> Va.REQUIERE; }; m.merge(v, 1L, Long::sum); if (v == Va.FALLIDA || v == Va.REQUIERE) mal.add(p.nombre()); }
         return new Object[]{mal.isEmpty() ? "Ninguna pide atención" : "Revisar: " + String.join(", ", mal), m};
     }
     private Map<Va, Long> cuenta(String sql, Object... con) { var m = new EnumMap<Va, Long>(Va.class); jdbc.query(sql, r -> { m.put(Va.valueOf(r.getString(1)), r.getLong(2)); }, con); return m; }

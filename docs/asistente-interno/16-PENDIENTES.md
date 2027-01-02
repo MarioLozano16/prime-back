@@ -1,17 +1,17 @@
 # Pendientes
 
-**Por confirmar**
-1. **Qué número usará.** Si es el del bot propio, ese bot deja de atender al público ahí. Si es el número de prueba de Meta, solo podrá escribir a los teléfonos registrados en Meta.
+**De Dirección**
+1. Confirmar el teléfono de la primera prueba y autorizar las cuatro variables de Render.
 2. Quiénes tendrán acceso y con qué rol.
-3. Qué documentos entran a la base de conocimiento.
+3. Revisar y publicar «Reglas de reparto de prospectos»; decidir qué otros documentos entran.
+4. Después de la prueba: si se encienden las notas de voz.
 
-**Después de activarlo**
-- Prueba real de ida y vuelta con un acceso de prueba.
-- Decidir si se encienden las notas de voz.
-
-**No incluido**
-- Leer imágenes y documentos que mande la persona: preparado, sin activar.
-- «Mi equipo» y reportes financieros: Salvia no tiene esos datos.
-- Comisiones y propietarios: 21Online no los entrega.
-- Citas, prospectos y cifras salen de Salvia; lo que solo está en 21Online puede faltar.
-- La historia de precios empieza el día que se publicó `V24`.
+**Límites conocidos**
+- No lee imágenes ni documentos que mande la persona.
+- Lo que se contestó fuera de WhatsApp o del 21Online que Salvia lee no se ve: «sin respuesta visible» no prueba una falta.
+- Las citas del calendario de 21Online aparecen solo de quien tenga su enlace conectado.
+- Comisiones, propietarios y reportes financieros: Salvia no tiene esos datos.
+- La historia de precios empieza el 29 de diciembre de 2026.
+- No cambia nada en 21Online. Los cambios pedidos esperan a una persona.
+- El código QR se descarga en Salvia; no se manda por WhatsApp.
+- Exportar o cambiar permisos se hace solo en Salvia, con su sesión.

@@ -21,6 +21,12 @@ public interface Origen {
     List<String> fotos(Casa c, int n);
     List<Persona> asesores();
     List<Turno> guardias(LocalDate desde, LocalDate hasta);
+    /** Solo los de esa persona, por su identificador. */
+    List<Turno> guardiasDe(Long asesor, LocalDate desde, LocalDate hasta);
+    /** La clave GI que 21Online ya reconoció para esa propiedad; null si no hay una verificada. Una sin verificar nunca sale de aquí. */
+    String gi(Casa c);
+    /** El WhatsApp de la oficina para los enlaces; null si nadie lo ha puesto. */
+    String whatsapp();
     /** asesor null: las de todos. */
     List<Visita> citas(Long asesor, Instant desde, Instant hasta);
     List<Prospecto> prospectos(Long asesor, Instant desde, int max);
@@ -32,4 +38,6 @@ public interface Origen {
     Instant movimientosDesde();
     /** Última lectura correcta de 21Online; null si no consta. */
     Instant actualizado();
+    /** La de los prospectos. */
+    default Instant prospectosAl() { return actualizado(); }
 }

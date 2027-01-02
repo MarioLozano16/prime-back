@@ -13,7 +13,7 @@ import tools.jackson.databind.*;
 /** Lo que se decide sin base ni IA: búsqueda, permisos, formato y lo que se entiende de una frase. Datos inventados. */
 class ReglasAsistenteTest {
     static final Reloj RELOJ = new Reloj() { @Override public Instant ahora() { return LocalDateTime.parse("2026-12-16T10:00").atZone(Horario.ZONA).toInstant(); } };
-    final ObjectMapper json = new ObjectMapper(); final Caja caja = new Caja(null, RELOJ); final Memoria memoria = new Memoria();
+    final ObjectMapper json = new ObjectMapper(); final Caja caja = new Caja(null, RELOJ, null, null); final Memoria memoria = new Memoria();
     static final Set<String> ASESOR = Set.of("inventario.publicadas", "inventario.exclusivas", "inventario.opciones", "inventario.precios", "inventario.fotos", "inventario.enlaces", "asesores.directorio", "asesores.captadores", "asesores.guardias", "clientes.propios", "clientes.prospectos_propios", "clientes.citas_propias", "ia.textos", "ia.comparaciones", "ia.contenido");
     Caja.Contexto x(Set<String> puede) { return new Caja.Contexto("s:1", "Persona", 1L, puede, new OrigenEjemplo(RELOJ), memoria, 5, Set.of()); }
     static Set<String> con(String... mas) { var r = new HashSet<>(ASESOR); r.addAll(List.of(mas)); return r; }
@@ -44,7 +44,8 @@ class ReglasAsistenteTest {
         assertThat(dice(ASESOR, "casa en venta en Sumiya con alberca")).contains("900103", "Por confirmar: alberca"); assertThat(dice(ASESOR, "900103")).contains("Alberca: no especificada"); assertThat(dice(ASESOR, "900102")).contains("Alberca: no\n");
     }
     @Test void sinCoincidenciasSenalaLasAlternativas() {
-        String r = dice(ASESOR, "casa en venta en Burgos de hasta 3500000 con alberca"); assertThat(r).contains("No hay ninguna que cumpla todo", "Alternativas", "Pasa de tu presupuesto", "900101");
+        String r = dice(ASESOR, "casa en venta en Burgos de hasta 3500000 con alberca"); assertThat(r).contains("No hay ninguna que cumpla todo", "Lo que lo impide: sin el presupuesto habría 1", "de tu presupuesto: si puedes subir un poco").doesNotContain("$3,800,000");
+        assertThat(dice(ASESOR, "casa en venta en Burgos de hasta 6 millones con alberca y 5 recámaras")).contains("sin las recámaras habría", "Alternativas", "900101");
         assertThat(dice(ASESOR, "bodega en venta en Huitzilac de hasta 500000")).contains("Tampoco encontré alternativas");
     }
     @Test void lasAlternativasVanDeLaMasParecidaNoDeLaMasBarata() {
@@ -84,11 +85,35 @@ class ReglasAsistenteTest {
     }
     @Test void cadaHerramientaExigeSuPermiso() {
         for (var h : Caja.TODAS) { assertThat(h.permisos()).allMatch(Permisos.TODOS::containsKey); if (!h.permisos().isEmpty()) assertThatThrownBy(() -> caja.usar(h.nombre(), json.createObjectNode(), x(Set.of()))).as(h.nombre()).isInstanceOf(Caja.SinPermiso.class); }
-        assertThat(Caja.suyas(x(Set.of()))).extracting(Caja.Herramienta::nombre).containsExactly("consultar_ayuda"); assertThat(Caja.TODAS).hasSize(24);
+        assertThat(Caja.suyas(x(Set.of()))).extracting(Caja.Herramienta::nombre).containsExactly("consultar_ayuda"); assertThat(Caja.TODAS).hasSize(37);
     }
     @Test void negarGanaSiempre() {
         assertThat(Permisos.efectivos(List.of("inventario.precios", "ia.textos"), Map.of("inventario.precios", false, "clientes.oficina", true))).containsExactlyInAnyOrder("ia.textos", "clientes.oficina");
         assertThat(Permisos.efectivos(List.of("*"), Map.of("inventario.comisiones", false))).hasSize(Permisos.TODOS.size() - 1); assertThat(Permisos.efectivos(List.of(), Map.of("algo.raro", true))).isEmpty();
+    }
+    @Test void loPropioNoAbreLoDeLosDemas() {
+        Set<String> propio = Set.of("inventario.publicadas", "inventario.exclusivas", "inventario.opciones", "asesores.guardias_propias", "asesores.captaciones_propias", "clientes.prospectos_propios"); assertThat(dice(propio, "¿cuándo me toca guardia?")).contains("Tus guardias", "9:00"); assertThat(dice(propio, "mis captaciones")).contains("900101", "900106").doesNotContain("900102");
+        for (String t : List.of("quién está de guardia", "quién captó la 900101", "quién no ha contestado", "qué requiere mi atención hoy")) assertThatThrownBy(() -> dice(propio, t)).as(t).isInstanceOf(Caja.SinPermiso.class);
+        assertThatThrownBy(() -> caja.usar("consultar_mis_guardias", json.createObjectNode(), new Caja.Contexto("s:1", "P", null, propio, new OrigenEjemplo(RELOJ), memoria, 5, Set.of()))).hasMessageContaining("no está ligado a un asesor");
+    }
+    @Test void soloSaleUnaGiVerificada() {
+        var p = con("inventario.claves"); assertThat(dice(p, "dame la clave GI de la 900101")).contains("GI-9000001", "https://wa.me/525500000000?text=Hola%2C%20me%20interesa%20la%20propiedad%20GI-9000001"); assertThat(dice(p, "enlace de whatsapp de la 900102")).contains("no tiene una clave GI verificada").doesNotContain("wa.me");
+        assertThat(dice(ASESOR, "GI-9000001")).contains("Clave 900101"); assertThatThrownBy(() -> dice(ASESOR, "GI-9000002")).hasMessageContaining("entre las GI verificadas"); assertThat(dice(ASESOR, "https://ejemplo.invalid/propiedades/900101")).contains("Clave 900101");
+        assertThat(Asistente.falla("Usa la GI-1234567", "clave 900101", false, "x")).contains("clave GI");
+    }
+    @Test void loAmbiguoSobreUnaFichaSoloSeAclara() {
+        for (String t : List.of("acepto", "No disponible", "sí acepto")) assertThat(dice(ASESOR, t)).as(t).contains("botones de esa ficha", "no se registró nada"); assertThat(dice(ASESOR, "no puedo atender este prospecto")).contains("nombre del cliente");
+        assertThat(Interprete.leer("Necesito salir a comer", memoria)).isEqualTo(new Interprete.Orden("registrar_solicitud", Caja.mapa("tipo", "SALIDA", "detalle", "Necesito salir a comer"))); assertThat(Interprete.leer("Estaré ausente durante una hora", memoria).dato()).containsEntry("tipo", "AUSENCIA"); assertThat(Interprete.leer("cancela la solicitud 12", memoria).dato()).containsEntry("numero", 12L);
+        assertThatThrownBy(() -> usa(con("acciones.solicitudes"), "registrar_solicitud", "tipo", "TAREA", "detalle", "Llamar")).hasMessageContaining("simulador");
+    }
+    @Test void leeDocumentosDeTexto() throws Exception {
+        var b = new java.io.ByteArrayOutputStream(); try (var z = new java.util.zip.ZipOutputStream(b)) { z.putNextEntry(new java.util.zip.ZipEntry("word/document.xml")); z.write("<w:document xmlns:w=\"x\"><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Citas</w:t></w:r></w:p><w:p><w:r><w:t>Se confirman un día antes.</w:t></w:r></w:p></w:document>".getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        assertThat(Conocimiento.leer("Manual.docx", b.toByteArray())).isEqualTo("# Citas\nSe confirman un día antes."); assertThat(Conocimiento.leer("a.md", "# A\r\nhola".getBytes())).isEqualTo("# A\nhola");
+        try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument(); var s = new java.io.ByteArrayOutputStream()) {
+            var hoja = new org.apache.pdfbox.pdmodel.PDPage(); pdf.addPage(hoja); try (var c = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, hoja)) { c.beginText(); c.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12); c.showText("Manual corto"); c.endText(); } pdf.save(s); assertThat(Conocimiento.leer("m.pdf", s.toByteArray())).isEqualTo("Manual corto");
+        }
+        var g = new java.io.ByteArrayOutputStream(); try (var z = new java.util.zip.ZipOutputStream(g)) { z.putNextEntry(new java.util.zip.ZipEntry("word/document.xml")); z.write(("<w:document xmlns:w=\"x\"><w:p><w:t>" + "a".repeat(2_000_000) + "</w:t></w:p></w:document>").getBytes()); } assertThatThrownBy(() -> Conocimiento.leer("g.docx", g.toByteArray())).hasMessageContaining("demasiado texto");
+        for (String n : List.of("a.exe", "a.pdf", "a.docx", "a.txt")) assertThatThrownBy(() -> Conocimiento.leer(n, n.equals("a.txt") ? new byte[0] : "no es".getBytes())).as(n).isInstanceOf(IllegalArgumentException.class);
     }
     @Test void noMandaNadaATerceros() { for (String t : List.of("mándale esto a mi cliente", "envía la ficha de la 900101 al cliente", "escríbele que ya está lista", "manda esto al 7771234567")) assertThat(dice(ASESOR, t)).as(t).startsWith("No puedo enviar mensajes a otras personas"); assertThat(Interprete.leer("mándame el enlace de la 900101", memoria).que()).isEqualTo("obtener_enlace_publico"); }
     @Test void loQueNoEsClaroSeDejaALaIa() { for (String t : List.of("redacta un mensaje para la 900101", "¿cómo se calcula el ISR?", "la primera cita de hoy", "explícame qué es un fideicomiso")) assertThat(Interprete.leer(t, memoria)).as(t).isNull(); }

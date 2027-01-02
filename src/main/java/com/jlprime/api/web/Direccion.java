@@ -59,7 +59,9 @@ public class Direccion {
     }
 
     @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
-    @GetMapping("/direccion") public Map<String, Object> ver(@Valid Pide q) {
+    @GetMapping("/direccion") public Map<String, Object> ver(@Valid Pide q) { return panorama(q); }
+    /** Sin revisar sesión: quien lo llama desde dentro ya comprobó el permiso. */
+    public Map<String, Object> panorama(Pide q) {
         ZonedDateTime ahora = reloj.mx(); Tiempo t = tiempo(q, ahora); List<Caso> crudos = casos(), todos = crudos.stream().filter(q::cabe).toList();
         List<Caso> xs = todos.stream().filter(x -> x.entro != null).toList(), abiertos = todos.stream().filter(x -> !x.cerrado).toList(), van = entre(xs, t.inicio, t.fin), previos = entre(xs, t.antes, t.tope);
         List<ZonedDateTime> altas = jdbc.query("select (datos->>'OriginalEntryTimestamp')::timestamptz from espejo21 where tipo = 'Client' and retirado_en is null and datos->>'OriginalEntryTimestamp' is not null", (r, i) -> r.getTimestamp(1).toInstant().atZone(Horario.ZONA));

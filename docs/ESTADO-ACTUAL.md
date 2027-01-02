@@ -20,7 +20,7 @@
 - Los reportes de las 9:00 y 20:30 se guardan siempre y, en el piloto, van al número autorizado con la marca «piloto».
 - El inventario, el directorio y las guardias reales se importaron desde el CRM con cuenta de administrador.
 - Centurionsito atiende en el número institucional. El modo y a quién atiende se ven y se cambian en Inteligencia › Asistente comercial. Al confirmarse la asignación en 21Online, el asesor recibe la ficha en su WhatsApp por el número propio de Meta y contesta con botones: `PILOTO-ZERNIO.md`. Los reportes de las 9:00 y 20:30 suman sus cifras; con el 80 % del gasto autorizado de OpenAI sale una alerta (`IA_POR_TOPAR`).
-- Asistente interno del equipo por WhatsApp: publicado y apagado, sin número conectado: `asistente-interno/00-RESUMEN.md`.
+- Centurionsito interno, para el equipo, en el mismo número de las fichas: programado y apagado; falta la prueba real: `asistente-interno/00-RESUMEN.md`.
 - Messenger, Instagram, formularios y comentarios: publicados y apagados (`REDES_ENABLED=false`) hasta conectar la página.
 - Cloudinary conectado. Las fotos se copian después de importar el inventario.
 

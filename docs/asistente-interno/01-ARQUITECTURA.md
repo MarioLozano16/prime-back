@@ -2,8 +2,9 @@
 
 ```
 WhatsApp → Webhook (firma) → ¿a qué número llegó?
-   ├─ al del asistente → asistente_entrada → Cola → Asistente → asistente_envio → misma persona
-   └─ a los demás      → camino de clientes, sin cambios
+   ├─ al de las fichas, y es texto o voz de alguien autorizado que no contesta una ficha
+   │      → asistente_entrada → Cola → Asistente → asistente_envio → misma persona
+   └─ todo lo demás (botones, respuestas a fichas, desconocidos) → camino de siempre, sin cambios
 ```
 
 | Pieza | Qué hace |
@@ -13,7 +14,9 @@ WhatsApp → Webhook (firma) → ¿a qué número llegó?
 | `Accesos`, `Permisos` | Lista de personas, roles y permisos |
 | `Interprete` | Resuelve sin IA lo claro: claves, enlaces, «la segunda», guardias |
 | `Asistente` | Motor: reglas primero, IA después, y validación de lo que escribió la IA |
-| `Caja` | Las 24 herramientas, cada una con su permiso |
+| `Caja` | Las 37 herramientas, cada una con su permiso |
+| `Oficina` | Reportes de Dirección y pendientes: usa los mismos cálculos que las pantallas de Salvia |
+| `Solicitudes` | Lo que alguien pide o se anota; no ejecuta nada |
 | `Buscador`, `Formato` | Búsqueda y textos |
 | `Memoria` | Lo reciente de cada persona |
 | `Conocimiento` | Documentos aprobados |

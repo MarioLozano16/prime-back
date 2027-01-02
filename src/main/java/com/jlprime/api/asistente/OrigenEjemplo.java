@@ -30,6 +30,9 @@ public class OrigenEjemplo implements Origen {
     @Override public List<String> fotos(Casa c, int n) { return c.p().fichaUrl == null ? List.of() : java.util.stream.IntStream.rangeClosed(1, Math.min(n, 2)).mapToObj(i -> "https://ejemplo.invalid/fotos/" + c.p().clave + "-" + i + ".jpg").toList(); }
     @Override public List<Persona> asesores() { return List.of(new Persona(1L, "Ana Ejemplo", "Asesora", "5500000001", "ana@ejemplo.invalid", "ACTIVO", true), new Persona(2L, "Beto Ejemplo", "Asesor", "5500000002", "beto@ejemplo.invalid", "PAUSA", true)); }
     @Override public List<Turno> guardias(LocalDate a, LocalDate b) { LocalDate hoy = reloj.mx().toLocalDate(); return hoy.isBefore(a) || hoy.isAfter(b) ? List.of() : List.of(new Turno("Ana Ejemplo", hoy, LocalTime.of(9, 0), LocalTime.of(17, 45))); }
+    @Override public List<Turno> guardiasDe(Long asesor, LocalDate a, LocalDate b) { return asesor == 1 ? guardias(a, b) : List.of(); }
+    @Override public String gi(Casa c) { return c.p().clave.equals("900101") ? "GI-9000001" : null; }
+    @Override public String whatsapp() { return "525500000000"; }
     @Override public List<Visita> citas(Long asesor, Instant a, Instant b) { Instant t = reloj.mx().toLocalDate().plusDays(1).atTime(11, 0).atZone(Horario.ZONA).toInstant(); return t.isBefore(a) || t.isAfter(b) || asesor != null && asesor != 1 ? List.of() : List.of(new Visita(t, "Cliente Ejemplo Uno", "Casa en venta en Burgos", "Burgos", "CONFIRMADA", "Ana Ejemplo")); }
     @Override public List<Prospecto> prospectos(Long asesor, Instant desde, int max) {
         Instant ya = reloj.ahora(); return java.util.stream.Stream.of(new Prospecto(1L, "Cliente Ejemplo Uno", "VISITA", "COMPRADOR", "Burgos", BigDecimal.valueOf(4000000), "Ana Ejemplo", ya.minusSeconds(3600), "Busca casa con alberca"), new Prospecto(2L, "Cliente Ejemplo Dos", "NUEVO", "ARRENDATARIO", "Cuernavaca", BigDecimal.valueOf(15000), "Beto Ejemplo", ya.minusSeconds(200_000), null))

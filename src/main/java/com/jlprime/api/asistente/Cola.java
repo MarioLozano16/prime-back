@@ -18,8 +18,8 @@ import tools.jackson.databind.*;
 @Component
 public class Cola {
     private static final Logger LOG = LoggerFactory.getLogger(Cola.class); private static final int INTENTOS = 3; private static final double VOZ = 0.0045;
-    private final Linea linea; private final Accesos accesos; private final Asistente asistente; private final OrigenSalvia origen; private final OpenAi ia; private final JdbcTemplate jdbc; private final ObjectMapper json; private final Datos d;
-    public Cola(Linea linea, Accesos accesos, Asistente asistente, OrigenSalvia origen, OpenAi ia, JdbcTemplate jdbc, ObjectMapper json, Datos d) { this.linea = linea; this.accesos = accesos; this.asistente = asistente; this.origen = origen; this.ia = ia; this.jdbc = jdbc; this.json = json; this.d = d; }
+    private final Linea linea; private final Accesos accesos; private final Asistente asistente; private final OrigenSalvia origen; private final OpenAi ia; private final JdbcTemplate jdbc; private final ObjectMapper json; private final Datos d; private final Solicitudes solicitudes;
+    public Cola(Linea linea, Accesos accesos, Asistente asistente, OrigenSalvia origen, OpenAi ia, JdbcTemplate jdbc, ObjectMapper json, Datos d, Solicitudes solicitudes) { this.solicitudes = solicitudes; this.linea = linea; this.accesos = accesos; this.asistente = asistente; this.origen = origen; this.ia = ia; this.jdbc = jdbc; this.json = json; this.d = d; }
     private record Entrada(Long id, String externo, String telefono, JsonNode cuerpo, int intentos) { }
     private Timestamp ts(long segundos) { return Timestamp.from(d.reloj.ahora().plusSeconds(segundos)); }
 
@@ -65,7 +65,7 @@ public class Cola {
         if (jdbc.queryForObject("select count(*) from asistente_entrada where telefono = ? and motivo = ? and recibida_en >= ? and id <> ?", Integer.class, e.telefono, motivo, Timestamp.from(motivo.equals("MUY_RAPIDO") ? d.reloj.ahora().minusSeconds(120) : d.reloj.hoy()), e.id) == 0) encolar(e, a, texto, "aviso");
         cerrar(e, "IGNORADA", motivo);
     }
-    private void contestar(Entrada e, Acceso a, Set<String> puede, String texto, String motivo) { encolar(e, a, texto, Permisos.huella(puede)); cerrar(e, "HECHA", motivo); }
+    private void contestar(Entrada e, Acceso a, Set<String> puede, String texto, String motivo) { encolar(e, a, texto, accesos.huella(a, puede)); cerrar(e, "HECHA", motivo); }
     /** Va siempre al número que escribió. Con los envíos apagados se queda retenido y a la vista en el panel. */
     private void encolar(Entrada e, Acceso a, String texto, String huella) { jdbc.update("insert into asistente_envio(acceso_id, entrada_id, telefono, cuerpo, huella, estado, no_antes, creado_en) values (?,?,?,?,?,?,?,?) on conflict (entrada_id) do nothing", a.id(), e.id, e.telefono, texto, huella, linea.envia() ? "PENDIENTE" : "RETENIDO", ts(0), ts(0)); }
 
@@ -73,12 +73,17 @@ public class Cola {
     /** Manda uno. Antes vuelve a comprobar a la persona: si la suspendieron o cambiaron sus permisos mientras se escribía la respuesta, no sale. */
     private boolean uno() {
         Envio s = jdbc.query("update asistente_envio set estado = 'ENVIANDO', intentos = intentos + 1, no_antes = ? where id = (select id from asistente_envio where estado = 'PENDIENTE' and no_antes <= ? order by id limit 1 for update skip locked) returning id, acceso_id, telefono, cuerpo, huella, intentos", (x, i) -> new Envio(x.getLong(1), x.getLong(2), x.getString(3), x.getString(4), x.getString(5), x.getInt(6)), ts(300), ts(0)).stream().findFirst().orElse(null); if (s == null) return false;
-        Acceso a = accesos.ver(s.acceso).orElse(null); boolean aviso = s.huella.equals("aviso"); String no = a == null || !a.telefono().equals(s.telefono) || a.estado().equals("REVOCADO") ? "El acceso ya no corresponde a ese número" : !aviso && accesos.impide(a) != null ? "El acceso dejó de estar vigente" : !aviso && !Permisos.huella(accesos.permisos(a)).equals(s.huella) ? "Cambiaron sus permisos" : null;
+        Acceso a = accesos.ver(s.acceso).orElse(null); boolean aviso = s.huella.equals("aviso"); String no = a == null || !a.telefono().equals(s.telefono) || a.estado().equals("REVOCADO") ? "El acceso ya no corresponde a ese número" : !aviso && accesos.impide(a) != null ? "El acceso dejó de estar vigente" : !aviso && !accesos.huella(a, accesos.permisos(a)).equals(s.huella) ? "Cambiaron sus permisos" : null;
         if (no != null) { jdbc.update("update asistente_envio set estado = 'CANCELADO', error = ? where id = ?", no, s.id); return true; } if (!linea.envia()) { jdbc.update("update asistente_envio set estado = 'RETENIDO' where id = ?", s.id); return true; }
         try { String id = linea.enviar(s.telefono, s.cuerpo); jdbc.update("update asistente_envio set estado = 'ENVIADO', wa_id = ?, enviado_en = ?, error = null where id = ?", id, ts(0), s.id);
         } catch (Whatsapp.Error x) { if (x.seguro && x.reintentar && s.intentos < INTENTOS) jdbc.update("update asistente_envio set estado = 'PENDIENTE', error = ?, no_antes = ? where id = ?", x.getMessage(), ts(30L * s.intentos), s.id); else jdbc.update("update asistente_envio set estado = 'FALLIDO', error = ? where id = ?", x.getMessage(), s.id);
         } catch (RuntimeException x) { jdbc.update("update asistente_envio set estado = 'FALLIDO', error = ? where id = ?", x.getClass().getSimpleName(), s.id); }
         return true;
+    }
+    /** Los recordatorios que ya tocan, solo a quien hoy sí se le puede atender. */
+    public void recordar() {
+        solicitudes.vencer(); String modo = linea.estado(); if (!linea.envia() || modo.equals("MANTENIMIENTO")) return;
+        for (var s : solicitudes.tocan()) { Acceso a = accesos.ver(s.accesoId()).orElse(null); if (a != null && accesos.impide(a) == null && (!modo.equals("PRUEBAS") || a.prueba()) && accesos.permisos(a).contains("acciones.solicitudes")) solicitudes.avisar(s); }
     }
     /** Lo viejo se borra; lo que quedó a medias por un reinicio no se repite, porque pudo haber salido. */
     public void limpiar() {
@@ -92,6 +97,7 @@ public class Cola {
         private final Cola cola; private final Linea linea; Vueltas(Cola cola, Linea linea) { this.cola = cola; this.linea = linea; }
         @Scheduled(fixedDelay = 700, initialDelay = 8_000) public void entrada() { if (linea.encendida()) for (Entrada e : cola.apartar()) Thread.startVirtualThread(() -> cola.procesar(e)); }
         @Scheduled(fixedDelay = 700, initialDelay = 8_300) public void salida() { if (linea.encendida()) for (int i = 0; i < 20 && cola.uno(); i++) { } }
+        @Scheduled(fixedDelay = 60_000, initialDelay = 60_000) public void recordatorios() { if (linea.encendida()) cola.recordar(); }
         @Scheduled(fixedDelay = 3_600_000, initialDelay = 300_000) public void limpieza() { cola.limpiar(); }
     }
 }

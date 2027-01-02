@@ -36,7 +36,9 @@ public class Estado {
     public Estado(JdbcTemplate jdbc, Reloj reloj, Config cfg, Espejo21 espejo, Lat21 lat, Whatsapp wa, OpenAi ia, Cloudinary fotos, Piloto piloto, Control control, ObjectProvider<Tareas> tareas, Cupo21 cupo) { this.cupo = cupo; this.jdbc = jdbc; this.reloj = reloj; this.cfg = cfg; this.espejo = espejo; this.lat = lat; this.wa = wa; this.ia = ia; this.fotos = fotos; this.piloto = piloto; this.control = control; this.tareas = tareas; }
 
     @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
-    @GetMapping("/estado") public Map<String, Object> ver() {
+    @GetMapping("/estado") public Map<String, Object> ver() { return leer(); }
+    /** Sin revisar sesión: quien lo llama desde dentro ya comprobó el permiso. */
+    public Map<String, Object> leer() {
         var xs = new ArrayList<Pieza>(); long antes = System.nanoTime(); Long bytes = jdbc.queryForObject("select pg_database_size(current_database())", Long.class); int ms = (int) ((System.nanoTime() - antes) / 1_000_000);
         xs.add(new Pieza("Servidor de Salvia", Como.CONECTADO, "Encendido desde hace " + hace(Duration.ofMillis(java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime())), reloj.ahora(), null, null, null, null, null));
         xs.add(new Pieza("Base de datos", Como.CONECTADO, "Ocupa " + bytes / 1_048_576 + " MB", reloj.ahora(), null, null, ms, null, null)); xs.add(tareas()); xs.addAll(de21()); xs.add(whatsapp()); xs.add(zernio()); xs.add(fichas()); xs.add(robot()); xs.add(google()); xs.add(openai()); xs.add(cloudinary()); xs.add(comparacion());
