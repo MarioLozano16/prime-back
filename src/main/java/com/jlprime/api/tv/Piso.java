@@ -24,13 +24,15 @@ public class Piso {
     public record Guardias(List<Turno> hoy, LocalDate siguiente, List<Turno> proximas) { }
     public record Todo(boolean abierta, boolean hoyCierra, Instant abre, long hoy, Map<Estado, Long> cuantos, List<Vivo> vivos, Guardias guardias) { }
 
-    private final JdbcTemplate jdbc; private final Datos d; private final Canalizador canalizador; private final Canales canales; private Todo ultimo; private Instant de = Instant.EPOCH;
-    public Piso(JdbcTemplate jdbc, Datos d, Canalizador canalizador, Canales canales) { this.jdbc = jdbc; this.d = d; this.canalizador = canalizador; this.canales = canales; }
+    private final JdbcTemplate jdbc; private final Datos d; private final Canalizador canalizador; private final Canales canales; private Todo ultimo; private Instant de = Instant.EPOCH, fallo = Instant.EPOCH;
+    public Piso(JdbcTemplate jdbc, Datos d, Canalizador canalizador, Canales canales) { this.jdbc = new JdbcTemplate(jdbc.getDataSource()); this.jdbc.setQueryTimeout(8); this.d = d;       // una pantalla nunca ocupa la base: si tarda, se corta y se queda con lo último
+        this.canalizador = canalizador; this.canales = canales; }
 
-    /** La misma lectura para todas las televisiones. */
+    /** La misma lectura para todas las televisiones. Si falla, descansa un minuto: cada pantalla se queda con lo último que tenía. */
     public synchronized Todo ver() {
         Instant ya = d.reloj.ahora(); if (ultimo != null && !ya.isBefore(de) && ya.isBefore(de.plus(FRESCO))) return ultimo;
-        ultimo = arma(ya); de = ya; return ultimo;
+        if (!ya.isBefore(fallo) && ya.isBefore(fallo.plusSeconds(60))) throw new IllegalStateException("La lectura en vivo falló hace menos de un minuto");
+        try { ultimo = arma(ya); } catch (RuntimeException e) { fallo = ya; throw e; } de = ya; return ultimo;
     }
     private Todo arma(Instant ya) {
         ZonedDateTime mx = d.reloj.mx(); Map<Long, long[]> casos = canalizador.plazos(); Map<String, long[]> redes = canales.plazos(); String entro = Pantalla.fecha("l.datos->>'OriginalEntryTimestamp'");

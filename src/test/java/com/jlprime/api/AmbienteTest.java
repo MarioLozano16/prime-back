@@ -61,6 +61,10 @@ class AmbienteTest extends Base {
     // ---- Lo que pasa ahora
     void guarda(String tipo, String k, String datos) { var ya = java.sql.Timestamp.from(reloj.ahora()); jdbc.update("insert into espejo21(tipo, llave, datos, modificado, visto_en, visto_desde) values (?, ?, ?::jsonb, ?, ?, ?) on conflict (tipo, llave) do update set datos = excluded.datos", tipo, k, datos.replace('\'', '"'), ya, ya, ya); }
     void lead(String k, String tel, String quien, String etapa, int hace) { guarda("Lead", k, "{'FirstName':'Laura','LastName':'Mendoza Ruiz','Phones':[{'number':'" + tel + "'}],'ContactMedium':'WhatsApp','Stage':'" + etapa + "','AssignedMemberKey':" + (quien == null ? "null" : "'" + quien + "'") + ",'OriginalEntryTimestamp':'" + reloj.ahora().minusSeconds(hace * 60L) + "'}"); }
+    @Test void siLaLecturaFallaDescansaUnMinutoYVuelveSola() {
+        a("2027-03-03T12:00"); jdbc.execute("alter table canal_vencido rename to canal_vencido_x"); try { assertThatThrownBy(piso::ver).isInstanceOf(RuntimeException.class); } finally { jdbc.execute("alter table canal_vencido_x rename to canal_vencido"); }
+        assertThatThrownBy(piso::ver).hasMessageContaining("hace menos de un minuto"); reloj.t = reloj.t.plusSeconds(61); assertThat(piso.ver().hoy()).isZero();
+    }
     /** Como en producción: la copia se llenó hace pocos días y todos los prospectos cuentan como recién vistos. */
     @Test void conMilesDeProspectosLaLecturaEsRapida() {
         a("2027-01-02T12:00"); var ya = java.sql.Timestamp.from(reloj.ahora());
