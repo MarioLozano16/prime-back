@@ -48,7 +48,7 @@ public class Ejecutor {
         Asesor era = o.actual == null ? null : asesores.findAll().stream().filter(z -> o.actual.equals(z.externoId)).findFirst().orElse(null);
         if (x.atiende() || !Objects.equals(x.asesorId(), era == null ? null : era.id)) { fin(o, x.atiende() ? "CAMBIO_MANUAL_CONFIRMADO" : "CAMBIO_RESPONSABLE_DETECTADO", x.atiende() ? "Una persona ya lo atiende: no se toca" : "Cambió de responsable antes: se respeta"); return true; }
         if (falta() != null || jdbc.update("update asignacion set ejecuciones = ejecuciones + 1 where id = ? and ejecuciones = 0 and estado = 'ASIGNANDO'", o.id) == 0) { espera(o, "VERIFICANDO", "Se detuvo antes de asignar"); return true; }
-        try { destino.asignar(o.lead, a); }
+        try { destino.asignar(o.lead, o.actual, a); }
         catch (Destino21.Error e) {
             if (!e.nada) espera(o, "VERIFICANDO", "No se sabe si 21Online lo cambió: se va a comprobar"); else if (e.reintentar) { jdbc.update("update asignacion set ejecuciones = 0 where id = ?", o.id); espera(o, "PENDIENTE_EJECUCION", e.getMessage()); } else fin(o, "REQUIERE_REVISION", "No se hizo: " + e.getMessage()); return true;
         } catch (RuntimeException e) { espera(o, "VERIFICANDO", "No se sabe si 21Online lo cambió: se va a comprobar"); return true; }

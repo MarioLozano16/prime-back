@@ -35,13 +35,14 @@ public class Recepcion {
                 JsonNode hoja = e.clase.equals("FORMULARIO") ? redes.formulario(n.path("leadgen_id").asString("")) : null;
                 String nombre = e.clase.equals("RED") && !n.at("/m/message/is_echo").asBoolean(false) && conocido(n).isEmpty() ? redes.nombre(n.path("canal").asString(""), n.at("/m/sender/id").asString("")) : "";
                 tx.executeWithoutResult(s -> {
+                    if (!entradas.toma(e.id).equals(Optional.of("PENDIENTE"))) return;      // durante un despliegue hay dos copias: solo una la procesa
                     switch (e.clase) { case "ESTADO" -> estado(n); case "RED" -> red(n, nombre); case "FORMULARIO" -> formulario(hoja); case "COMENTARIO" -> comentario(n); default -> mensaje(n, t); }
                     Entrada x = entradas.findById(e.id).orElseThrow(); x.estado = "HECHA";
                 });
                 if (e.clase.equals("MENSAJE") && wa.listo() && d.botActivo() && permitido(n)) Thread.startVirtualThread(() -> wa.leido(e.externo, !interno(n) && ia.listo()));      // aparte, para no retrasar la respuesta
             } catch (RuntimeException ex) {
                 LoggerFactory.getLogger(Recepcion.class).error("Entrada {} falló: {}", e.id, ex.toString().split("\n")[0].replaceAll("\\d{7,}", "…"));
-                tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); boolean hoja = x.clase.equals("FORMULARIO"); if (hoja) x.noAntes = d.reloj.ahora().plusSeconds(Math.min(21600, 30L << Math.min(12, x.intentos))); if (++x.intentos >= (hoja ? 20 : 5)) { x.estado = "FALLIDA"; if (hoja) d.aviso("FORMULARIO_SIN_LEER", "Llegó un formulario de Meta que no se pudo leer en varios intentos. Búsquenlo en el Centro de clientes potenciales de Meta con el número " + String.valueOf(x.cuerpo.get("leadgen_id")).replaceAll("\\D", "")); if (x.clase.equals("RED")) d.alertaDelDia("RED_SIN_PROCESAR", "Llegó un mensaje de Facebook o Instagram que el sistema no pudo procesar. Revisen la bandeja de la página."); if (x.clase.equals("MENSAJE")) d.alertaDelDia("MENSAJE_SIN_PROCESAR", "Llegó un mensaje de WhatsApp que el sistema no pudo procesar. Revisen la Bandeja y los registros."); } });
+                tx.executeWithoutResult(t -> { Entrada x = entradas.findById(e.id).orElseThrow(); boolean hoja = x.clase.equals("FORMULARIO"); if (hoja) x.noAntes = d.reloj.ahora().plusSeconds(Math.min(21600, 30L << Math.min(12, x.intentos))); if (x.clase.equals("ESTADO")) x.noAntes = d.reloj.ahora().plusSeconds(2L << x.intentos); if (++x.intentos >= (hoja ? 20 : 5)) { x.estado = "FALLIDA"; if (hoja) d.aviso("FORMULARIO_SIN_LEER", "Llegó un formulario de Meta que no se pudo leer en varios intentos. Búsquenlo en el Centro de clientes potenciales de Meta con el número " + String.valueOf(x.cuerpo.get("leadgen_id")).replaceAll("\\D", "")); if (x.clase.equals("RED")) d.alertaDelDia("RED_SIN_PROCESAR", "Llegó un mensaje de Facebook o Instagram que el sistema no pudo procesar. Revisen la bandeja de la página."); if (x.clase.equals("MENSAJE")) d.alertaDelDia("MENSAJE_SIN_PROCESAR", "Llegó un mensaje de WhatsApp que el sistema no pudo procesar. Revisen la Bandeja y los registros."); } });
             }
         }
     }
@@ -93,7 +94,7 @@ public class Recepcion {
         } else if (a != null && !a.prueba && d.guardia().isPresent()) return;       // desde su teléfono personal no se atiende: todo pasa por el dispositivo de guardia
         if (a != null) { final Asesor suyo = a;
             a.entranteEn = d.reloj.ahora();
-            if (id.equals("acepto_lista")) motor.aceptarLista(a.id).forEach(l -> motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l));
+            if (id.equals("acepto_lista:" + d.reloj.mx().toLocalDate())) motor.aceptarLista(a.id).forEach(l -> motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l));
             else if (id.matches("acepto:\\d{1,18}")) {
                 Long l = Long.valueOf(id.substring(7));
                 if (motor.aceptar(l, a.id)) motor.datosAlAsesor(l, bot.ultimoDelCliente(l), front + "/clientes/" + l);
@@ -177,6 +178,7 @@ public class Recepcion {
             if (e.equals("failed")) {
                 x.estado = "FALLIDA"; x.error = "Meta no lo entregó (" + s.at("/errors/0/code").asString("") + ")"; LoggerFactory.getLogger(Recepcion.class).warn("Envío {}: {}", x.id, x.error);
                 if (x.leadId != null) d.alerta(leads.findById(x.leadId).orElseThrow(), "ENVIO_FALLIDO", "Un mensaje de WhatsApp no se entregó", true);
+                if (x.uso.startsWith("AVISO") && x.para.equals("ASESOR") && x.leadId != null) motor.avisoNoLlego(x.leadId, x.asesorId);
                 if (x.uso.equals(com.jlprime.api.piloto.Avisos.USO)) avisos.noSalio(x, x.error);
                 if (x.para.equals("DIRECCION")) d.alertaDelDia(x.uso.equals("ALERTA") ? "ALERTA_NO_SALIO" : "REPORTE_NO_SALIO", (x.uso.equals("ALERTA") ? "Una alerta" : "El reporte") + " a dirección no se entregó por WhatsApp. " + x.error);
             } else if (e.equals("delivered") && x.estado.equals("ENVIADA")) x.estado = "ENTREGADA";

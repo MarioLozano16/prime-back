@@ -11,7 +11,7 @@ const casa = (t, q) => (q instanceof RegExp ? q.test(t) : t === q);
 
 /** Lee y toca 21Online por las etiquetas de accesibilidad que publica la propia página, no por posiciones. */
 export class Pantalla {
-  constructor(page, base) { this.page = page; this.base = base; }
+  constructor(page, base) { this.page = page; this.base = base; this.guardando = false; }       // guardando: ya se iba a dar el clic que guarda
 
   /** Siempre desde cero: así no queda abierta una lista de la operación anterior que reciba el siguiente clic. */
   async abrir(ruta, listo, que) {

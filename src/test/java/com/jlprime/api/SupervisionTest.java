@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jlprime.api.asignacion.*;
 import com.jlprime.api.c21.*;
 import com.jlprime.api.modelo.*;
+import org.springframework.test.util.ReflectionTestUtils;
 import com.jlprime.api.piloto.Destino21;
 import java.sql.Timestamp;
 import java.time.*;
@@ -150,7 +151,7 @@ class SupervisionTest extends Base {
     final Map<String, Long> tiene = Collections.synchronizedMap(new HashMap<>());
     void conecta() {
         doAnswer(i -> tiene.entrySet().stream().map(x -> new Destino21.Expediente(x.getKey(), null, x.getValue(), null, false, List.of())).toList()).when(destino).buscar(any());
-        doAnswer(i -> { tiene.put(i.getArgument(0), ((Asesor) i.getArgument(1)).id); return null; }).when(destino).asignar(any(), any());
+        doAnswer(i -> { tiene.put(i.getArgument(0), ((Asesor) i.getArgument(2)).id); return null; }).when(destino).asignar(any(), any(), any());
     }
     void enciende(Robot.Modo m) { conecta(); control.cambiar("reparto_nuevo", "si", "prueba", "D"); if (control.valor("autorizacion").equals("-")) robot.autorizar("Oficio de prueba", jefa); robot.cambiar(m, "prueba", true, jefa); pasan(1); }
     /** Le tocaba a la captadora (m2) y 21Online se lo dio a otra. */
@@ -168,31 +169,35 @@ class SupervisionTest extends Base {
         pasan(1); mal("b"); pasan(1); List<?> xs = (List<?>) robot.ver().get("periodos"); assertThat(xs.stream().limit(2).map(x -> ((Map<?, ?>) x).get("modo") + " " + ((Map<?, ?>) x).get("incorrectas")).toList()).isEqualTo(List.of("AUTOMATICO 1", "SUPERVISION 1"));
     }
     @Test void enAutomaticoCorrigeUnaVezYSeComprueba() {
-        enciende(Robot.Modo.AUTOMATICO); mal("a"); vueltas(4); verify(destino, times(1)).asignar(eq("a"), any()); assertThat(estado("a")).isEqualTo("RESPONSABLE_CONFIRMADO"); assertThat(tiene.get("a")).isEqualTo(beto.id);
+        enciende(Robot.Modo.AUTOMATICO); mal("a"); vueltas(4); verify(destino, times(1)).asignar(eq("a"), any(), any()); assertThat(estado("a")).isEqualTo("RESPONSABLE_CONFIRMADO"); assertThat(tiene.get("a")).isEqualTo(beto.id);
         assertThat(jdbc.queryForMap("select inicial_key, ordenada_por, acerto from asignacion where lead_key = 'a'")).as("lo original no se pisa").containsEntry("inicial_key", "m1").containsEntry("ordenada_por", "Robot").containsEntry("acerto", false); assertThat(((Map<?, ?>) robot.ver().get("cuentas")).get("por_robot")).isEqualTo(1L);
     }
     @Test void soloTocaLoInequivoco() throws Exception {
         mal("viejo"); pasan(1); enciende(Robot.Modo.AUTOMATICO);      // de antes de encenderlo
         lead("negocia", "m1", "700001", "WhatsApp", "7772220001", "Negociación"); lead("guardia", "m1", null, "WhatsApp"); lead("dos1", "m1", "700001", "WhatsApp", "7772220002", "Nuevo"); lead("dos2", "m1", "700001", "WhatsApp", "7772220002", "Nuevo"); mal("excepcion"); supervision.evaluar("dos1"); revisa(jefa, jdbc.queryForObject("select id from asignacion where lead_key = 'excepcion'", Long.class), "EXCEPCION", "Acuerdo").andExpect(status().isOk());
-        vueltas(3); verify(destino, never()).asignar(any(), any());
-        mal("claro"); jdbc.update("update espejo21_estado set bien_en = ?", Timestamp.from(reloj.t.minusSeconds(7200))); vueltas(1); verify(destino, never()).asignar(any(), any()); leyo(); vueltas(1); verify(destino, times(1)).asignar(eq("claro"), any());
+        vueltas(3); verify(destino, never()).asignar(any(), any(), any());
+        mal("claro"); jdbc.update("update espejo21_estado set bien_en = ?", Timestamp.from(reloj.t.minusSeconds(7200))); vueltas(1); verify(destino, never()).asignar(any(), any(), any()); leyo(); vueltas(1); verify(destino, times(1)).asignar(eq("claro"), any(), any());
     }
-    @Test void conAprobacionEsperaAUnaPersona() { enciende(Robot.Modo.APROBACION); mal("a"); vueltas(2); verify(destino, never()).asignar(any(), any()); ejecutor.ordenar(jdbc.queryForObject("select id from asignacion where lead_key = 'a'", Long.class), "Dirección"); vueltas(1); assertThat(estado("a")).isEqualTo("RESPONSABLE_CONFIRMADO"); }
-    @Test void simularNoCambiaNada() { enciende(Robot.Modo.SIMULACION); mal("a"); vueltas(3); verify(destino, never()).asignar(any(), any()); assertThat(estado("a")).isEqualTo("EJECUCION_NO_DISPONIBLE"); assertThat(jdbc.queryForObject("select count(*) from asignacion_evento where tipo = 'SIMULACION'", Integer.class)).isEqualTo(1); }
+    @Test void conAprobacionEsperaAUnaPersona() { enciende(Robot.Modo.APROBACION); mal("a"); vueltas(2); verify(destino, never()).asignar(any(), any(), any()); ejecutor.ordenar(jdbc.queryForObject("select id from asignacion where lead_key = 'a'", Long.class), "Dirección"); vueltas(1); assertThat(estado("a")).isEqualTo("RESPONSABLE_CONFIRMADO"); }
+    @Test void simularNoCambiaNada() { enciende(Robot.Modo.SIMULACION); mal("a"); vueltas(3); verify(destino, never()).asignar(any(), any(), any()); assertThat(estado("a")).isEqualTo("EJECUCION_NO_DISPONIBLE"); assertThat(jdbc.queryForObject("select count(*) from asignacion_evento where tipo = 'SIMULACION'", Integer.class)).isEqualTo(1); }
     @Test void pausaParoYSesionCerrada() {
-        enciende(Robot.Modo.AUTOMATICO); control.cambiar("pausa", "si", "x", "D"); mal("a"); vueltas(1); verify(destino, never()).asignar(any(), any()); control.cambiar("pausa", "no", "x", "D");
-        when(destino.falta()).thenReturn("se cerró la sesión"); vueltas(1); verify(destino, never()).asignar(any(), any()); assertThat(alertas.findAll()).anyMatch(x -> x.tipo.equals("ROBOT_DETENIDO") && x.texto.contains("sesión")); when(destino.falta()).thenReturn(null);
-        control.cambiar("emergencia", "si", "x", "D"); supervision.vuelta(); control.cambiar("emergencia", "no", "x", "D"); assertThat(control.valor("modo")).as("quitar el paro no lo vuelve a encender").isEqualTo("SUPERVISION"); vueltas(1); verify(destino, never()).asignar(any(), any());
+        enciende(Robot.Modo.AUTOMATICO); control.cambiar("pausa", "si", "x", "D"); mal("a"); vueltas(1); verify(destino, never()).asignar(any(), any(), any()); control.cambiar("pausa", "no", "x", "D");
+        when(destino.falta()).thenReturn("se cerró la sesión"); vueltas(1); verify(destino, never()).asignar(any(), any(), any()); assertThat(alertas.findAll()).anyMatch(x -> x.tipo.equals("ROBOT_DETENIDO") && x.texto.contains("sesión")); when(destino.falta()).thenReturn(null);
+        control.cambiar("emergencia", "si", "x", "D"); supervision.vuelta(); control.cambiar("emergencia", "no", "x", "D"); assertThat(control.valor("modo")).as("quitar el paro no lo vuelve a encender").isEqualTo("SUPERVISION"); vueltas(1); verify(destino, never()).asignar(any(), any(), any());
     }
     @Test void siSeApagaAMediasNoSeQuedaAtorado() {
         enciende(Robot.Modo.AUTOMATICO); mal("a"); mal("b"); jdbc.update("update asignacion set estado = 'PENDIENTE_EJECUCION' where lead_key = 'a'"); jdbc.update("update asignacion set estado = 'VERIFICANDO', ejecuciones = 1 where lead_key = 'b'"); robot.cambiar(Robot.Modo.SUPERVISION, "x", true, jefa); vueltas(1);
-        assertThat(estado("a")).isEqualTo("EJECUCION_NO_DISPONIBLE"); assertThat(estado("b")).isEqualTo("REQUIERE_REVISION"); verify(destino, never()).asignar(any(), any());
+        assertThat(estado("a")).isEqualTo("EJECUCION_NO_DISPONIBLE"); assertThat(estado("b")).isEqualTo("REQUIERE_REVISION"); verify(destino, never()).asignar(any(), any(), any());
     }
-    @Test void aLaTerceraFallaSePausaSolo() { enciende(Robot.Modo.AUTOMATICO); doNothing().when(destino).asignar(any(), any()); for (String k : List.of("a", "b", "c")) mal(k); vueltas(8); verify(destino, times(3)).asignar(any(), any()); assertThat(control.valor("pausa")).isEqualTo("si"); mal("e"); vueltas(2); verify(destino, never()).asignar(eq("e"), any()); }
-    @Test void dosCopiasALaVezNoRepiten() { enciende(Robot.Modo.APROBACION); for (int i = 0; i < 5; i++) { mal("l" + i); ejecutor.ordenar(jdbc.queryForObject("select id from asignacion where lead_key = ?", Long.class, "l" + i), "D"); } IntStream.range(0, 4).parallel().forEach(i -> ejecutor.vuelta()); for (int i = 0; i < 5; i++) verify(destino, times(1)).asignar(eq("l" + i), any()); }
+    @Test void aLaTerceraFallaSePausaSolo() { enciende(Robot.Modo.AUTOMATICO); doNothing().when(destino).asignar(any(), any(), any()); for (String k : List.of("a", "b", "c")) mal(k); vueltas(8); verify(destino, times(3)).asignar(any(), any(), any()); assertThat(control.valor("pausa")).isEqualTo("si"); mal("e"); vueltas(2); verify(destino, never()).asignar(eq("e"), any(), any()); }
+    @Test void dosCopiasALaVezNoRepiten() { enciende(Robot.Modo.APROBACION); for (int i = 0; i < 5; i++) { mal("l" + i); ejecutor.ordenar(jdbc.queryForObject("select id from asignacion where lead_key = ?", Long.class, "l" + i), "D"); } IntStream.range(0, 4).parallel().forEach(i -> ejecutor.vuelta()); for (int i = 0; i < 5; i++) verify(destino, times(1)).asignar(eq("l" + i), any(), any()); }
     @Test void cadaRolSuParte() throws Exception {
         web.perform(get("/api/v1/asignaciones/robot").with(como(usuario("OFICINA")))).andExpect(status().isOk()).andExpect(jsonPath("$.modo").value("DESACTIVADO")); web.perform(get("/api/v1/asignaciones/robot").with(como(usuario("ASESOR")))).andExpect(status().isForbidden());
         String modo = "{\"modo\":\"SIMULACION\",\"motivo\":\"x\",\"enterado\":false}", parcial = "{\"documento\":\"Correo\",\"automatiza\":true,\"sesion\":true,\"reasigna\":false}"; web.perform(put("/api/v1/asignaciones/robot/modo").with(como(usuario("OFICINA"))).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(modo)).andExpect(status().isForbidden()); web.perform(put("/api/v1/asignaciones/robot/modo").with(como(jefa)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(modo)).andExpect(status().isOk());
         web.perform(put("/api/v1/asignaciones/robot/autorizacion").with(como(jefa)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(parcial)).andExpect(status().isBadRequest()); assertThat(control.valor("autorizacion")).isEqualTo("-"); assertThatThrownBy(() -> control.cambiar("modo", "AUTOMATICO", "x", "D")).as("por la otra puerta tampoco").isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test void laAlertaDeGuardiasSeQuitaAlCapturarlas() {
+        jdbc.update("delete from guardia"); ReflectionTestUtils.invokeMethod(supervision, "calendario"); assertThat(alertas.findAll()).anyMatch(a -> a.tipo.equals("GUARDIAS_INCOMPLETAS") && !a.resuelta);
+        Asesor x = asesor("Zoe Prueba", "7770000099"); for (int i = 0; i < 16; i++) guardia(x, reloj.mx().toLocalDate().plusDays(i).toString()); ReflectionTestUtils.invokeMethod(supervision, "calendario"); assertThat(alertas.findAll()).noneMatch(a -> a.tipo.equals("GUARDIAS_INCOMPLETAS") && !a.resuelta);
     }
 }

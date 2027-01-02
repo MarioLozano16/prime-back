@@ -22,7 +22,7 @@ public class Simulador {
     private List<Asesor> reales() { return asesores.findAll().stream().filter(a -> !a.prueba).toList(); }
     /** Los asesores no tienen cuenta en Salvia: cuenta si Dirección los marcó como que reciben, no están ausentes ni en pausa por faltas. Null: puede. */
     private String impide(Asesor a) {
-        return !a.recibe ? "No recibe clientes ahora" : a.estado.equals("PAUSA") || pausado(a.id) ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_reparto where asesor_id = ? and (participa is false or ausente_desde <= ? and coalesce(ausente_hasta, 'infinity'::date) >= ?))", Boolean.class, a.id, hoy(), hoy())) ? "Está ausente o no participa en el reparto" : null;
+        return !a.recibe ? "No recibe clientes ahora" : a.estado.equals("PAUSA") || pausado(a.id) ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : d.ausente(a.id) ? "Está ausente o no participa en el reparto" : null;
     }
     private java.sql.Date hoy() { return java.sql.Date.valueOf(d.reloj.mx().toLocalDate()); }
     /** La pausa del día sale de sus faltas: termina sola al otro día y se quita si Dirección le quita una. No toca lo que ya tiene. */

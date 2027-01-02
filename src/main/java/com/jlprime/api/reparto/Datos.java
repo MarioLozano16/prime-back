@@ -46,6 +46,8 @@ public class Datos {
     }
     /** Está en un descanso o ausencia por horas. No pierde su guardia ni lo que ya tiene; solo no recibe nuevos. */
     public boolean descansa(long asesor, java.time.Instant en) { var t = java.sql.Timestamp.from(en); return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_pausa where asesor_id = ? and desde <= ? and coalesce(hasta, 'infinity') > ?)", Boolean.class, asesor, t, t)); }
+    /** Dirección lo marcó ausente hoy o fuera del reparto. */
+    public boolean ausente(long asesor) { var hoy = java.sql.Date.valueOf(reloj.mx().toLocalDate()); return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from asesor_reparto where asesor_id = ? and (participa is false or ausente_desde <= ? and coalesce(ausente_hasta, 'infinity'::date) >= ?))", Boolean.class, asesor, hoy, hoy)); }
     /** Lo que le impide una visita en ese rato: un descanso o algo de su calendario de 21Online, si lo compartió. */
     public boolean ocupado(long asesor, java.time.Instant inicio, java.time.Instant fin) {
         var a = java.sql.Timestamp.from(inicio); var b = java.sql.Timestamp.from(fin);

@@ -72,6 +72,8 @@ public class Citas {
             default -> throw new IllegalArgumentException("Acción desconocida");
         }
         if (c.okCliente && c.okAsesor && c.okAcceso && c.estado.equals("PROPUESTA")) {
+            // Entre proponerla y confirmarla pudo ocuparse esa hora, o pasar.
+            if (!c.inicio.isAfter(d.reloj.ahora()) || d.ocupado(c.asesorId, c.inicio, c.inicio.plusSeconds(DURA * 60L))) { c.okAsesor = false; d.evento(l, "CITA", "No se confirmó: esa hora ya no está libre", "sistema"); d.alerta(l, "REAGENDAR", "La visita del " + F.format(t) + " no se pudo confirmar: el asesor ya tiene algo a esa hora, o la hora ya pasó. Hay que ofrecer otro horario", true); return; }
             c.estado = "CONFIRMADA"; d.evento(l, "CITA", "Visita confirmada", autor);
             cliente(l, "Su visita quedó confirmada: " + F.format(t) + ". Lugar: " + c.lugar + ".", "cita_confirmada", List.of(F.format(t), c.lugar), Map.of());
         }

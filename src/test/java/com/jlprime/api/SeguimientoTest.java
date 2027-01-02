@@ -55,4 +55,9 @@ class SeguimientoTest extends Base {
             if ((Boolean) x[2]) assertThat(t).contains(x[0].equals("PROPUESTA") ? "Detenidos en Propuesta (más de 15 días): 1" : "Detenidos en Negociación (más de 30 días): 1"); else assertThat(t).doesNotContain("Detenidos en");
         }
     }
+    @Test void siLaHoraSeOcupoMientrasTantoNoSeConfirma() {
+        Lead l = caso(); Cita c = citas.proponer(l.id, java.time.LocalDateTime.parse("2026-12-17T11:00").atZone(com.jlprime.api.reparto.Horario.ZONA).toInstant(), "Oficina"); citas.cambiar(c.id, "asesor", "x"); citas.cambiar(c.id, "acceso", "x");
+        jdbc.update("insert into asesor_pausa(asesor_id, desde, hasta, motivo, quien, en) values (?, ?, ?, 'comida', 'D', now())", c.asesorId, java.sql.Timestamp.from(c.inicio), java.sql.Timestamp.from(c.inicio.plusSeconds(1800))); citas.cambiar(c.id, "cliente", "x");
+        assertThat(citasRepo.findById(c.id).orElseThrow().estado).isEqualTo("PROPUESTA"); assertThat(alertas.findAll()).anyMatch(a -> a.tipo.equals("REAGENDAR")); jdbc.update("delete from asesor_pausa"); citas.cambiar(c.id, "asesor", "x"); assertThat(citasRepo.findById(c.id).orElseThrow().estado).isEqualTo("CONFIRMADA");
+    }
 }

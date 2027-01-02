@@ -63,13 +63,14 @@ public class GoogleAgenda {
         // Las visitas de Salvia y las de 21Online; si una está en los dos lados, va una vez. Lo que alguien ya puso en Google para ese asesor a esa hora, a mano o desde 21Online, no se duplica.
         var quiere = jdbc.queryForList("select 's' || c.id llave, a.id asesor_id, a.nombre, c.inicio, c.inicio + interval '45 minutes' fin, coalesce(c.lugar, '') lugar from cita c join asesor a on a.id = c.asesor_id and not exists (select 1 from cita21 g where g.de = 'GOOGLE' and g.asesor_id = a.id and g.inicio = c.inicio) join lead l on l.id = c.lead_id join cliente k on k.id = l.cliente_id where c.estado = 'CONFIRMADA' and c.inicio > ? and not a.prueba and not k.prueba "
             + "union all select 'c' || a.id || '|' || x.uid || '|' || extract(epoch from x.inicio)::bigint, a.id, a.nombre, x.inicio, x.fin, '' from cita21 x join asesor a on a.id = x.asesor_id where x.de <> 'GOOGLE' and x.inicio > ? and x.inicio < ? and not a.prueba and not exists (select 1 from cita21 g where g.de = 'GOOGLE' and g.asesor_id = a.id and g.inicio = x.inicio) and not exists (select 1 from cita c where c.asesor_id = a.id and c.inicio = x.inicio and c.estado = 'CONFIRMADA') order by inicio", ts(ya), ts(ya), ts(ya.plus(ADELANTE)));
-        var hay = new HashMap<String, String>(); jdbc.query("select llave, huella from google_cita", r -> { hay.put(r.getString(1), r.getString(2)); }); var siguen = new HashSet<String>(); int van = 0;
+        var hay = new HashMap<String, String>(); jdbc.query("select llave, huella from google_cita", r -> { hay.put(r.getString(1), r.getString(2)); }); var siguen = new HashSet<String>(); int van = 0; HttpClientErrorException mal = null;
         for (var x : quiere) {
             String k = (String) x.get("llave"), titulo = (k.startsWith("s") ? "Visita · " : "Cita · ") + x.get("nombre"), huella = titulo + "|" + x.get("inicio") + "|" + x.get("fin") + "|" + x.get("lugar"); siguen.add(k); if (huella.equals(hay.get(k))) continue; if (++van > POR_VUELTA) continue;
             var e = new LinkedHashMap<String, Object>(); e.put("id", id(k)); e.put("summary", titulo); e.put("location", x.get("lugar")); e.put("status", "confirmed"); e.put("start", hora((Timestamp) x.get("inicio"))); e.put("end", hora((Timestamp) x.get("fin"))); e.put("extendedProperties", Map.of("private", Map.of("salvia", k))); e.put("reminders", Map.of("useDefault", false));
             // Si se cortó antes de anotarlo, el evento ya existe con ese mismo identificador: se corrige, no se repite.
             try { if (hay.containsKey(k)) cambia(k, e); else pide(HttpMethod.POST, "/calendars/{c}/events?sendUpdates=none", e, calendario); }
             catch (HttpClientErrorException.Conflict z) { cambia(k, e); } catch (HttpClientErrorException.NotFound z) { if (!hay.containsKey(k)) throw z; pide(HttpMethod.POST, "/calendars/{c}/events?sendUpdates=none", e, calendario); }
+            catch (HttpClientErrorException.BadRequest | HttpClientErrorException.Forbidden z) { mal = z; continue; }       // una que Google no acepte no detiene a las demás
             jdbc.update("insert into google_cita values (?, ?, ?, ?, ?) on conflict (llave) do update set asesor_id = excluded.asesor_id, inicio = excluded.inicio, huella = excluded.huella, copiada_en = excluded.copiada_en", k, x.get("asesor_id"), x.get("inicio"), huella, ts(ya));
         }
         for (var x : jdbc.queryForList("select llave, inicio from google_cita")) {
@@ -78,6 +79,7 @@ public class GoogleAgenda {
             if (((Timestamp) x.get("inicio")).toInstant().isAfter(ya)) try { pide(HttpMethod.DELETE, "/calendars/{c}/events/{e}?sendUpdates=none", null, calendario, id(k)); } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Gone z) { }
             jdbc.update("delete from google_cita where llave = ?", k);
         }
+        if (mal != null) throw mal;
     }
     private void cambia(String k, Map<String, Object> e) { pide(HttpMethod.PUT, "/calendars/{c}/events/{e}?sendUpdates=none", e, calendario, id(k)); }
     private static Map<String, String> hora(Timestamp t) { return Map.of("dateTime", t.toInstant().atZone(Horario.ZONA).toOffsetDateTime().toString(), "timeZone", Horario.ZONA.getId()); }

@@ -44,8 +44,10 @@ public class Calendario21 {
         }
     }
     public String bajar(URI u) throws IOException, InterruptedException {
-        var r = http.send(HttpRequest.newBuilder(u).timeout(Duration.ofSeconds(15)).header("Accept", "text/calendar").build(), HttpResponse.BodyHandlers.ofInputStream());
-        try (var in = r.body()) { byte[] b = in.readNBytes(TOPE + 1); if (r.statusCode() != 200 || b.length > TOPE) throw new IOException("Respuesta " + r.statusCode()); return new String(b, StandardCharsets.UTF_8); }
+        var r = http.send(HttpRequest.newBuilder(u).timeout(Duration.ofSeconds(15)).header("Accept", "text/calendar").build(), HttpResponse.BodyHandlers.ofInputStream()); var in = r.body();
+        // El plazo de arriba solo cubre hasta los encabezados: si el resto se estanca, se corta.
+        var corta = java.util.concurrent.CompletableFuture.delayedExecutor(20, java.util.concurrent.TimeUnit.SECONDS); var listo = new java.util.concurrent.atomic.AtomicBoolean(); corta.execute(() -> { if (!listo.get()) try { in.close(); } catch (IOException e) { } });
+        try (in) { byte[] b = in.readNBytes(TOPE + 1); listo.set(true); if (r.statusCode() != 200 || b.length > TOPE) throw new IOException("Respuesta " + r.statusCode()); return new String(b, StandardCharsets.UTF_8); }
     }
 
     /** shortcut: no expande citas repetidas (RRULE), 21Online no las ofrece en su formulario; agregarlo si un calendario las trae. */

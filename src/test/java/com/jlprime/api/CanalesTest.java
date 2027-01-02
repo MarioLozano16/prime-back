@@ -89,4 +89,9 @@ class CanalesTest extends Base {
             assertThat((List<Map<String, Object>>) ((Map<String, Object>) ReflectionTestUtils.invokeMethod(canales, "ver", 7)).get("llegaron")).singleElement().satisfies(x -> assertThat(x).containsEntry("conversacion", 1L).containsEntry("atendidos", 1L).containsEntry("fichas", 0L));
         } finally { jdbc.execute("truncate piloto_caso restart identity cascade"); }
     }
+    @Test void unaConversacionQueNoSePuedeLeerNoDetieneALasDemas() {
+        escribe("ig", "c1", IG, m("incoming", null, "Hola")); lead("ig1", "m3", IG, "Instagram"); canales.vuelta(); caso("ig1");
+        doThrow(new Zernio.Error("No existe", 404, false)).when(z).mensajes(eq("rota"), any()); conv.put("ig", List.of("{\"id\":\"rota\",\"participantId\":\"999\",\"participantName\":\"Otra\",\"updatedAt\":\"1\"}"));
+        pasan(120); canales.vuelta(); assertThat(jdbc.queryForObject("select error from canal_lectura where cuenta = 'ig'", String.class)).isNull(); assertThat(vencidos()).as("el plazo del otro cliente sigue corriendo").isEqualTo(1);
+    }
 }

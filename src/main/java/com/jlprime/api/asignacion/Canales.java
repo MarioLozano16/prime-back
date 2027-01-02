@@ -29,7 +29,8 @@ public class Canales {
         if (!permiso.faltan().isEmpty() || permiso.paroFijo() || control.detenido()) return;
         try { cuentas(); error = null; } catch (Zernio.Error e) { error = e.getMessage(); return; }
         for (var c : jdbc.queryForList("select cuenta, plataforma, desde from canal_lectura where cuenta <> ? order by cuenta", FORMULARIOS)) intenta((String) c.get("cuenta"), () -> cambios((String) c.get("cuenta"), (String) c.get("plataforma"), (String) c.get("desde")));
-        for (var c : jdbc.queryForList("select id, cuenta, plataforma, persona, origen::text origen from canal_conversacion where por_leer order by leida_en nulls first, visto desc limit " + POR_VUELTA)) intenta((String) c.get("cuenta"), () -> mensajes(c));
+        for (var c : jdbc.queryForList("select id, cuenta, plataforma, persona, origen::text origen from canal_conversacion where por_leer order by leida_en nulls first, visto desc limit " + POR_VUELTA))
+            try { mensajes(c); } catch (RuntimeException e) { LOG.warn("Canales: una conversación sin leer: {}", e instanceof Zernio.Error ? e.getMessage() : e.getClass().getSimpleName()); jdbc.update("update canal_conversacion set leida_en = ? where id = ?", ts(d.reloj.ahora()), c.get("id")); }       // se forma al final; las demás y los plazos siguen
         if (formularios.isBefore(d.reloj.ahora().minus(DIEZ))) { formularios = d.reloj.ahora(); intenta(FORMULARIOS, this::formularios); }
         unir(); if (control.activo("sombra") && Horario.abierto(d.reloj.mx())) atencion();
     }
@@ -107,16 +108,28 @@ public class Canales {
      */
     private void atencion() {
         Instant ya = d.reloj.ahora();
-        for (var x : jdbc.queryForList("select a.id, a.lead_key, a.actual_key, a.regla, a.toca_key = a.actual_key toca, c.plataforma, coalesce((select max(v.visto_en) from espejo21_cambio v where v.tipo = 'Lead' and v.llave = a.lead_key and v.campo = 'RESPONSABLE'), a.entro_en) desde, k.aceptado_en, k.no_puede_en, (select count(*) from canal_vencido v where v.asignacion_id = a.id) vueltas "
-                + "from asignacion a cross join piloto_control z join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key and e.retirado_en is null and e.datos->>'AssignedMemberKey' = a.actual_key join canal_conversacion c on c.lead_key = a.lead_key and not c.por_leer join canal_lectura l on l.cuenta = c.cuenta and l.error is null and l.leida_en > ? left join asesor s on s.externo_id = a.actual_key and not s.prueba left join ficha_canal k on k.lead_key = a.lead_key and k.asesor_id = s.id "
-                + "where a.entro_en >= greatest(z.canales_desde, ?::timestamptz) and lower(coalesce(e.datos->>'Stage', '')) in ('', 'nuevo', 'unassigned') and not exists (select 1 from canal_mensaje m join canal_conversacion q on q.id = m.conversacion where q.lead_key = a.lead_key and m.autor in ('PERSONA','DUDA') and m.en > a.entro_en - interval '1 hour') and not exists (select 1 from canal_vencido v where v.asignacion_id = a.id and v.miembro = a.actual_key) order by a.id limit 50", ts(ya.minus(AL_DIA)), ts(ya.minus(Duration.ofDays(3)))))
+        for (var x : esperan(ya))
             try { vence(x, ya); } catch (RuntimeException e) { LOG.warn("Canales: un plazo sin revisar: {}", e.getClass().getSimpleName()); }
     }
-    private void vence(Map<String, Object> x, Instant ya) {
-        long id = ((Number) x.get("id")).longValue(); String de = (String) x.get("actual_key"), lead = (String) x.get("lead_key"); boolean toca = Boolean.TRUE.equals(x.get("toca")), propio = toca && Decisor.SU_ASESOR.equals(x.get("regla")), no = x.get("no_puede_en") != null; Instant desde = ((Timestamp) x.get("desde")).toInstant(), corre = Horario.reloj(desde);
+    private List<Map<String, Object>> esperan(Instant ya) {
+        return jdbc.queryForList("select a.id, a.lead_key, a.actual_key, a.regla, a.toca_key = a.actual_key toca, c.plataforma, coalesce((select max(v.visto_en) from espejo21_cambio v where v.tipo = 'Lead' and v.llave = a.lead_key and v.campo = 'RESPONSABLE'), a.entro_en) desde, k.aceptado_en, k.no_puede_en, (select count(*) from canal_vencido v where v.asignacion_id = a.id) vueltas "
+                + "from asignacion a cross join piloto_control z join espejo21 e on e.tipo = 'Lead' and e.llave = a.lead_key and e.retirado_en is null and e.datos->>'AssignedMemberKey' = a.actual_key join canal_conversacion c on c.lead_key = a.lead_key and not c.por_leer join canal_lectura l on l.cuenta = c.cuenta and l.error is null and l.leida_en > ? left join asesor s on s.externo_id = a.actual_key and not s.prueba left join ficha_canal k on k.lead_key = a.lead_key and k.asesor_id = s.id "
+                + "where a.entro_en >= greatest(z.canales_desde, ?::timestamptz) and lower(coalesce(e.datos->>'Stage', '')) in ('', 'nuevo', 'unassigned') and not exists (select 1 from canal_mensaje m join canal_conversacion q on q.id = m.conversacion where q.lead_key = a.lead_key and m.autor in ('PERSONA','DUDA') and m.en > a.entro_en - interval '1 hour') and not exists (select 1 from canal_vencido v where v.asignacion_id = a.id and v.miembro = a.actual_key) order by a.id limit 50", ts(ya.minus(AL_DIA)), ts(ya.minus(Duration.ofDays(3))));
+    }
+    /** Minutos que lleva y que tiene cada prospecto con su plazo corriendo, para la televisión. */
+    public Map<String, long[]> plazos() {
+        Map<String, long[]> m = new HashMap<>(); if (!control.activo("sombra")) return m; Instant ya = d.reloj.ahora(); for (var x : esperan(ya)) m.put((String) x.get("lead_key"), mide(x, ya)); return m;
+    }
+    private long[] mide(Map<String, Object> x, Instant ya) {
+        long id = ((Number) x.get("id")).longValue(); String de = (String) x.get("actual_key"); boolean toca = Boolean.TRUE.equals(x.get("toca")); Instant desde = ((Timestamp) x.get("desde")).toInstant(), corre = Horario.reloj(desde);
         long total = d.numero(toca && Decisor.CAPTADOR.equals(x.get("regla")) ? "captador_minutos" : "guardia_minutos"), van = Horario.minutos(corre, ya);
         if (!corre.equals(desde)) total *= 1 + jdbc.queryForList("select entro_en from asignacion where actual_key = ? and id < ? and entro_en > ?", Timestamp.class, de, id, ts(desde.minus(Duration.ofDays(4)))).stream().filter(t -> Horario.reloj(t.toInstant()).equals(corre) && !t.toInstant().equals(corre)).count();       // lo de anoche, en orden y con sus minutos cada uno
         if (x.get("aceptado_en") != null) { long v = Horario.minutos(Horario.reloj(((Timestamp) x.get("aceptado_en")).toInstant()), ya), t = d.numero("atender_minutos"); if (t - v > total - van) { van = v; total = t; } }
+        return new long[]{van, total};
+    }
+    private void vence(Map<String, Object> x, Instant ya) {
+        long id = ((Number) x.get("id")).longValue(); String de = (String) x.get("actual_key"), lead = (String) x.get("lead_key"); boolean toca = Boolean.TRUE.equals(x.get("toca")), propio = toca && Decisor.SU_ASESOR.equals(x.get("regla")), no = x.get("no_puede_en") != null;
+        long[] p = mide(x, ya); long van = p[0], total = p[1];
         if (!no && van < total || !propio && !Horario.guardias(d.reloj.mx())) return;       // sin guardia no hay quien releve: sigue con la siguiente
         if (jdbc.update("insert into canal_vencido values (?, ?, ?) on conflict do nothing", id, de, ts(ya)) == 0) return;
         var pasaron = new HashSet<>(jdbc.queryForList("select a.id from canal_vencido v join asesor a on a.externo_id = v.miembro and not a.prueba where v.asignacion_id = ?", Long.class, id)); Asesor s = propio ? null : simulador.releva(pasaron, 0).orElse(null); String quien = jdbc.queryForList("select datos->>'MemberFullName' from espejo21 where tipo = 'Member' and llave = ?", String.class, de).stream().filter(Objects::nonNull).findFirst().orElse("Su asesor");

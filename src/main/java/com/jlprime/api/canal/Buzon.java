@@ -26,8 +26,8 @@ public class Buzon {
 
     /** Si la app se cerró a medio envío no se sabe si salió: no se repite, se avisa. */
     @EventListener(ApplicationReadyEvent.class)
-    public void alArrancar() {
-        tx.executeWithoutResult(t -> salidas.findByEstado("ENVIANDO").stream().filter(s -> s.creadaEn.isBefore(d.reloj.ahora().minusSeconds(120))).forEach(s -> fallo(s, "Sin confirmar: la app se reinició durante el envío")));
+    public void alArrancar() {      // cada minuto también: un despliegue puede cortar un envío recién hecho. noAntes es cuando empezó el intento; ninguno tarda cinco minutos
+        tx.executeWithoutResult(t -> salidas.findByEstado("ENVIANDO").stream().filter(s -> s.noAntes.isBefore(d.reloj.ahora().minusSeconds(300))).forEach(s -> { fallo(s, "Sin confirmar: la app se reinició durante el envío"); aviso(s, false); }));
     }
 
     /** Devuelve true si procesó un mensaje. */
@@ -43,7 +43,7 @@ public class Buzon {
             else if (!x.canal.equals("WHATSAPP") && !redes.listo()) { x.estado = "SIN_CANAL"; x.error = "La página de Facebook e Instagram no está conectada"; }
             else if (x.canal.equals("WHATSAPP") && !wa.listo()) { x.estado = "SIN_CANAL"; x.error = "WhatsApp no está conectado"; aviso(x, false); }
             else if (x.canal.equals("WHATSAPP") && !cfg.solo().isEmpty() && !cfg.solo().contains(x.telefono)) { x.estado = "SIN_CANAL"; x.error = "Piloto: solo se envía al número autorizado"; aviso(x, false); }
-            else { x.estado = "ENVIANDO"; x.intentos++; }
+            else { x.estado = "ENVIANDO"; x.intentos++; x.noAntes = d.reloj.ahora(); }
             return x;
         });
         if (s == null) return false;
@@ -83,7 +83,7 @@ public class Buzon {
     private boolean prueba(Salida s) { return s.para.equals("DIRECCION") || s.asesorId == null && ficha(s) ? false : s.para.equals("ASESOR") ? asesores.findById(s.asesorId).orElseThrow().prueba : clientes.findById(s.clienteId).orElseThrow().prueba; }
     private static boolean ficha(Salida s) { return s.uso.equals(com.jlprime.api.piloto.Avisos.USO); }
     private void aviso(Salida s, boolean porWhatsapp) {
-        if (s.para.equals("ASESOR") && s.uso.startsWith("AVISO") && s.leadId != null) motor.avisoSalio(s.leadId, s.asesorId, porWhatsapp);
+        if (s.para.equals("ASESOR") && s.uso.startsWith("AVISO") && s.leadId != null) motor.avisoSalio(s.leadId, s.asesorId, porWhatsapp, s.uso.equals("AVISO_LISTA"));
     }
     private void fallo(Salida s, String error) {
         s.estado = "FALLIDA"; s.error = error; org.slf4j.LoggerFactory.getLogger(Buzon.class).warn("El envío {} falló: {}", s.id, error);

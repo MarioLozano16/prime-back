@@ -11,11 +11,15 @@ import org.springframework.web.bind.annotation.*;
 /** Gestión de televisiones, solo para Dirección y Administración. La demostración no puede vincular nada a datos reales. */
 @RestController @RequestMapping("/api/v1/televisiones") @PreAuthorize("hasAnyRole('ADMIN','DIRECCION') and !principal.prueba")
 public class TelevisoresApi {
-    private final Televisores tv; private final Pantalla pantalla; public TelevisoresApi(Televisores tv, Pantalla pantalla) { this.tv = tv; this.pantalla = pantalla; }
+    private final Televisores tv; private final Pantalla pantalla; private final Ambiente ambiente; public TelevisoresApi(Televisores tv, Pantalla pantalla, Ambiente ambiente) { this.ambiente = ambiente; this.tv = tv; this.pantalla = pantalla; }
     public record Codigo(@NotBlank @Size(max = 20) String codigo) { }
     public record Autoriza(@NotBlank @Size(max = 20) String codigo, @NotBlank @Size(max = 60) String nombre, @Size(max = 80) String ubicacion) { }
     public record Ficha(@NotBlank @Size(max = 60) String nombre, @Size(max = 80) String ubicacion) { }
 
+    public record Cambio(@Min(0) int version, @NotNull @Valid Ambiente.Ajustes ajustes) { }
+
+    @GetMapping("/ambiente") public Map<String, Object> ambiente() { return ambiente.ver(); }
+    @PutMapping("/ambiente") public Map<String, Object> ambientar(@Valid @RequestBody Cambio x, @AuthenticationPrincipal Usuario u) { return ambiente.guardar(u, x.version, x.ajustes); }
     @GetMapping public Map<String, Object> todas() { return Map.of("alDia", pantalla.enVivo(), "televisiones", tv.todas()); }
     @PostMapping("/solicitud") public Map<String, Object> buscar(@Valid @RequestBody Codigo x, @AuthenticationPrincipal Usuario u) { return tv.buscar(u, x.codigo); }
     @PostMapping("/autorizar") public Map<String, Object> autorizar(@Valid @RequestBody Autoriza x, @AuthenticationPrincipal Usuario u) { return Map.of("id", tv.autorizar(u, x.codigo, x.nombre, x.ubicacion)); }

@@ -80,4 +80,14 @@ class Aplicador21Test extends Base {
         persona("m1", "Ana Uno", "7770000001", "Active"); casa("700001", "m1", "Ana Uno", 3500000, 1); casa("700002", "m1", "Ana Uno", 3500000, 2); jdbc.update("update espejo21 set datos = datos || '{\"LivingArea\":21,\"LotSizeArea\":995}' where tipo = 'Property'"); jdbc.update("update espejo21 set datos = datos || '{\"PropertySubType\":\"Unimproved Land\"}' where llave = '700001'");
         aplicador.aplicar(listo); assertThat(de("700001--656").superficieM2).isEqualByComparingTo("995"); assertThat(de("700002--656").superficieM2).as("una casa, su construcción").isEqualByComparingTo("21");
     }
+    @Test void siCambiaLaPalabraActivoNoSeApagaATodoElEquipo() {
+        for (int i = 1; i <= 3; i++) persona("m" + i, "Persona " + i + " Uno", "777000000" + i, "Active"); aplicador.aplicar(listo); jdbc.update("update asesor set estado = 'ACTIVO', recibe = true");
+        for (int i = 1; i <= 3; i++) persona("m" + i, "Persona " + i + " Uno", "777000000" + i, "Activo"); aplicador.aplicar(listo); assertThat(asesores.findAll()).allMatch(a -> a.recibe && a.estado.equals("ACTIVO")); assertThat(alertas.findAll()).anyMatch(a -> a.tipo.equals("APLICAR_21_ASESORES") && !a.resuelta);
+        for (int i = 1; i <= 3; i++) persona("m" + i, "Persona " + i + " Uno", "777000000" + i, "Active"); aplicador.aplicar(listo); assertThat(alertas.findAll()).noneMatch(a -> a.tipo.equals("APLICAR_21_ASESORES") && !a.resuelta);
+    }
+    @Test void laVendidaQueSigueEnLaLecturaDejaDeOfrecerse() {
+        persona("m1", "Ana Uno", "7770000001", "Active"); for (int i = 1; i <= 3; i++) casa("70000" + i, "m1", "Ana Uno", 3000000 + i, i); aplicador.aplicar(listo); assertThat(de("700001--656").estado).isEqualTo("ACTIVA");
+        jdbc.update("update espejo21 set datos = jsonb_set(datos, '{StandardStatus}', '\"Closed\"') where llave = '700001'"); jdbc.update("update espejo21 set datos = jsonb_set(datos, '{StandardStatus}', '\"Withdrawn\"') where llave = '700002'"); aplicador.aplicar(listo);
+        assertThat(de("700001--656").estado).isEqualTo("CERRADA"); assertThat(de("700002--656").estado).isEqualTo("CANCELADA"); assertThat(de("700003--656").estado).isEqualTo("ACTIVA");
+    }
 }

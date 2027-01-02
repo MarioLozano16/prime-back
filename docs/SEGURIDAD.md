@@ -1,8 +1,9 @@
 # Seguridad
 
 - Cookies HttpOnly y Secure del propio dominio; acceso de 10 min; refresco que rota, y reusar uno viejo cierra todas las sesiones.
+- Ningún cuerpo de más de 2 MB (los archivos, 6 MB): se corta antes de revisar firmas.
 - CSRF activo salvo en el webhook, que exige la firma de Meta. CORS con un solo origen.
-- 6 intentos fallidos bloquean 15 minutos. Contraseñas de 12 o más, con bcrypt.
+- 6 intentos fallidos bloquean 15 minutos, aunque lleguen todos a la vez; se revisan de dos en dos para que una ráfaga no detenga a los demás. Un intento fallido nunca deshace una baja ni un cambio de rol. Contraseñas de 12 o más, con bcrypt.
 - Roles: ADMIN, DIRECCION (Dirección General), OFICINA (Gerencia), ASESOR (solo lo suyo), CONSULTA.
 - El primer administrador ya existe y `JLPRIME_BOOTSTRAP_TOKEN` se retiró: sin esa variable la creación queda cerrada.
 - Si se pierde el acceso: poner en Render `JLPRIME_RECUPERA_CORREO`, `JLPRIME_RECUPERA_NOMBRE`, `JLPRIME_RECUPERA_ROL` (`DIRECCION` o `ADMIN`) y `JLPRIME_RECUPERA_CLAVE` (12 a 72 caracteres). Al arrancar crea esa cuenta con clave temporal y lo anota en la auditoría; si el correo ya existe, no lo toca. Quitar las variables después.

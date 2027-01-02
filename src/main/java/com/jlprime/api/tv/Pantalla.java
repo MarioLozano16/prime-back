@@ -103,11 +103,11 @@ public class Pantalla {
     }
     /** Hay quien escribe su teléfono o su correo donde va el nombre: eso no se manda. */
     static String limpio(String t) { return t == null || t.isBlank() || PRIVADO.matcher(t).find() ? null : t.strip(); }
-    private static String corto(String t) { return t == null ? null : String.join(" ", Arrays.stream(t.strip().split("\\s+")).limit(2).toList()); }
+    static String corto(String t) { return t == null ? null : String.join(" ", Arrays.stream(t.strip().split("\\s+")).limit(2).toList()); }
     private static String casa(ResultSet r) throws SQLException { String tipo = Aplicador21.TIPOS.getOrDefault(Objects.toString(r.getString("subtipo"), ""), "Propiedad"), zona = limpio(r.getString("zona")); return zona == null ? tipo : tipo + " " + zona; }
     private static Instant instante(ResultSet r, String c) throws SQLException { Timestamp t = r.getTimestamp(c); return t == null ? null : t.toInstant(); }
     /** Una fecha mal escrita allá no debe apagar la pantalla. */
-    private static String fecha(String c) { return "(case when " + c + " ~ '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$' then (" + c + ")::timestamptz end)"; }
+    static String fecha(String c) { return "(case when " + c + " ~ '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d+)?(Z|[+-]\\d\\d:\\d\\d)$' then (" + c + ")::timestamptz end)"; }
 
     /** Con una televisión encendida se pide a 21Online solo lo que cambió en los prospectos. Todas comparten esa lectura; sin televisiones no gasta nada. */
     public void vuelta() {

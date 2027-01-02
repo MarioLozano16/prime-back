@@ -39,7 +39,7 @@ public class Ficha {
                 y = parrafo(c, b, 11, "CENTURY 21 JL PRIME", y, 1); y -= 8; y = parrafo(c, b, 18, limpio(p.titulo), y, 2); y = parrafo(c, n, 11, limpio(p.tipo + " en " + (p.operacion.equals("RENTA") ? "renta" : "venta") + " · " + p.zona), y, 2); y -= 4; y = parrafo(c, b, 16, Recomendador.precio(p), y, 1);
                 if (foto != null) try { PDImageXObject i = JPEGFactory.createFromByteArray(d, foto); float e = Math.min(ANCHO / i.getWidth(), 270f / i.getHeight()), h = i.getHeight() * e; y -= h + 12; c.drawImage(i, M, y, i.getWidth() * e, h); y -= 16; } catch (IOException | IllegalArgumentException x) { }        // sin foto la ficha sigue sirviendo
                 y -= 6; for (String x : Recomendador.cualidades(p)) y = parrafo(c, n, 11, "•  " + limpio(x), y, 2);
-                y -= 8; if (!p.descripcion.isBlank()) y = parrafo(c, n, 10, limpio(Filtro.publico(p.descripcion)), y, Math.max(1, (int) ((y - M - 60) / 14)));
+                y -= 8; if (!p.descripcion.isBlank()) y = parrafo(c, n, 10, limpio(Filtro.sinPrecio(Filtro.publico(p.descripcion))), y, Math.max(1, (int) ((y - M - 60) / 14)));
                 y = M + 28; y = parrafo(c, n, 9, "Clave " + Recomendador.clave(p) + "   " + p.fichaUrl, y, 1); parrafo(c, n, 9, "Precio y disponibilidad sujetos a cambio y a confirmación del asesor.", y, 1);
             }
             d.save(salida); return salida.toByteArray();

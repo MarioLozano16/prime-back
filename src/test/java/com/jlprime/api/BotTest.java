@@ -192,8 +192,8 @@ class BotTest extends Base {
         jdbc.update("update cliente set ultimo_entrante_en = ? where id = ?", java.sql.Timestamp.from(reloj.t.minusSeconds(90000)), l.clienteId); enviados.clear(); escribe("a3", a.telefono, "¿Sigue interesado?", wa); assertThat(para("CLIENTE")).isEmpty(); assertThat(para("ASESOR").getFirst()).contains("24 horas");
     }
     @Test void laBajaSeEntiendeConCortesiaYNoSeConfundeConOtraBusqueda() {
-        for (String x : List.of("BAJA", "BAJA por favor", "¡BAJA!", "Buenas tardes, no me escriban, gracias", "🎤 Baja", "ya no me manden mensajes", "no me manden más", "Ya no me envíen nada, por favor", "quiero darme de baja")) assertThat(Lectura.de(x).baja()).as(x).isTrue();
-        for (String x : List.of("ya no me manden casas en Jiutepec, mejor Cuernavaca", "¿el precio baja?", "busco en planta baja", "no me manden más de tres opciones", "Hola", "")) assertThat(Lectura.de(x).baja()).as(x).isFalse();
+        for (String x : List.of("BAJA", "BAJA por favor", "¡BAJA!", "Buenas tardes, no me escriban, gracias", "🎤 Baja", "ya no me manden mensajes", "no me manden más", "Ya no me envíen nada, por favor", "quiero darme de baja", "Ya no quiero que me escriban", "No me vuelvan a escribir", "No me escriba más", "Deje de escribirme", "Ya no me interesa, no me escriban", "Quítenme de su lista", "No quiero más mensajes", "Por favor ya no me mande mensajes")) assertThat(Lectura.de(x).baja()).as(x).isTrue();
+        for (String x : List.of("ya no me manden casas en Jiutepec, mejor Cuernavaca", "¿el precio baja?", "busco en planta baja", "no me manden más de tres opciones", "no quiero que me contacten por teléfono, mejor por aquí", "no me escribas por aquí, márcame", "Hola", "")) assertThat(Lectura.de(x).baja()).as(x).isFalse();
     }
     @Test void elSeguimientoCuentaDesdeQueTerminaLaVisitaYAlDuenoNoSeLeEscribe() throws Exception {
         dice("m1", "Hola"); Lead l = leads.findAll().getFirst(); Cita c = citas.proponer(l.id, java.time.LocalDateTime.parse("2026-12-17T16:15").atZone(com.jlprime.api.reparto.Horario.ZONA).toInstant(), "Oficina");

@@ -78,7 +78,7 @@ public class Motor {
                 () -> asesores.findAll().stream().filter(a -> a.prueba == prueba).map(a -> persona(l, a)).toList(), List.of());
     }
     private Persona persona(Lead l, Asesor a) {
-        Instant hoy = d.reloj.hoy(); return new Persona(a.id, a.externoId, a.nombre, recibe(l, a), a.recibe && !a.estado.equals("APAGADO"), a.estado.equals("PAUSA") ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : "No recibe clientes en Salvia", "Verificada en Salvia", eventos.comoCaptador(a.id, hoy), eventos.recibidos(a.id, hoy), leads.abiertosDe(a.id), a.ultimoEn);
+        Instant hoy = d.reloj.hoy(); return new Persona(a.id, a.externoId, a.nombre, recibe(l, a), a.recibe && !a.estado.equals("APAGADO"), a.estado.equals("PAUSA") ? "Está en pausa hoy" : d.descansa(a.id, d.reloj.ahora()) ? "Está en un descanso" : d.ausente(a.id) ? "Está ausente o no participa en el reparto" : "No recibe clientes en Salvia", "Verificada en Salvia", eventos.comoCaptador(a.id, hoy), eventos.recibidos(a.id, hoy), leads.abiertosDe(a.id), a.ultimoEn);
     }
     /** Quién lo atendía antes de este caso: aquí, en 21Online o, si 21Online no conoce el teléfono, en la lista que cargó la oficina. */
     private Relacion relacion(Lead l, Set<Long> pasaron) {
@@ -103,9 +103,9 @@ public class Motor {
         Asesor a = asesores.findById(asesorId).orElseThrow();
         if (suyos.size() == 1) avisar(suyos.getFirst(), a, "");
         else {
-            String nombres = suyos.stream().map(l -> clientes.findById(l.clienteId).orElseThrow().nombre).collect(Collectors.joining(", "));
+            String nombres = suyos.stream().map(l -> clientes.findById(l.clienteId).orElseThrow().nombre).collect(Collectors.joining(", ")); if (nombres.length() > 300) nombres = nombres.substring(0, 299) + "…";      // Meta rechaza mensajes largos
             d.alAsesor(suyos.getFirst(), a, "AVISO_LISTA", "lista_leads_asesor", List.of(String.valueOf(suyos.size()), nombres),
-                    "Tienes " + suyos.size() + " clientes de anoche: " + nombres + ". Atiéndelos en ese orden; tienes 10 minutos para cada uno.", Map.of("acepto_lista", "Acepto los leads"));
+                    "Tienes " + suyos.size() + " clientes de anoche: " + nombres + ". Atiéndelos en ese orden; tienes 10 minutos para cada uno.", Map.of("acepto_lista:" + d.reloj.mx().toLocalDate(), "Acepto los leads"));
         }
         Instant desde = d.reloj.mx().toLocalDate().atTime(Horario.RELOJ_NOCHE).atZone(Horario.ZONA).toInstant();
         for (int i = 0; i < suyos.size(); i++) {
@@ -119,7 +119,7 @@ public class Motor {
         Instant ya = d.reloj.ahora(); return leads.loAtendio(l.clienteId, "", prueba(l), l.id, ya.minus(Duration.ofDays(d.diasDeCartera(ya)))).flatMap(asesores::findById).filter(a -> a.recibe && !a.estado.equals("APAGADO")).orElse(null);
     }
     /** Los clientes de prueba solo van con asesores de prueba, y los reales solo con reales. */
-    private boolean recibe(Lead l, Asesor a) { return a.recibe && a.estado.equals("ACTIVO") && a.prueba == prueba(l) && !d.descansa(a.id, d.reloj.ahora()); }
+    private boolean recibe(Lead l, Asesor a) { return a.recibe && a.estado.equals("ACTIVO") && a.prueba == prueba(l) && !d.descansa(a.id, d.reloj.ahora()) && !d.ausente(a.id); }
     private boolean prueba(Lead l) { return clientes.findById(l.clienteId).orElseThrow().prueba; }
     /** Alguien pidió revisar este caso ya: aplica los mismos plazos de siempre. */
     public void revisarAhora(Lead l) { if (Horario.abierto(d.reloj.mx()) && List.of("AVISADO", "ACEPTADO").contains(l.reparto)) revisar(l); }
@@ -156,16 +156,22 @@ public class Motor {
     }
 
     /** El buzón confirma la salida del aviso: hasta entonces no corre el reloj. Sin WhatsApp corre, pero no genera falta. */
-    public void avisoSalio(Long leadId, Long asesorId, boolean porWhatsapp) {
+    public void avisoSalio(Long leadId, Long asesorId, boolean porWhatsapp, boolean lista) {
         d.cerrojo();
         for (Lead l : leads.enReparto()) {
             if (!asesorId.equals(l.asesorId) || !l.reparto.equals("AVISADO") || l.avisoEn != null && l.relojEn != null) continue;
             boolean esteAviso = l.id.equals(leadId);
-            boolean deLista = l.relojEn != null;                 // los de la lista ya traen su reloj de las 9:10
+            boolean deLista = lista && l.relojEn != null;                 // los de la lista ya traen su reloj de las 9:10
             if (!esteAviso && !deLista) continue;
             if (porWhatsapp) l.avisoEn = d.reloj.ahora();
             if (l.relojEn == null) l.relojEn = d.reloj.ahora();
         }
+    }
+
+    /** Meta lo aceptó y después dijo que no llegó: el plazo sigue, pero ya no puede ser falta. */
+    public void avisoNoLlego(Long leadId, Long asesorId) {
+        d.cerrojo(); Lead este = leads.findById(leadId).orElse(null); if (este == null || este.avisoEn == null || !asesorId.equals(este.asesorId)) return; Instant salio = este.avisoEn;
+        for (Lead l : leads.enReparto()) if (asesorId.equals(l.asesorId) && l.reparto.equals("AVISADO") && salio.equals(l.avisoEn)) l.avisoEn = null;       // los de una misma lista salieron juntos
     }
 
     private void revisar(Lead l) {
@@ -278,7 +284,7 @@ public class Motor {
         if (l.etapa.equals("OTRO")) return;                       // no es cliente: que vuelva a escribir no molesta a nadie
         Asesor a = l.asesorId == null ? null : asesores.findById(l.asesorId).orElse(null);
         if (a == null) { l.reparto = "PENDIENTE"; return; }
-        if (a.estado.equals("APAGADO") || l.externoId != null && !a.recibe) { deOtro(l, a); return; }
+        if (a.estado.equals("APAGADO") || !a.recibe) { deOtro(l, a); return; }
         if (!Horario.abierto(d.reloj.mx())) {                    // de noche no se molesta al asesor: al abrir se le avisa primero a él
             l.reparto = "PENDIENTE"; l.relojEn = null; d.evento(l, "EN_ESPERA", "Volvió a escribir con la oficina cerrada; " + a.nombre + " recibe el aviso al abrir", "sistema"); return;
         }

@@ -5,12 +5,18 @@ import java.time.*;
 import java.util.*;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.*;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface Repos {
     interface Asesores extends JpaRepository<Asesor, Long> { @Query("select a from Asesor a where a.telefono = ?1 or a.whatsapp = ?1 order by a.id limit 1") Optional<Asesor> findByTelefono(String t); }
-    interface Usuarios extends JpaRepository<Usuario, Long> { Optional<Usuario> findByCorreo(String c); long countByPruebaFalse(); }
+    interface Usuarios extends JpaRepository<Usuario, Long> { Optional<Usuario> findByCorreo(String c); long countByPruebaFalse();
+        @Transactional @Modifying @Query("update Usuario u set u.fallos = u.fallos + 1 where u.id = ?1 and (u.bloqueadoHasta is null or u.bloqueadoHasta <= ?2)") int fallo(Long id, Instant ahora);
+        @Transactional @Modifying @Query("update Usuario u set u.fallos = 0, u.bloqueadoHasta = ?2 where u.id = ?1 and u.fallos >= 6") int bloquea(Long id, Instant hasta);
+        @Transactional @Modifying @Query("update Usuario u set u.fallos = 0, u.bloqueadoHasta = null where u.id = ?1 and u.activo = true and u.clave = ?2 and (u.bloqueadoHasta is null or u.bloqueadoHasta <= ?3)") int entro(Long id, String clave, Instant ahora);
+    }
     interface Sesiones extends JpaRepository<Sesion, UUID> {
         Optional<Sesion> findByHuella(String h);
+        @Modifying @Query("update Sesion s set s.revocada = true where s.id = ?1 and s.revocada = false") int gasta(UUID id);
         @Modifying @Query("update Sesion s set s.revocada = true where s.usuarioId = ?1") void revocarDe(Long usuario);
         @Modifying @Query("delete from Sesion s where s.venceEn < ?1") void limpiar(Instant antes);
     }
@@ -77,6 +83,7 @@ public interface Repos {
     }
     interface Entradas extends JpaRepository<Entrada, Long> {
         boolean existsByExterno(String e);
+        @Query(value = "select estado from entrada where id = ?1 for update", nativeQuery = true) Optional<String> toma(Long id);
         @Query("select e from Entrada e where e.estado = 'PENDIENTE' and (e.noAntes is null or e.noAntes <= ?1) order by e.id") List<Entrada> siguientes(Instant ahora, Pageable n);
     }
     interface Citas extends JpaRepository<Cita, Long> {

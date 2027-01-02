@@ -50,7 +50,8 @@ public class Aplicador21 {
     }
     private boolean parte(String cual, Supplier<String> hace) {
         String r; boolean bien = true; try { r = hace.get(); } catch (RuntimeException x) { bien = false; r = "No se aplicó: " + (x instanceof Cliente21.Error || x instanceof IllegalArgumentException ? x.getMessage() : x.getClass().getSimpleName()); }
-        if (!r.equals(resultado.put(cual, r))) { if (bien) LOG.info("De 21Online a Salvia, {}: {}", cual, r); else LOG.warn("De 21Online a Salvia, {}: {}", cual, r); } return bien;
+        if (!r.equals(resultado.put(cual, r))) { if (bien) LOG.info("De 21Online a Salvia, {}: {}", cual, r); else LOG.warn("De 21Online a Salvia, {}: {}", cual, r); }
+        String aviso = "APLICAR_21_" + Importador.llano(cual).split(" ")[0].toUpperCase(); if (bien) d.resolver(aviso); else avisa(aviso, cual + ": lo leído de 21Online no se pudo pasar a Salvia. " + r); return bien;
     }
 
     /** Se reconoce por su identificador; la primera vez, por teléfono, correo o nombre si solo hay uno. Quien es nuevo entra apagado y quien causó baja se apaga; a nadie se le enciende. */
@@ -67,6 +68,7 @@ public class Aplicador21 {
                 if (tel != null && gente.stream().noneMatch(x -> x != este && tel.equals(x.telefono))) a.telefono = tel;
                 if (!correos.isEmpty() && (a.correo == null || !correos.contains(a.correo.toLowerCase()))) a.correo = correos.iterator().next(); if (!v(m, "JobTitle").isEmpty()) a.puesto = v(m, "JobTitle"); a.leidoEn = d.reloj.ahora(); asesores.saveAndFlush(a);
             }
+            long encendidos = gente.stream().filter(a -> a.externoId != null && !a.estado.equals("APAGADO")).count(); if (activos * 2L < encendidos) throw new Cliente21.Error("21Online solo da " + activos + " asesores activos y aquí hay " + encendidos + ": no se apaga a nadie");
             for (Asesor a : gente) if (a.externoId != null && !vigentes.contains(a.externoId) && (a.recibe || !a.estado.equals("APAGADO"))) { a.estado = "APAGADO"; a.recibe = false; asesores.save(a); d.auditar(null, "ASESOR_BAJA", a.nombre, "Ya no está activo en 21Online"); bajas++; }
             long sueltos = gente.stream().filter(a -> a.externoId == null).count(); return activos + " activos, " + nuevos + " nuevos, " + bajas + " bajas, " + sueltos + " que no están en 21Online";
         });
@@ -78,7 +80,7 @@ public class Aplicador21 {
         List<Map<String, String>> fs = new ArrayList<>(); Map<String, JsonNode> por = new HashMap<>(); int unidas = 0;
         for (JsonNode x : filas("Property")) {
             String k = v(x, "ListingKey"); Propiedad p = nuestras.get(k.toLowerCase()); if (p != null) unidas++; Matcher foto = FOTO.matcher(x.path("Media").toString()), cajones = CAJONES.matcher(p == null ? "" : p.caracteristicas); String id = p != null && p.origenId != null ? p.origenId : foto.find() ? foto.group(1) : k;
-            Map<String, String> f = new HashMap<>(); f.put("id", id); f.put("clave", p != null ? p.clave : k.matches("\\d+") ? k + "--" + oficina : k); f.put("estado", ESTADOS.getOrDefault(v(x, "StandardStatus"), "")); f.put("operación", OPERACION.getOrDefault(v(x, "OperationType"), ""));
+            Map<String, String> f = new HashMap<>(); f.put("id", id); f.put("clave", p != null ? p.clave : k.matches("\\d+") ? k + "--" + oficina : k); String en21 = v(x, "StandardStatus"); f.put("estado", en21.isEmpty() ? "" : ESTADOS.getOrDefault(en21, en21.equals("Closed") ? "cerrado" : "cancelado")); f.put("operación", OPERACION.getOrDefault(v(x, "OperationType"), ""));
             f.put("tipo", p != null ? p.tipo : TIPOS.getOrDefault(v(x, "PropertySubType"), v(x, "PropertySubType"))); f.put("subtipo", ""); f.put("colonia", v(x, "SubdivisionName")); f.put("municipio / ciudad", v(x, "City")); f.put("precio", n(x, "ListPrice")); f.put("moneda", v(x, "ListPriceCurrency"));
             f.put("recámaras", n(x, "BedroomsTotal")); f.put("baños", n(x, "BathroomsFull")); f.put("medios baños", n(x, "BathroomsHalf")); f.put("m² construcción", n(x, "LivingArea")); f.put("m² terreno", n(x, "LotSizeArea")); f.put("estacionamientos", cajones.find() ? cajones.group(1) : "");
             f.put("asesor", v(x, "ListAgentFullName")); f.put("asesor id", v(x, "ListAgentKey")); fs.add(f); por.put(id, x);

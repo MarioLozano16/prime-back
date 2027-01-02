@@ -117,7 +117,7 @@ public class Piloto {
             case "/reiniciar" -> { limpiaPorComando(c, en); r = "Prueba limpia. Lo anterior se conserva en Salvia, pero ya no cuenta. Escenario: " + escenario(caso(id)); }
             case "/cliente_nuevo" -> { limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'NUEVO', protegido_id = null where id = ?", id); r = "Desde ahora se le atiende como cliente nuevo, sin asesor ni historial. Sus registros reales no cambian."; }
             case "/cliente_existente" -> {
-                Asesor a; try { a = simulador.protector(dato); } catch (IllegalArgumentException e) { r = e.getMessage() + ". Ejemplo: /cliente_existente Samuel"; break; }
+                Asesor a; try { a = simulador.protector(dato); } catch (IllegalArgumentException e) { r = e.getMessage() + ". Ejemplo: /cliente_existente y el nombre del asesor"; break; }
                 limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'EXISTENTE', protegido_id = ? where id = ?", a.id, id); r = "Desde ahora se le atiende como cliente que ya tiene asesor: " + a.nombre + " (relación simulada). Sus registros reales no cambian.";
             }
             case "/identidad_real" -> { limpiaPorComando(c, en); jdbc.update("update piloto_caso set escenario = 'REAL', protegido_id = null where id = ?", id); r = "Desde ahora se respeta su relación comercial real."; }
@@ -310,7 +310,7 @@ public class Piloto {
     private String adjunto(JsonNode m) {
         for (JsonNode a : m.path("attachments")) {
             String t = a.path("type").asString("");
-            if (t.equals("audio")) { try { if (openai.motivo(false) == null) return "🎤 " + openai.transcribir(zernio.audio(a.path("url").asString(""))); } catch (RuntimeException e) { LOG.warn("Piloto: no se pudo leer una nota de voz ({})", e.getClass().getSimpleName()); } return "[Nota de voz]"; }
+            if (t.equals("audio")) { try { if (openai.motivo(false) == null) { String dijo = openai.transcribir(zernio.audio(a.path("url").asString(""))); if (dijo != null && !dijo.isBlank()) return "🎤 " + dijo; } } catch (RuntimeException e) { LOG.warn("Piloto: no se pudo leer una nota de voz ({})", e.getClass().getSimpleName()); } return "[Nota de voz]"; }
             return tipo(a);
         }
         return "[Mensaje sin texto]";

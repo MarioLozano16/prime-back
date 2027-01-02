@@ -66,7 +66,7 @@ public class Robot21 implements Destino21 {
     @Override public String responsable(String prospecto) { return llave(llaves(), lee("RESPONSABLE", "lead", prospecto).path("responsable").asString(null)); }
     /** Si en la página ya lo tiene alguien más que «de», el robot no toca nada. */
     @Override public void reasignar(String prospecto, String de, String a) { escribe("ASIGNAR", "lead", prospecto, "de", de == null ? "" : de.startsWith("?") ? de.substring(1) : nombre(de), "a", nombre(a)); }
-    @Override public void asignar(String expediente, Asesor asesor) { if (asesor.externoId == null) throw new Error(asesor.nombre + " no tiene cuenta en 21Online", false, true); reasignar(expediente, responsable(expediente), asesor.externoId); }
+    @Override public void asignar(String expediente, String de, Asesor asesor) { if (asesor.externoId == null) throw new Error(asesor.nombre + " no tiene cuenta en 21Online", false, true); reasignar(expediente, de, asesor.externoId); }
     @Override public String conversacion(String prospecto) { return llave(llaves(), lee("CONVERSACION", "lead", prospecto).path("atiende").asString(null)); }
     @Override public void transferir(String prospecto, String miembro) { String de = conversacion(prospecto); escribe("TRANSFERIR", "lead", prospecto, "de", de == null ? null : de.startsWith("?") ? de.substring(1) : nombre(de), "a", nombre(miembro)); }
     @Override public void anotar(String expediente, String nota) { try { lat.nota(expediente, nota); } catch (Cliente21.Error e) { throw new Error(e.getMessage(), false); } }

@@ -31,5 +31,8 @@ public final class Filtro {
     public static String publico(String t) {
         var b = new StringBuilder(); for (String x : sinContacto(t).split("(?<=[.!?])(?=\\s)|(?=\\n)")) if (!privado(x)) b.append(x); return b.toString().strip();
     }
+    private static final Pattern PRECIO = Pattern.compile("\\$ ?\\d|\\bprecio\\b|\\bmdp\\b|\\d ?(millones|mxn|usd)\\b", Pattern.CASE_INSENSITIVE), CUOTA = Pattern.compile("mantenimiento|cuota|predial|dep[oó]sito", Pattern.CASE_INSENSITIVE);
+    /** El precio que vale es el del inventario: el que alguien escribió en la descripción puede estar atrasado. Las cuotas se quedan. */
+    public static String sinPrecio(String t) { var b = new StringBuilder(); for (String x : t.split("(?<=[.!?])(?=\\s)|(?=\\n)")) if (!PRECIO.matcher(x).find() || CUOTA.matcher(x).find()) b.append(x); return b.toString().strip(); }
     private static String tapa(String t) { return TEL.matcher(CORREO.matcher(t).replaceAll("[correo]")).replaceAll("[teléfono]"); }
 }

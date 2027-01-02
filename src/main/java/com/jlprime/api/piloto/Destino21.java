@@ -17,7 +17,8 @@ public interface Destino21 {
     void anotar(String expediente, String nota);
     /** Recordatorio para el asesor dentro de 21Online. Nunca a su teléfono personal ni al cliente. */
     void recordar(String expediente, Asesor asesor, String texto);
-    void asignar(String expediente, Asesor asesor);
+    /** de: quien lo tenía al decidir; si ya es otra persona, no se toca. */
+    void asignar(String expediente, String de, Asesor asesor);
     /** La llave de quien tiene al prospecto; null si no tiene asesor. Sirve también para quien no dejó teléfono. */
     default String responsable(String prospecto) { throw new Error(falta(), false); }
     default void reasignar(String prospecto, String de, String a) { throw new Error(falta(), false); }

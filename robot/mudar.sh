@@ -22,13 +22,14 @@ echo "3. Registros del anterior y relevo"
 viejo logs --no-color --timestamps robot | ssh "$nuevo" "umask 077; cat > registros-anteriores.log"
 regresa() { echo "Falló: vuelve a trabajar el anterior"; otro stop || true; viejo start; }
 trap regresa ERR
+trap 'trap - ERR; regresa; exit 1' INT TERM HUP
 viejo stop                       # con «unless-stopped» sigue detenido aunque ese servidor reinicie
 [ -z "$(viejo ps -q --status running)" ]
 sleep "${ESPERA:-75}"            # Salvia no le da trabajo a otro hasta 70 segundos después
 otro up -d
 for i in $(seq 1 12); do estado=$(otro ps --format '{{.Health}}'); [ "$estado" = healthy ] && break; sleep "${PAUSA:-10}"; done
 [ "$estado" = healthy ]
-trap - ERR
+trap - ERR INT TERM HUP
 echo "Listo. IP fija que hay que autorizar en 21Online: $ip"
 echo "Falta: IP_AUTORIZADA=$ip en $env cuando Dirección la confirme, «docker compose up -d» y entrar con entrar.js (docs/ROBOT.md)."
 echo "El anterior quedó detenido, no borrado. Para volver: detener el nuevo y «docker compose start» en el anterior."

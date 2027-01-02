@@ -15,7 +15,7 @@ const sinSesion = "Falta iniciar la sesión de 21Online en el robot", PARO = "El
 /** Un solo navegador y una operación a la vez. No decide nada: SALVIA manda la orden y vuelve a comprobar el resultado. */
 export function robot({ secreto, datos, base = "https://app.21online.lat", oficina = "JL Prime", paro = false, citas = false, porHora = 200, pausaMs = 3_000, vivoMs = 20 * 60_000, plazoMs = 280_000, salida = async () => null, acciones = ACCIONES }) {
   if (!secreto || secreto.length < 32) throw new Error("ROBOT_SECRETO debe tener al menos 32 caracteres");
-  const archivo = join(datos, "sesion.cifrada"), hechas = [], fijo = paro; let navegador, contexto, sesion = null, falta = sinSesion, fila = Promise.resolve(), enFila = 0, ultima = 0, guardada = "", version = 0; const cuenta = { bien: 0, mal: 0, desde: new Date().toISOString(), ultimaBuena: null };
+  const archivo = join(datos, "sesion.cifrada"), hechas = [], fijo = paro; let navegador, contexto, sesion = null, falta = sinSesion, fila = Promise.resolve(), enFila = 0, ultima = 0, guardada = "", version = 0, enCurso = 0; const cuenta = { bien: 0, mal: 0, desde: new Date().toISOString(), ultimaBuena: null };
   /** El paro de emergencia de SALVIA también detiene lo que el robot hace por su cuenta. */
   function detiene(si) { if (paro !== (fijo || si)) { paro = fijo || si; log({ que: "PARO", hecho: paro }); } }
   const log = (o) => console.log(JSON.stringify({ en: new Date().toISOString(), ...o }));
@@ -32,10 +32,11 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   /** Se renueva como cualquier navegador: la propia página lo hace, y aquí solo se guarda lo que haya quedado. */
   async function conPagina(hace) {
     const mal = await salida(); if (mal) { await apaga(); throw new Falla(mal, { reintentar: true, tipo: "SALIDA" }); }       // sin la salida autorizada no se abre ni una página
-    const v = version, p = await pagina(); let reloj;
-    try { const r = await Promise.race([hace(new Pantalla(p, base)), new Promise((_, no) => { reloj = setTimeout(() => { const f = new Falla("21Online tardó demasiado", { reintentar: true }); f.pedido = true; no(f); }, plazoMs); })]); if (v === version) await guarda(JSON.stringify((sesion = await contexto.storageState({ indexedDB: true })))).catch((e) => log({ que: "GUARDAR", mal: e.code ?? "error" })); return r; }
-    catch (e) { if (e.tipo === "SESION" && v === version) { falta = e.message; await cierraContexto(); } if (!(e instanceof Falla)) { log({ que: "NAVEGADOR", mal: String(e.message).split("\n")[0].slice(0, 120) }); await apaga(); const f = new Falla("El navegador del robot falló", { reintentar: true }); f.pedido = true; throw f; } throw e; }
-    finally { clearTimeout(reloj); await p.close().catch(() => {}); }       // cerrarla corta lo que hubiera quedado a medias
+    const v = version; let p, pantalla, reloj; enCurso = Date.now();
+    const trabaja = async () => { p = await pagina(); pantalla = new Pantalla(p, base); return hace(pantalla); };
+    try { const r = await Promise.race([trabaja(), new Promise((_, no) => { reloj = setTimeout(() => { const f = new Falla("21Online tardó demasiado", { reintentar: true }); f.pedido = !!pantalla?.guardando; if (!p) void apaga(); no(f); }, plazoMs); })]); if (v === version) await guarda(JSON.stringify((sesion = await contexto.storageState({ indexedDB: true })))).catch((e) => log({ que: "GUARDAR", mal: e.code ?? "error" })); return r; }
+    catch (e) { if (e.tipo === "SESION" && v === version) { falta = e.message; await cierraContexto(); } if (!(e instanceof Falla)) { log({ que: "NAVEGADOR", mal: String(e.message).split("\n")[0].slice(0, 120) }); await apaga(); const f = new Falla("El navegador del robot falló", { reintentar: true }); f.pedido = !!pantalla?.guardando; throw f; } throw e; }
+    finally { clearTimeout(reloj); await Promise.race([p?.close().catch(() => {}), new Promise((r) => setTimeout(r, 10_000).unref())]); enCurso = 0; }       // cerrarla corta lo que hubiera quedado a medias
   }
   function cupo() {
     const ya = Date.now(); while (hechas.length && ya - hechas[0] > 3_600_000) hechas.shift(); if (hechas.length >= porHora) throw new Falla("El robot llegó a su límite de operaciones por hora", { reintentar: true, tipo: "LIMITE" }); hechas.push(ya);
@@ -68,7 +69,7 @@ export function robot({ secreto, datos, base = "https://app.21online.lat", ofici
   const servidor = createServer(async (q, r) => {
     const di = (c, o) => { r.writeHead(c, { "content-type": "application/json", "cache-control": "no-store" }); r.end(JSON.stringify(o)); };
     try {
-      if (q.url === "/salud") return di(200, { ok: true }); if (!pasa(q.headers.authorization)) return di(401, { error: "No autorizado" });
+      if (q.url === "/salud") { const bien = !enCurso || Date.now() - enCurso < plazoMs + 60_000; return di(bien ? 200 : 503, { ok: bien }); } if (!pasa(q.headers.authorization)) return di(401, { error: "No autorizado" });
       if (q.method === "GET" && q.url === "/estado") return di(200, { falta: paro ? PARO : ((await salida()) ?? falta), enFila, enLaHora: hechas.length, porHora, citas, navegador: !!navegador?.isConnected(), servidor: await recursos(), ...cuenta });
       if (q.method !== "POST" || !["/op", "/sesion"].includes(q.url)) return di(404, { error: "No existe" });
       const partes = []; let n = 0; for await (const b of q) { n += b.length; if (n > MAX_CUERPO) return di(413, { error: "Demasiado grande" }); partes.push(b); }

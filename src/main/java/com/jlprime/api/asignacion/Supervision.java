@@ -157,6 +157,6 @@ public class Supervision {
 
     /** Los días que faltan por cubrir en las próximas dos semanas. */
     public List<LocalDate> sinGuardia() { LocalDate hoy = d.reloj.mx().toLocalDate(); return hoy.datesUntil(hoy.plusDays(15)).filter(f -> !Horario.cerrado(f) && !hayGuardias(f)).toList(); }
-    private void calendario() { var xs = sinGuardia(); if (!xs.isEmpty() && xs.getFirst().isBefore(d.reloj.mx().toLocalDate().plusDays(4))) d.alertaDelDia("GUARDIAS_INCOMPLETAS", "No hay guardias capturadas en Salvia para el " + xs.getFirst().format(java.time.format.DateTimeFormatter.ofPattern("d/MM/yyyy")) + ": ese día no se podrá saber a quién le tocan los clientes"); }
+    private void calendario() { var xs = sinGuardia(); if (xs.isEmpty() || !xs.getFirst().isBefore(d.reloj.mx().toLocalDate().plusDays(4))) d.resolver("GUARDIAS_INCOMPLETAS"); else d.alertaDelDia("GUARDIAS_INCOMPLETAS", "No hay guardias capturadas en Salvia para el " + xs.getFirst().format(java.time.format.DateTimeFormatter.ofPattern("d/MM/yyyy")) + ": ese día no se podrá saber a quién le tocan los clientes"); }
     private static String vacio(String s) { return s == null || s.isBlank() ? null : s; }
 }

@@ -45,17 +45,21 @@ public class Acceso {
     }
     @GetMapping("/yo") public ResponseEntity<Yo> yo(@AuthenticationPrincipal Usuario u) { return u == null ? ResponseEntity.status(401).build() : ResponseEntity.ok(Yo.de(u)); }
 
-    @PostMapping("/entrar") public ResponseEntity<Object> entrar(@Valid @RequestBody Entrar x, HttpServletResponse p) {
-        Usuario u = usuarios.findByCorreo(x.correo.strip().toLowerCase()).orElse(null);
+    private static final java.util.concurrent.Semaphore TURNOS = new java.util.concurrent.Semaphore(2);
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED) @PostMapping("/entrar") public ResponseEntity<Object> entrar(@Valid @RequestBody Entrar x, HttpServletResponse p) {
+        // Revisar una contraseña es caro a propósito: se hace sin ocupar la base y de dos en dos, para que una ráfaga de intentos no detenga a los demás.
+        Usuario u = usuarios.findByCorreo(x.correo.strip().toLowerCase()).orElse(null); boolean coincide;
+        try { if (!TURNOS.tryAcquire(3, java.util.concurrent.TimeUnit.SECONDS)) return ResponseEntity.status(429).body(Map.of("error", "Hay demasiados intentos de entrada. Espera un momento y vuelve a intentar.")); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return ResponseEntity.status(503).build(); }
+        try { coincide = claves.matches(x.clave, u == null ? falsa : u.clave); } finally { TURNOS.release(); }
         Instant ahora = d.reloj.ahora();
         boolean bloqueado = u != null && u.bloqueadoHasta != null && u.bloqueadoHasta.isAfter(ahora);
-        boolean ok = claves.matches(x.clave, u == null ? falsa : u.clave) && u != null && u.activo && !bloqueado;
+        boolean ok = coincide && u != null && u.activo && !bloqueado && (u.prueba || usuarios.entro(u.id, u.clave, ahora) == 1);       // si mientras tanto lo dieron de baja o cambió su contraseña, no entra
         if (!ok) {
-            if (u != null && !bloqueado && ++u.fallos >= 6) { u.fallos = 0; u.bloqueadoHasta = ahora.plusSeconds(900); d.auditar(u, "ACCESO_BLOQUEADO", "usuario", "6 intentos fallidos"); }
+            // Solo se tocan estas dos columnas: guardar todo el usuario podía deshacer una baja hecha en ese instante.
+            if (u != null && !bloqueado && usuarios.fallo(u.id, ahora) == 1 && usuarios.bloquea(u.id, ahora.plusSeconds(900)) == 1) d.auditar(u, "ACCESO_BLOQUEADO", "usuario", "6 intentos fallidos");
             return ResponseEntity.status(401).body(Map.of("error", "Correo o contraseña incorrectos. Tras 6 intentos se bloquea 15 minutos."));
         }
         if (u.prueba) return ResponseEntity.status(401).build();
-        u.fallos = 0; u.bloqueadoHasta = null;
         nueva(u, p);
         return ResponseEntity.ok(Yo.de(u));
     }
@@ -90,7 +94,7 @@ public class Acceso {
             return ResponseEntity.status(401).build();
         }
         if (s.venceEn.isBefore(d.reloj.ahora()) || !u.activo) { borrar(p); return ResponseEntity.status(401).build(); }
-        s.revocada = true;
+        if (sesiones.gasta(s.id) == 0) { borrar(p); return ResponseEntity.status(401).build(); }       // dos a la vez con el mismo: solo uno
         nueva(u, p);
         return ResponseEntity.noContent().build();
     }

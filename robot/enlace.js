@@ -13,7 +13,8 @@ export async function enlaza({ salvia, secreto, robot, corta, detiene = () => {}
   }
   while (!corta.aborted) {
     try {
-      const r = await pide(`${raiz}/trabajo`, {}, 40_000); if (r.ok) detiene(r.headers.get("x-robot-paro") === "si"); if (r.status === 200) void atiende(await r.json()); else if (r.status !== 204) { await r.body?.cancel(); throw new Error(String(r.status)); }
+      const r = await pide(`${raiz}/trabajo`, {}, 40_000); if (r.ok) detiene(r.headers.get("x-robot-paro") === "si"); else if (r.status === 409) detiene(true);       // otro robot tiene el turno: este no abre 21Online por su cuenta
+      if (r.status === 200) void atiende(await r.json()); else if (r.status !== 204) { await r.body?.cancel(); throw new Error(String(r.status)); }
       if (fallas) log({ hecho: "de nuevo conectado", fallas }); fallas = 0;
     } catch (e) { if (corta.aborted) return; if (fallas++ % 20 === 0) log({ mal: "SALVIA no contesta", detalle: String(e.message).slice(0, 60) }); await espera(Math.min(30_000, esperaMs * 2 ** Math.min(fallas, 5)), undefined, { signal: corta }).catch(() => {}); }
   }
