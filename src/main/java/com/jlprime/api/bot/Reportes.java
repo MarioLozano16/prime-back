@@ -140,7 +140,7 @@ public class Reportes {
             van.computeIfAbsent(nivel.equals("GUARDIA") || nivel.equals("MENOS_CLIENTES") ? nivel : "SUYO", k -> new TreeMap<>()).merge(corto(e.getFirst()[1]), 1L, Long::sum);
         }
         List<String> turno = jdbc.queryForList("select s.nombre from guardia g join asesor s on s.id = g.asesor_id and not s.prueba where g.fecha = ? order by g.inicio, g.id", String.class, hoy).stream().map(Reportes::corto).distinct().toList();
-        String g = van.containsKey("GUARDIA") ? texto(van.get("GUARDIA"), "(", ")") : !turno.isEmpty() ? String.join(", ", turno) : d.calendarioCargado(false) ? "sin guardia en el calendario" : "Calendario no disponible";
+        String g = van.containsKey("GUARDIA") ? texto(van.get("GUARDIA"), "(", ")") : !turno.isEmpty() ? "ninguno por Salvia (en turno: " + String.join(", ", turno) + ")" : d.calendarioCargado(false) ? "sin guardia en el calendario" : "Calendario no disponible";
         if (van.containsKey("MENOS_CLIENTES")) g += " · a quien tiene menos clientes: " + texto(van.get("MENOS_CLIENTES"), "(", ")");
         if (van.containsKey("SUYO")) g += " · a su asesor o captador: " + texto(van.get("SUYO"), "(", ")");
         if (van.containsKey("21ONLINE")) g += " · 21Online los dio a: " + texto(van.get("21ONLINE"), "(", ")");

@@ -14,6 +14,8 @@ import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.*;
@@ -712,6 +714,21 @@ import tools.jackson.databind.*;
         interno(); a("2026-12-16T11:00"); long antes = clientes.count(); for (int i = 0; i < 3; i++) contesta("7776660001", Map.of("type", "text", "text", Map.of("body", "Hola, busco casa"))); assertThat(enviados).singleElement().satisfies(s -> assertThat(s.cuerpo).contains("uso interno").doesNotContain("Centurionsito"));
         contesta("7776660001", Map.of("type", "button", "button", Map.of("payload", "ficha:1"))); assertThat(enviados).hasSize(1); assertThat(clientes.count()).isEqualTo(antes); assertThat(leads.count()).isZero();
     }
+    // ---------- La apertura, minuto a minuto y con los ajustes de producción ----------
+    @Autowired com.jlprime.api.bot.Reportes reportes; @Autowired com.jlprime.api.bot.Agente agente;
+    /** Reloj de prueba, personas ficticias y ningún servicio real: de 8:30 a 10:30 de un sábado después de un día cerrado y de un domingo con una sola guardia. */
+    @ParameterizedTest @ValueSource(strings = {"2027-01-02", "2027-01-03"}) void z01_aLasNueveNadieRecibeDeMasNiSeCambiaNadaEn21Online(String dia) {
+        String noche = java.time.LocalDate.parse(dia).minusDays(1) + "T21:00", jefa = "7779990009"; Asesor cap = listo(clave(asesor("Captadora Uno", "7770000001")), "7779990001"), g = listo(clave(asesor("Guardia Dos", "7770000002")), "7779990002"); de("700003", cap); guardia(g, dia); jdbc.update("update asesor set estado = 'APAGADO'");
+        ajuste("guardia_telefono", "-"); ajuste("reportes_telefonos", jefa); doReturn(true).when(lat).permite(any()); doNothing().when(lat).nota(any(), any()); loTiene(cap, "Nuevo"); a(noche); abre(); interno();
+        entregaDe(UNA); entregaDe(DOS); llegaDe(DOS, "outgoing", "Buenas noches, soy su asesora"); llegaDe(DOS, "incoming", "¿Me manda la ubicación, por favor?"); vueltas(); minutos(3); int alCliente = aQuien.size(); enviados.clear();
+        var diario = new ArrayList<String>(); a(dia + "T08:30");
+        for (int i = 0; i <= 120; i++) { int van = enviados.size(); long avisos = alertas.count(); piloto.vuelta(); motor.vuelta(); agente.seguimientos(); agente.vigilar(); avisos(); reportes.vuelta(); reportes.alertas(); envia(); entregadas(); String hora = reloj.mx().toLocalTime().toString().substring(0, 5);
+            enviados.subList(van, enviados.size()).forEach(x -> diario.add(hora + " " + x.telefono + " " + x.extra.get("plantilla"))); if (alertas.count() > avisos) jdbc.queryForList("select tipo from alerta order by id desc limit ?", String.class, alertas.count() - avisos).forEach(x -> diario.add(hora + " Salvia " + x)); pasa(60); }
+        System.out.println("APERTURA " + dia + " " + diario);
+        assertThat(diario).filteredOn(x -> x.contains("7779990001")).as("la captadora no está de guardia y le toca su propiedad").first().asString().startsWith("09:00"); assertThat(diario).noneMatch(x -> x.startsWith("08:") || x.contains("7779990002")); assertThat(diario).filteredOn(x -> x.contains("reporte_noche")).hasSize(1);
+        assertThat(aQuien).as("al cliente no le sale nada solo").hasSize(alCliente); assertThat(faltas()).isZero(); assertThat(jdbc.queryForObject("select count(*) from falta", Long.class)).isZero(); verify(destino, never()).asignar(any(), any(), any()); verify(lat, never()).nota(any(), any());
+    }
+    private void avisos() { avisos.vuelta(); piloto.olvidos(); }
     // ---------- Botones, faltas y relevo ----------
     void toca(String tel, String boton) { contesta(tel, Map.of("type", "button", "button", Map.of("payload", boton))); }
     void ajuste(String k, String v) { jdbc.update("update ajuste set valor = ? where clave = ?", v, k); }
@@ -727,7 +744,7 @@ import tools.jackson.databind.*;
         assertThat(eventos("FALTA_OBSERVADA")).as("de fábrica solo se anota").isEqualTo(1); assertThat(faltas()).isZero(); assertThat(aQuien).hasSize(1);
     }
     @Test void b02_noDisponiblePasaALaGuardiaSinFaltaYASuClienteNoSeLeQuita() {
-        ajuste("faltas_institucionales", "si"); deGuardia("Guardia Dos", "7779990002"); Asesor cap = asignado(); minutos(3); manda(); entregadas(); toca("7779990001", "nopuede:" + aviso("a.id")); assertThat(enviados.getLast().cuerpo).contains("No cuenta como falta"); minutos(3); assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(faltas()).isZero(); assertThat(eventos("FALTA") + eventos("SIN_FALTA")).isZero();
+        ajuste("faltas_institucionales", "si"); deGuardia("Guardia Dos", "7779990002"); Asesor cap = asignado(); minutos(3); manda(); entregadas(); toca("7779990001", "nopuede:" + aviso("a.id")); assertThat(enviados.getLast().cuerpo).contains("pendiente de confirmación", "No cuenta como falta").doesNotContain("pasa a otra persona"); minutos(3); assertThat(toca()).isEqualTo("Guardia Dos"); assertThat(faltas()).isZero(); assertThat(eventos("FALTA") + eventos("SIN_FALTA")).isZero();
         jdbc.update("update piloto_canalizacion set asesor_id = ?, quien = ?, motivo = 'Ya es su cliente', estado = 'ASIGNADO_EN_21ONLINE', comprobo = '21Online', turno_en = ?, asignado_en = ?, relevados = '{}', etapa21 = 'Nuevo'", cap.id, cap.nombre, java.sql.Timestamp.from(reloj.t), java.sql.Timestamp.from(reloj.t)); minutos(9); assertThat(eventos("PLAZO_VENCIDO")).isEqualTo(1); minutos(4);
         assertThat(toca()).isEqualTo("Captadora Uno"); assertThat(eventos("PLAZO_VENCIDO")).as("a su asesor le tocan 10 minutos, no 25").isEqualTo(2); assertThat(faltas()).isZero();
     }

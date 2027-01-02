@@ -189,7 +189,7 @@ public class Herramientas {
     }
     private Map<String, Object> asignacion(Lead l) {
         String e = l.nivel != null && l.nivel.equals("DIRECCION") ? "Lo atiende dirección" : switch (l.reparto) {
-            case "AVISADO" -> "Ya se avisó a un asesor; falta que acepte";
+            case "AVISADO" -> "Se propuso a un asesor; falta que acepte";
             case "ACEPTADO" -> "Un asesor aceptó y está por escribirle";
             case "ATENDIDO" -> "Un asesor ya le escribió";
             case "MANUAL" -> "La oficina lo está asignando";
@@ -203,7 +203,7 @@ public class Herramientas {
         motor.revisarAhora(l);
         boolean cambio = !Objects.equals(antes, l.asesorId);
         if (!cambio) d.alerta(l, "CAMBIO_ASESOR", c.nombre + " pide que lo atienda alguien más: " + motivo, true);
-        return Map.of("reasignado", cambio, "nota", cambio ? "Ya pasó a otro asesor." : "Dirección lo revisa; no prometas un asesor nuevo.");
+        return Map.of("reasignado", cambio, "nota", cambio ? "Se propuso a otro asesor; falta que acepte. No lo des por hecho." : "Dirección lo revisa; no prometas un asesor nuevo.");
     }
     private Object seguimiento(Lead l, JsonNode a) {
         LocalDateTime t;

@@ -174,7 +174,7 @@ public class Coordinador {
         if (!l.saludado) partes.add(d.saludo().orElse("¡Hola! 🏡✨ Soy Centurionsito, el asistente digital de CENTURY 21 JL Prime."));
         if (r.humano() && !l.colega) {
             d.alerta(l, "PIDE_ASESOR", c.nombre + " pide hablar con un asesor", false);
-            partes.add("Claro, ya avisamos a su asesor para que le escriba por este medio.");
+            partes.add("Claro, ya registré su solicitud para que un asesor le escriba por este medio.");
             l.pregunta = null;
         } else if (l.colega) {
             partes.add("Con gusto colaboramos con colegas: compartimos el 50 % de la comisión. Su asesor le confirma los detalles.");

@@ -1,6 +1,6 @@
 # Estado actual
 
-2 de enero de 2027.
+2 de enero de 2027. Qué está encendido de verdad: `AUDITORIA-OPERACION.md`.
 
 - La API oficial es la única fuente de 21Online. La anterior solo corre si alguien enciende `C21_LEGACY_ENABLED`.
 - Robot de 21Online: en su propio servidor (Contabo, 9 USD al mes), conectado a Salvia sin puertos abiertos. Se recupera solo si se cae o si el servidor reinicia (probado el 31-dic-2026). Todavía no entra a 21Online: falta la cuenta y la IP autorizada. No corrige nada mientras dure la supervisión (13-ene-2027). Se va a mudar a un servidor en Ciudad de México. Ver `ROBOT.md`.

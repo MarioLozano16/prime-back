@@ -168,7 +168,7 @@ public class Avisos {
     private boolean contestaCanal(long id, String tel, boolean acepta) {
         var f = jdbc.queryForList("select k.asesor_id, e.datos->>'AssignedMemberKey' = a.externo_id suyo from ficha_canal k join asesor a on a.id = k.asesor_id join espejo21 e on e.tipo = 'Lead' and e.llave = k.lead_key where k.id = ? and a.whatsapp = ?", id, tel).stream().findFirst().orElse(null); if (f == null) return false; Long a = (Long) f.get("asesor_id");
         if (!Boolean.TRUE.equals(f.get("suyo"))) { texto(tel, a, "Ese prospecto ya no está contigo en 21Online."); return true; } if (jdbc.update("update ficha_canal set aceptado_en = case when ? then coalesce(aceptado_en, ?) else aceptado_en end, no_puede_en = case when ? then no_puede_en else coalesce(no_puede_en, ?) end where id = ? and no_puede_en is null and (not ? or aceptado_en is null)", acepta, Piloto.ts(d.reloj.ahora()), acepta, Piloto.ts(d.reloj.ahora()), id, acepta) == 0) return true;
-        texto(tel, a, acepta ? "Listo, queda contigo. Atiéndelo desde 21Online; tienes " + d.numero("atender_minutos") + " minutos." : "Enterado: se busca quién lo atienda. No cuenta como falta."); return true;
+        texto(tel, a, acepta ? "Listo, queda contigo. Atiéndelo desde 21Online; tienes " + d.numero("atender_minutos") + " minutos." : "Registramos que no puedes atender este prospecto. La reasignación está pendiente de confirmación. No cuenta como falta."); return true;
     }
 
     // ---------- Quién puede recibirla ----------
@@ -231,12 +231,12 @@ public class Avisos {
     private void contesta(long id, String tel, boolean acepta) {
         var f = jdbc.queryForMap("select caso_id, prueba, asesor_id from aviso_asesor where id = ?", id); Long asesor = (Long) f.get("asesor_id"); if (asesor == null) return; Piloto.Caso c = piloto.caso((Long) f.get("caso_id")); Asesor a = asesores.findById(asesor).orElseThrow(); String n = nombre(c), dice; if (!deDireccion(c) && (impide(a) != null || !tel.equals(a.whatsapp))) return;
         var k = jdbc.queryForList("select motivo, aceptado_en, no_puede_en, estado from piloto_canalizacion where caso_id = ? and prueba = ? and asesor_id = ? for update", c.id(), f.get("prueba"), asesor).stream().filter(x -> SUYO.contains(x.get("estado")) && ((Integer) f.get("prueba")) == c.prueba()).findFirst().orElse(null);
-        if (k == null) dice = n + " ya no está pendiente contigo: ya lo atiende alguien o le tocó a otra persona.";
+        if (k == null) dice = n + " ya no está pendiente contigo en Salvia: ya lo atiende alguien o se propuso a otra persona. Quién lo tiene se ve en 21Online.";
         else if (acepta ? k.get("aceptado_en") != null : k.get("no_puede_en") != null) return;       // tocó dos veces
-        else if (acepta && k.get("no_puede_en") != null) dice = "Ya habías avisado que no puedes con " + n + ": Dirección lo está pasando.";
+        else if (acepta && k.get("no_puede_en") != null) dice = "Ya habías avisado que no puedes atender a " + n + ". El cambio sigue pendiente de confirmación.";
         else {
             jdbc.update("update piloto_canalizacion set " + (acepta ? "aceptado_en" : "no_puede_en") + " = ? where caso_id = ? and prueba = ? and asesor_id = ?", Piloto.ts(d.reloj.ahora()), c.id(), f.get("prueba"), asesor); piloto.evento(c.id(), acepta ? "ACEPTADO" : "NO_DISPONIBLE", a.nombre + (acepta ? " aceptó al prospecto" : " avisó que no puede atenderlo; no es falta"));
-            dice = acepta ? "Listo, " + n + " queda contigo. Escríbele desde la Bandeja Omnicanal de 21Online; tienes " + d.numero("atender_minutos") + " minutos." + (Horario.abierto(d.reloj.mx()) ? "" : " Corren desde las 9:10.") : ((String) k.get("motivo")).startsWith(Simulador.SUYO) ? "Enterado. " + n + " sigue a tu nombre; Dirección decide quién te apoya." : "Enterado: " + n + " pasa a otra persona. No cuenta como falta.";
+            dice = acepta ? "Listo, " + n + " queda contigo. Escríbele desde la Bandeja Omnicanal de 21Online; tienes " + d.numero("atender_minutos") + " minutos." + (Horario.abierto(d.reloj.mx()) ? "" : " Corren desde las 9:10.") : ((String) k.get("motivo")).startsWith(Simulador.SUYO) ? "Registramos que no puedes atender a " + n + ". Como ya era tu cliente, sigue a tu nombre hasta que Dirección decida. No cuenta como falta." : "Registramos que no puedes atender a " + n + ". La reasignación está pendiente de confirmación. No cuenta como falta.";
         }
         texto(tel, asesor, dice);
     }
